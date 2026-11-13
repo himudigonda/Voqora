@@ -340,11 +340,15 @@ def _decade_sub(m: re.Match) -> str:
     return f"{int_to_words(hi)} {plural}"
 
 
-_YEAR_CONTEXT_RE = re.compile(
-    r"(?:\b(?:in|since|by|until|till|from|during|circa|year|of|before|after|"
-    r"through|to|between|and|late|early|mid|around|c\.|ca\.|born|died|founded|"
-    r"published|established|written|released|built|elected)\s+|\(\s*)"
-    r"(1[5-9]\d{2}|20\d{2})(?![\d,.]?\d)",
+_YEAR_STRONG_RE = re.compile(
+    r"(?:\b(?:year|circa|since|born|died|founded|published|established|written|"
+    r"released|built|elected|c\.|ca\.|Q[1-4]|FY|H[12])\s*|\(\s*)"
+    r"(1\d{3}|20\d{2})(?![\d,.]?\d)",
+    re.IGNORECASE,
+)
+_YEAR_WEAK_RE = re.compile(
+    r"(?:\b(?:in|by|until|till|from|during|before|after|through|to|between|and|"
+    r"late|early|mid|around)\s+)(1[5-9]\d{2}|20\d{2})(?![\d,.]?\d)",
     re.IGNORECASE,
 )
 
@@ -355,7 +359,7 @@ def _year_ctx_sub(m: re.Match) -> str:
 
 
 _RANGE_RE = re.compile(
-    rf"(?<![\w.,/-])({_NUM})(?:\.(\d+))?\s?[–—-]\s?({_NUM})(?:\.(\d+))?(?![\w,/-]|\.\d)"
+    rf"(?<![\w.,/-])({_NUM})(?:\.(\d+))?\s?[–—-]\s?({_NUM})(?:\.(\d+))?(?![\w/-]|[.,]\d)"
 )
 
 
@@ -472,9 +476,9 @@ def _initialism_sub(m: re.Match) -> str:
     return " ".join(c for c in m.group(0) if c.isalpha())
 
 
-_AMP_RE = re.compile(r"\s&\s|(?<=\w)&(?=\w)")
-_PLUS_RE = re.compile(r"(?<=\w)\s\+\s(?=\w)")
-_EQ_RE = re.compile(r"(?<=\w)\s=\s(?=\w)")
+_AMP_RE = re.compile(r"(?<!\S)&(?!\S)|(?<=\w)&(?=\w)")
+_PLUS_RE = re.compile(r"(?<=\w\s)\+(?=\s\w)")
+_EQ_RE = re.compile(r"(?<=\w\s)=(?=\s\w)")
 _SLASH_WORDS_RE = re.compile(r"(?<=[A-Za-z])/(?=[A-Za-z])")
 _APPROX_RE = re.compile(r"~\s?(?=\d)")
 _MULT_RE = re.compile(r"(?<=\d)\s?[×]\s?(?=\d)")
@@ -487,47 +491,404 @@ def _slash_sub(m: re.Match) -> str:
 _DASHES_RE = re.compile(r"\s[–—]\s|—")
 
 
+# ------------------------------------------------------------- extra rules
+
+_CLOCK = r"\d{1,2}(?::\d{2})?\s?(?:[AaPp]\.?[Mm]\.?)?"
+_TIME_RANGE_RE = re.compile(
+    rf"(?<![\w:.])({_CLOCK})\s?[\u2013\u2014-]\s?({_CLOCK})(?![\w:]|\.\d)"
+)
+
+
+def _say_clock(raw: str) -> str | None:
+    m = re.fullmatch(r"(\d{1,2})(?::(\d{2}))?\s?(?:([AaPp])\.?[Mm]\.?)?", raw.strip())
+    if not m:
+        return None
+    h, mi, ap = int(m.group(1)), int(m.group(2) or 0), m.group(3)
+    if mi > 59 or h > 24 or (ap and not 1 <= h <= 12):
+        return None
+    suffix = f" {ap.upper()} M" if ap else ""
+    if mi == 0:
+        return f"{int_to_words(h)}{suffix}" if ap else None
+    minutes = f"oh {int_to_words(mi)}" if mi < 10 else int_to_words(mi)
+    return f"{int_to_words(h)} {minutes}{suffix}"
+
+
+def _time_range_sub(m: re.Match) -> str:
+    a, b = m.group(1), m.group(2)
+    if not (re.search(r"[:AaPp]", a) or re.search(r"[:AaPp]", b)):
+        return m.group(0)
+    sa = _say_clock(a) or (int_to_words(int(re.match(r"\d+", a).group(0))))
+    sb = _say_clock(b) or (int_to_words(int(re.match(r"\d+", b).group(0))))
+    return f"{sa} to {sb}"
+
+
+_DAYS = {
+    "mon": "Monday",
+    "tue": "Tuesday",
+    "tues": "Tuesday",
+    "wed": "Wednesday",
+    "thu": "Thursday",
+    "thur": "Thursday",
+    "thurs": "Thursday",
+    "fri": "Friday",
+    "sat": "Saturday",
+    "sun": "Sunday",
+}
+_DAY_RANGE_RE = re.compile(
+    r"\b(Mon|Tues?|Wed|Thu(?:rs?)?|Fri|Sat|Sun)\.?\s?[\u2013\u2014-]\s?"
+    r"(Mon|Tues?|Wed|Thu(?:rs?)?|Fri|Sat|Sun)\b\.?"
+)
+_DAY_RANGE_SUB = lambda m: f"{_DAYS[m.group(1).lower()]} to {_DAYS[m.group(2).lower()]}"  # noqa: E731
+
+_FEET_INCH_RE = re.compile(r"(?<![\w.])(\d)'\s?(\d{1,2})(?:\"|\u201d|'')?(?![\w])")
+_FEET_ONLY_RE = re.compile(r"(?<![\w.])(\d{1,2})'(?![\w'\d])")
+_DIMENSION_RE = re.compile(
+    r"(?<![\w.])(\d+(?:\.\d+)?)\s?(ft|in|cm|mm|m|km|yd)?\s?x\s?(\d+(?:\.\d+)?)(\s?(?:ft|cm|mm|km|yd))?(?![\w])",
+    re.IGNORECASE,
+)
+
+_MORE_UNITS = {
+    "ft": ("foot", "feet"),
+    "yd": ("yard", "yards"),
+    "hr": ("hour", "hours"),
+    "hrs": ("hour", "hours"),
+    "min": ("minute", "minutes"),
+    "mins": ("minute", "minutes"),
+    "sec": ("second", "seconds"),
+    "secs": ("second", "seconds"),
+}
+_UNITS.update(_MORE_UNITS)
+_UNIT_RE = re.compile(
+    rf"(?<![\w.])(-)?(\d+(?:,\d{{3}})*)(?:\.(\d+))?\s?({'|'.join(sorted((re.escape(u) for u in _UNITS), key=len, reverse=True))})\b",
+    re.IGNORECASE,
+)
+
+_SUFFIX_MAG_RE = re.compile(
+    rf"(?<![\w.$])({_NUM})(?:\.(\d+))?\s?(bn|[kKMB])(?![A-Za-z0-9])(?!\s?(?:run|race|resolution|video|display|monitor|TV|FPS|fps))"
+)
+
+
+def _suffix_mag_sub(m: re.Match) -> str:
+    whole, frac, mag = m.groups()
+    name = _MAGNITUDE[mag.lower()]
+    if name == "thousand" and frac:
+        return int_to_words(round(float(f"{whole.replace(',', '')}.{frac}") * 1000))
+    out = _digits_to_words(whole.replace(",", ""))
+    if frac:
+        out += " point " + _decimal_words(frac)
+    return f"{out} {name}"
+
+
+_ROMAN = r"(?=[MDCLXVI])M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})"
+_ROMAN_VALS = {"I": 1, "V": 5, "X": 10, "L": 50, "C": 100, "D": 500, "M": 1000}
+
+
+def _roman_to_int(r: str) -> int:
+    total = 0
+    for i, c in enumerate(r):
+        v = _ROMAN_VALS[c]
+        total += -v if i + 1 < len(r) and _ROMAN_VALS[r[i + 1]] > v else v
+    return total
+
+
+_ROMAN_CARDINAL_RE = re.compile(
+    rf"\b(Chapter|Part|Book|Act|Scene|Volume|Vol\.|Section|Phase|Stage|Type|Class|"
+    rf"World War|Super Bowl|Episode|Appendix|Table|Figure)\s+({_ROMAN})\b"
+)
+_ROMAN_ORDINAL_RE = re.compile(
+    rf"\b(Henry|Louis|Elizabeth|George|Charles|William|Edward|Richard|James|John|"
+    rf"Pope|Napoleon|Philip|Alexander|Catherine|Peter|Ivan|Frederick|Leo|Pius|Gregory|"
+    rf"Benedict|Francis|Paul|Clement|Innocent|Victor|Albert|Ramses|Tutankhamun)\s+({_ROMAN})\b"
+)
+
+
+def _roman_cardinal_sub(m: re.Match) -> str:
+    return f"{m.group(1)} {int_to_words(_roman_to_int(m.group(2)))}"
+
+
+def _roman_ordinal_sub(m: re.Match) -> str:
+    return f"{m.group(1)} the {ordinal_words(_roman_to_int(m.group(2)))}"
+
+
+_SYMBOLS: list[tuple[re.Pattern, str]] = [
+    (re.compile(r"\s?(?:\u2265|>=)\s?"), " greater than or equal to "),
+    (re.compile(r"\s?(?:\u2264|<=)\s?"), " less than or equal to "),
+    (re.compile(r"\s?(?:\u2260|!=)\s?"), " is not equal to "),
+    (re.compile(r"\s?\u00b1\s?"), " plus or minus "),
+    (re.compile(r"\s?\u00f7\s?"), " divided by "),
+    (re.compile(r"(?<=\w)\s?(?:\u2192|->|=>)\s?(?=\w)"), " to "),
+    (re.compile(r"(?<=\d)\^(?=\d)"), " to the power of "),
+    (re.compile(r"(?<=\w) < (?=\w)"), " less than "),
+    (re.compile(r"(?<=\w) > (?=\w)"), " greater than "),
+    (re.compile(r"(?<=\w)\+(?=[\s,.;:!?)]|$)"), " plus"),
+    (re.compile(r"(?<![\w-])--(?![\w-])|\s--\s"), ", "),
+]
+
+_RATIO_RE = re.compile(r"(?<![\w:.])(\d{1,2}):(\d{1,2})(?![\w:]|\.\d)")
+_PER_RE = re.compile(
+    r"(?<=[\w)])/(?=(?:mile|hour|day|week|month|year|second|minute|km|kg|person|hr|min|sec|lb|gallon|liter|unit|user|night)\b)"
+)
+_NUMERIC_DATE_RE = re.compile(r"(?<![\w/.])(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})(?![\w/])")
+
+
+def _numeric_date_sub(m: re.Match) -> str:
+    a, b, y = int(m.group(1)), int(m.group(2)), m.group(3)
+    mo, d = (a, b) if a <= 12 else (b, a)
+    if not (1 <= mo <= 12 and 1 <= d <= 31):
+        return m.group(0)
+    names = list(dict.fromkeys(_MONTHS.values()))
+    year = int(y) if len(y) == 4 else 2000 + int(y) if int(y) < 50 else 1900 + int(y)
+    return f"{names[mo - 1]} {ordinal_words(d)}, {year_words(year)}"
+
+
+_SEVEN_DAYS_RE = re.compile(r"(?<![\w/])24/7(?![\w/])")
+
+_PHONE_RE = re.compile(
+    r"(?<![\w.-])(?:\+?1[\s.-]?)?(?:\((\d{3})\)|(\d{3}))[\s.-]?(\d{3})[\s.-](\d{4})(?![\w-])"
+)
+_TOLL_FREE_RE = re.compile(r"(?<![\w.-])1-(8\d\d)-(\d{3})-(\d{4})(?![\w-])")
+
+
+def _spell_digits(d: str) -> str:
+    return " ".join("oh" if c == "0" else _ONES[int(c)] for c in d)
+
+
+def _phone_sub(m: re.Match) -> str:
+    area = m.group(1) or m.group(2)
+    return f"{_spell_digits(area)}, {_spell_digits(m.group(3))}, {_spell_digits(m.group(4))}"
+
+
+def _toll_free_sub(m: re.Match) -> str:
+    return f"one {_spell_digits(m.group(1))}, {_spell_digits(m.group(2))}, {_spell_digits(m.group(3))}"
+
+
+_ZIP_RE = re.compile(r"\b(ZIP(?: code)?|Zip(?: code)?|zip(?: code)?)\s+(\d{5})(?!\d)")
+_ROOM_RE = re.compile(
+    r"\b(Room|Suite|Apt|Apartment|Unit|Gate|Terminal|Building|Flat)\.?\s+(\d{3,4})(?!\d)"
+)
+
+
+def _room_sub(m: re.Match) -> str:
+    n = m.group(2)
+    if len(n) == 3:
+        say = f"{_spell_digits(n[0])} {_pair(n[1:])}"
+    else:
+        say = f"{_pair(n[:2])} {_pair(n[2:])}"
+    return f"{m.group(1)} {say}"
+
+
+def _pair(two: str) -> str:
+    return f"oh {_ONES[int(two[1])]}" if two[0] == "0" else int_to_words(int(two))
+
+
+_CITATION_RE = re.compile(r"\s?\[\d+(?:\s?[,\u2013-]\s?\d+)*\]")
+_TENS_DECADE_RE = re.compile(r"(?<![\w.])'?([1-9])0s\b")
+
+
+def _tens_decade_sub(m: re.Match) -> str:
+    tens = int_to_words(int(m.group(1)) * 10)
+    return tens[:-1] + "ies"
+
+
+_ERA_RE = re.compile(r"(?<![\w.])(\d{1,4})\s?(AD|BC|CE|BCE)\b")
+_ERA_SUB = lambda m: f"{_digits_to_words(m.group(1))} {' '.join(m.group(2))}"  # noqa: E731
+_FY_RE = re.compile(r"\b(FY|Q[1-4]|H[12])\s?(\d{4})\b")
+
+
+def _fy_sub(m: re.Match) -> str:
+    tag = m.group(1)
+    head = " ".join(tag) if tag == "FY" else f"{tag[0]} {int_to_words(int(tag[1]))}"
+    return f"{head} {year_words(int(m.group(2)))}"
+
+
+_PREFIX_CURRENCY_RE = re.compile(
+    rf"(?<![\w.])(USD|EUR|GBP|Rs\.?|INR|CAD|AUD)\s?({_NUM})(?:\.(\d{{1,2}}))?(?![\d]|[.,]\d)"
+)
+_PREFIX_CURRENCY_WORDS = {
+    "USD": ("dollar", "dollars"),
+    "CAD": ("Canadian dollar", "Canadian dollars"),
+    "AUD": ("Australian dollar", "Australian dollars"),
+    "EUR": ("euro", "euros"),
+    "GBP": ("pound", "pounds"),
+    "INR": ("rupee", "rupees"),
+    "RS": ("rupee", "rupees"),
+}
+
+
+def _prefix_currency_sub(m: re.Match) -> str:
+    code = m.group(1).rstrip(".").upper()
+    one, many = _PREFIX_CURRENCY_WORDS[code]
+    value = int(m.group(2).replace(",", ""))
+    out = (
+        f"{_digits_to_words(m.group(2).replace(',', ''))} {one if value == 1 else many}"
+    )
+    if m.group(3) and int(m.group(3).ljust(2, "0")) > 0:
+        cents = int(m.group(3).ljust(2, "0"))
+        out += f" and {int_to_words(cents)} cent{'' if cents == 1 else 's'}"
+    return out
+
+
+_EMAIL_RE = re.compile(r"\b([\w.+-]+)@([\w-]+(?:\.[\w-]+)+)\b")
+_URL_RE = re.compile(
+    r"\bhttps?://(?:www\.)?([^\s/<>()\[\]]+)[^\s<>()\[\]]*?(?=[.,;:!?)\]]*(?:\s|$))"
+)
+_DOMAIN_RE = re.compile(
+    r"\b((?:[A-Za-z0-9-]+\.)+(?:com|org|net|io|ai|dev|co|edu|gov|app|me|us|uk|info))(?:/[^\s]*)?\b"
+)
+_HANDLE_RE = re.compile(r"(?<![\w@.])@(\w{2,})\b")
+_HASHTAG_RE = re.compile(r"(?<![\w&#])#([A-Za-z]\w*)\b")
+
+
+def _dots(host: str) -> str:
+    return host.replace(".", " dot ").replace("-", " dash ")
+
+
+def _email_sub(m: re.Match) -> str:
+    return f"{_dots(m.group(1))} at {_dots(m.group(2))}"
+
+
+_MORE_ABBREVIATIONS: list[tuple[re.Pattern, str]] = [
+    (re.compile(r"\bSt\.(?=\s+[A-Z][a-z])"), "Saint"),
+    (re.compile(r"(?<=[\w])\sSt\.(?=\s|,|$)"), " Street"),
+    (re.compile(r"\bAve\.(?=\s|,|$)"), "Avenue"),
+    (re.compile(r"\bBlvd\.(?=\s|,|$)"), "Boulevard"),
+    (re.compile(r"\bRd\.(?=\s|,|$)"), "Road"),
+    (re.compile(r"\bMt\.(?=\s+[A-Z])"), "Mount"),
+    (re.compile(r"\bFt\.(?=\s+[A-Z])"), "Fort"),
+    (re.compile(r"\bInc\.(?=\s|,|$)"), "Incorporated"),
+    (re.compile(r"\bLtd\.(?=\s|,|$)"), "Limited"),
+    (re.compile(r"\bCorp\.(?=\s|,|$)"), "Corporation"),
+    (re.compile(r"\bJr\.(?=\s|,|$)"), "Junior"),
+    (re.compile(r"\bSr\.(?=\s|,|$)"), "Senior"),
+    (re.compile(r"\bPt\.(?=\s*\d)"), "Part"),
+    (re.compile(r"\bEq\.(?=\s*[\d(])"), "Equation"),
+]
+
+
+_VERSION_RE = re.compile(r"(?<![\w.])v?(\d+(?:\.\d+){2,})(?![\w]|\.\d)")
+_DECIMAL_RE = re.compile(r"(?<![\w.,])(-)?(\d+)\.(\d+)(?![\w]|[.,]\d)")
+
+
+def _decimal_sub(m: re.Match) -> str:
+    neg, whole, frac = m.groups()
+    return f"{'minus ' if neg else ''}{_digits_to_words(whole)} point {_decimal_words(frac)}"
+
+
 def normalize_for_speech(text: str, lang: str = "en-us") -> str:
-    """Rewrite written-form text into the words a person would actually say."""
+    """Rewrite written-form text into the words a person would actually say.
+
+    Runs to a fixpoint (bounded) so context-sensitive rules that unlock one
+    another -- "&" turning into a word that then makes "St." a street -- settle
+    deterministically and the function stays idempotent.
+    """
     if not text or not lang.lower().startswith("en"):
         return text
+    out = text
+    for _ in range(3):
+        nxt = _normalize_once(out)
+        if nxt == out:
+            break
+        out = nxt
+    return out
+
+
+def _normalize_once(text: str) -> str:
 
     t = text
 
+    # Noise a narrator would skip, and web identifiers.
+    t = _CITATION_RE.sub("", t)
+    t = _EMAIL_RE.sub(_email_sub, t)
+    t = _URL_RE.sub(lambda m: _dots(m.group(1)), t)
+    t = _DOMAIN_RE.sub(lambda m: _dots(m.group(1)), t)
+    t = _HANDLE_RE.sub(r"at \1", t)
+    t = _HASHTAG_RE.sub(r"hashtag \1", t)
+
+    t = _AMP_RE.sub(" and ", t)
+    t = re.sub(r"[ \t]{2,}", " ", t)
+
     # Money first: must see "$1,253" before comma-grouping or bare numbers do.
     t = _MONEY_RE.sub(_money_sub, t)
+    t = _PREFIX_CURRENCY_RE.sub(_prefix_currency_sub, t)
     t = _CURRENCY_CODE_RE.sub(_code_sub, t)
 
-    # Abbreviations (dropping the period also removes a bogus sentence pause).
+    # Titles/abbreviations (dropping the period also removes a bogus pause).
     t = _ABBR_TITLE_RE.sub(lambda m: _TITLES[m.group(1)], t)
-    for pattern, repl in _ABBREVIATIONS:
+    for pattern, repl in _ABBREVIATIONS + _MORE_ABBREVIATIONS:
         t = pattern.sub(repl, t)
     t = _INITIALISM_RE.sub(_initialism_sub, t)
 
+    # Phone numbers, ids and identifiers before generic number handling.
+    t = _TOLL_FREE_RE.sub(_toll_free_sub, t)
+    t = _PHONE_RE.sub(_phone_sub, t)
+    t = _ZIP_RE.sub(lambda m: f"{m.group(1)} {_spell_digits(m.group(2))}", t)
+    t = _ROOM_RE.sub(_room_sub, t)
+    t = _SEVEN_DAYS_RE.sub("twenty-four seven", t)
+
     # Dates and times.
+    t = _NUMERIC_DATE_RE.sub(_numeric_date_sub, t)
     t = _ISO_DATE_RE.sub(_iso_sub, t)
     t = _DATE_RE.sub(_date_sub, t)
     t = _MONTH_YEAR_RE.sub(_month_year_sub, t)
+    t = _DAY_RANGE_RE.sub(_DAY_RANGE_SUB, t)
+    t = _TIME_RANGE_RE.sub(_time_range_sub, t)
     t = _TIME_RE.sub(_time_sub, t)
     t = _AMPM_RE.sub(_ampm_sub, t)
+    t = _FY_RE.sub(_fy_sub, t)
     t = _DECADE_RE.sub(_decade_sub, t)
+    t = _TENS_DECADE_RE.sub(_tens_decade_sub, t)
+    t = _ERA_RE.sub(_ERA_SUB, t)
+    t = _ROMAN_ORDINAL_RE.sub(_roman_ordinal_sub, t)
+    t = _ROMAN_CARDINAL_RE.sub(_roman_cardinal_sub, t)
 
     # Ranges before years/numbers so "1999-2001" and "pp. 12-15" read as a pair.
     t = _RANGE_RE.sub(_range_sub, t)
 
     # Quantities.
     t = _PERCENT_RE.sub(_percent_sub, t)
+    t = _FEET_INCH_RE.sub(
+        lambda m: (
+            f"{int_to_words(int(m.group(1)))} foot {int_to_words(int(m.group(2)))}"
+        ),
+        t,
+    )
+    t = _FEET_ONLY_RE.sub(lambda m: f"{int_to_words(int(m.group(1)))} feet", t)
+    t = _DIMENSION_RE.sub(
+        lambda m: (
+            f"{m.group(1)}{(' ' + m.group(2)) if m.group(2) else ''} by {m.group(3)}{m.group(4) or ''}"
+        ),
+        t,
+    )
     t = _UNIT_RE.sub(_unit_sub, t)
+    t = _SUFFIX_MAG_RE.sub(_suffix_mag_sub, t)
     t = _DEGREE_RE.sub(_degree_sub, t)
     t = _ORDINAL_RE.sub(_ordinal_sub, t)
     t = _FRACTION_RE.sub(_fraction_sub, t)
+    t = _RATIO_RE.sub(
+        lambda m: f"{int_to_words(int(m.group(1)))} to {int_to_words(int(m.group(2)))}",
+        t,
+    )
     t = _TIMES_RE.sub(_times_sub, t)
     t = _NUMBER_SIGN_RE.sub(lambda m: f"number {_digits_to_words(m.group(1))}", t)
-    t = _YEAR_CONTEXT_RE.sub(_year_ctx_sub, t)
+    t = _YEAR_STRONG_RE.sub(_year_ctx_sub, t)
+    t = _YEAR_WEAK_RE.sub(_year_ctx_sub, t)
     t = _GROUPED_RE.sub(_grouped_sub, t)
+    t = _VERSION_RE.sub(
+        lambda m: " point ".join(_digits_to_words(x) for x in m.group(1).split(".")), t
+    )
+    t = _DECIMAL_RE.sub(_decimal_sub, t)
 
     # Symbols.
-    t = _AMP_RE.sub(" and ", t)
+    t = re.sub(
+        r"(?<![\w.])(\d{1,3})\s?\u00a2",
+        lambda m: (
+            f"{int_to_words(int(m.group(1)))} cent{'' if m.group(1) == '1' else 's'}"
+        ),
+        t,
+    )
+    for pattern, repl in _SYMBOLS:
+        t = pattern.sub(repl, t)
+    t = _PER_RE.sub(" per ", t)
     t = _PLUS_RE.sub(" plus ", t)
     t = _EQ_RE.sub(" equals ", t)
     t = _APPROX_RE.sub("about ", t)
@@ -535,4 +896,20 @@ def normalize_for_speech(text: str, lang: str = "en-us") -> str:
     t = _SLASH_WORDS_RE.sub(_slash_sub, t)
     t = _DASHES_RE.sub(", ", t)
 
+    t = re.sub(r",(?:\s*,)+", ",", t)
+    t = re.sub(r"\s+([,;.!?])", r"\1", t)
     return re.sub(r"[ \t]{2,}", " ", t).strip()
+
+
+_RESIDUAL_RE = re.compile(r"\S*(?:\d|[$%&@#^~<>=+*/\\|\u00b0\u00d7\u00f7\u2192])\S*")
+
+
+def find_unspoken(text: str) -> list[str]:
+    """Tokens that still contain digits or symbols after normalization.
+
+    Not every hit is a bug (a version tag or a part number may be fine for
+    espeak), but this is the worklist: anything here is something the engine
+    will have to guess at. Used by scripts/tts_text_audit.py and the corpus
+    tests to keep the unknown unknowns visible.
+    """
+    return _RESIDUAL_RE.findall(normalize_for_speech(text))

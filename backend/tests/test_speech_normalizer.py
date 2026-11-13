@@ -37,7 +37,7 @@ from app.services.speech_normalizer import normalize_for_speech as n
         ("12.5%", "twelve point five percent"),
         ("R&D", "R and D"),
         ("e.g. this", "for example, this"),
-        ("version 1.2.3", "version 1.2.3"),
+        ("version 1.2.3", "version one point two point three"),
         ("the U.S. plan", "the U S plan"),
     ],
 )
@@ -53,3 +53,105 @@ def test_idempotent():
 def test_non_english_untouched():
     assert n("Cuesta $1,253", "fr-fr") == "Cuesta $1,253"
     assert n("", "en-us") == ""
+
+
+@pytest.mark.parametrize(
+    ("raw", "spoken"),
+    [
+        ("Email john.doe@example.com", "Email john dot doe at example dot com"),
+        (
+            "Visit https://www.nytimes.com/2024/01/story today",
+            "Visit nytimes dot com today",
+        ),
+        ("Follow @elonmusk and #AI", "Follow at elonmusk and hashtag AI"),
+        (
+            "up 15% from $1.05B",
+            "up fifteen percent from one point zero five billion dollars",
+        ),
+        ("1.5M users", "one point five million users"),
+        ("3.5k stars", "three thousand five hundred stars"),
+        ("Open 9-5, Mon-Fri", "Open nine to five, Monday to Friday"),
+        ("9am-5pm", "nine A M to five P M"),
+        ("He is 5'10\" tall", "He is five foot ten tall"),
+        ("12ft x 10ft", "twelve feet by ten feet"),
+        ("Chapter IV", "Chapter four"),
+        ("Henry VIII", "Henry the eighth"),
+        ("World War II", "World War two"),
+        ("x >= 5", "x greater than or equal to 5"),
+        ("2^10", "2 to the power of 10"),
+        ("ratio 3:1", "ratio three to one"),
+        ("pace 7:30/mile", "pace seven thirty per mile"),
+        (
+            "Call (555) 123-4567",
+            "Call five five five, one two three, four five six seven",
+        ),
+        ("ZIP 94107", "ZIP nine four one oh seven"),
+        ("Room 101", "Room one oh one"),
+        ("Rs. 500", "five hundred rupees"),
+        ("99¢", "ninety-nine cents"),
+        ("24/7 service", "twenty-four seven service"),
+        ("on 10/12/2024", "on October twelfth, twenty twenty-four"),
+        ("5th St. and Main St.", "fifth Street and Main Street"),
+        ("St. Louis", "Saint Louis"),
+        ("Mt. Everest", "Mount Everest"),
+        ("Jones Jr. and Lee", "Jones Junior and Lee"),
+        ("see [1], [2-4] here", "see, here"),
+        ("in 1066", "in 1066"),
+        ("The year 1066", "The year ten sixty-six"),
+        ("the '90s and the 80s", "the nineties and the eighties"),
+        ("Q3 2024", "Q three twenty twenty-four"),
+        ("3.14159", "three point one four one five nine"),
+        ("Python v3.1.4", "Python three point one point four"),
+        ("100,000+", "one hundred thousand plus"),
+        ("A -- B", "A, B"),
+        ("Washington, D.C. now", "Washington, D C now"),
+    ],
+)
+def test_edge_case_corpus(raw, spoken):
+    assert n(raw) == spoken
+
+
+def test_fuzz_never_crashes_loses_words_or_breaks_idempotence():
+    import random
+    import re
+
+    rng = random.Random(1234)
+    atoms = [
+        "$1,253",
+        "3:30pm",
+        "Dr.",
+        "St.",
+        "1999",
+        "12-15",
+        "5'10\"",
+        "IV",
+        "#7",
+        "@me",
+        "x.com",
+        "50%",
+        "1/2",
+        "e.g.",
+        "U.S.",
+        "1,2,3",
+        "3.14",
+        "-5",
+        "--",
+        "&",
+        "...",
+        "hello",
+        "world",
+        "The",
+        "of",
+        "(a)",
+        "[1]",
+        "10K",
+        "0",
+        "00",
+        "9999999999999999999999",
+    ]
+    for _ in range(3000):
+        text = " ".join(rng.choice(atoms) for _ in range(rng.randint(1, 12)))
+        once = n(text)
+        assert once == n(once), (text, once)
+        for word in re.findall(r"[a-z]{4,}", text):
+            assert word in once.lower(), (text, once)
