@@ -1,9 +1,16 @@
 # Changelog
 
-## [Unreleased]
+## [2.1.2] - 2026-11-13
 
 ### Changed
 
+- Read-aloud now speaks whole sentences instead of restarting the voice every
+  five words, so intonation flows naturally. Long text still starts quickly.
+- Pauses follow punctuation: commas are a short breath, ellipses and dashes
+  hang longer, and one- or two-word replies get a shorter gap.
+- Written forms are spoken the way people say them before synthesis: money such
+  as $1,253.50, dates, times and ranges, phone numbers, units, abbreviations
+  like Dr. and St., roman numerals, years, web addresses and more.
 - Stats is redesigned around Voqora's products. Tiles across the top switch
   between Overview, Read Aloud (text to speech), Dictation (speech to text),
   Audiobooks, Podcasts and AI, each with its own color and its own numbers.
