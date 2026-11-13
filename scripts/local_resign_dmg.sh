@@ -42,7 +42,7 @@ create-dmg \
     --background scripts/dmg_background_voqora.png \
     --window-pos 200 120 --window-size 660 415 --icon-size 128 \
     --icon "Voqora.app" 165 205 --hide-extension "Voqora.app" \
-    --app-drop-link 495 205 --no-internet-enable --skip-jenkins \
+    --app-drop-link 495 205 --no-internet-enable \
     "$DMG" "$WORK/stage" >/dev/null
 
 (cd build && shasum -a 256 "Voqora-${VERSION}.dmg" > "Voqora-${VERSION}.dmg.sha256")
