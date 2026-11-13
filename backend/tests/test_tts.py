@@ -504,3 +504,39 @@ async def test_generate_without_failed_segments_still_skips_failures_silently():
     ]
 
     assert len(chunks) == 2
+
+
+_LONG_PROSE = (
+    "In the morning, the sun rose slowly over the quiet hills, and the farmers, "
+    "who had been awake since dawn, began their daily work in the fields. "
+    "It was a good day. Nobody expected the storm that arrived later that "
+    "afternoon, bringing wind and rain and a great deal of trouble for everyone "
+    "in the valley, especially those who had not yet brought in the harvest "
+    "from the lower fields near the river."
+)
+
+
+def test_segments_are_whole_sentences_not_five_word_chunks():
+    segs = TTSEngine._split_segments(_LONG_PROSE, ramp=False)
+    assert segs[0].startswith("In the morning, the sun rose")
+    assert segs[0].endswith("in the fields.")
+    assert segs[1] == "It was a good day."
+    assert all(len(s.split()) <= TTSEngine._MAX_SEG_WORDS for s in segs)
+    assert " ".join(segs).split() == _LONG_PROSE.split()
+
+
+def test_long_live_request_ramps_first_segments_for_fast_start():
+    segs = TTSEngine._split_segments(_LONG_PROSE)
+    assert len(segs[0].split()) < len(segs[1].split()) <= 16
+    assert " ".join(segs).split() == _LONG_PROSE.split()
+
+
+def test_short_request_is_not_ramped():
+    text = "The quick brown fox jumps over the lazy dog today, and then it naps."
+    assert TTSEngine._split_segments(text) == [text]
+
+
+def test_segmentation_is_stable_on_its_own_output():
+    """The audiobook pipeline feeds each segment back through generate()."""
+    for seg in TTSEngine._split_segments(_LONG_PROSE, ramp=False):
+        assert TTSEngine._split_segments(seg) == [seg]

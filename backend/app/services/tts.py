@@ -443,21 +443,34 @@ class TTSEngine:
         # Mark load time so idle_watcher doesn't immediately unload on reload.
         cls.touch()
 
-    # Minimum words before emitting a segment. All segments (including the first)
-    # use this threshold — no special short-first-segment logic that caused audible
-    # gaps at high speeds (2 words play in ~100ms at 2x, but next segment takes
-    # ~350ms to generate, creating a jarring 250ms stutter).
-    _NORMAL_SEG_WORDS = 5
+    # Segmenting for natural prosody.
+    #
+    # Every segment is synthesized as an independent utterance, so the voice
+    # restarts its intonation at each boundary. The old rule emitted a segment
+    # every ~5 words, which made the reader re-start its pitch contour mid
+    # sentence ("In the morning, | the sun rose | over the hills."). Segments are
+    # now whole sentences; only a sentence longer than _MAX_SEG_WORDS is split,
+    # and only at clause punctuation.
+    #
+    # The one exception is time-to-first-audio. For a long live request the
+    # first two segments ramp up in size (short first, longer second) so
+    # playback starts quickly and each next segment is generated while the
+    # previous one plays. The ramp only applies when the whole request is long,
+    # which also keeps this function stable on its own output: the audiobook
+    # pipeline feeds each (<= _MAX_SEG_WORDS) segment back through generate().
+    _MAX_SEG_WORDS = 30
+    _MAX_SEG_CHARS = 300
+    _RAMP_WORDS = (6, 16)
+    _RAMP_MIN_TOTAL_WORDS = 40
 
     @classmethod
-    def _split_segments(cls, text: str) -> list[str]:
-        """Split text into segments for streaming inference.
+    def _split_segments(cls, text: str, *, ramp: bool = True) -> list[str]:
+        """Split text into sentence-level segments for streaming inference.
 
-        All segments use the same grouping threshold: emit when ≥5 words OR the
-        part ends a sentence (.!?). Short sentences (< 5 words) that end with
-        punctuation are emitted as-is; long sentences are chunked at 5-word
-        boundaries. This produces uniform segment sizes so playback transitions
-        coincide with natural pauses rather than sounding like buffering stalls.
+        Segments end at sentence punctuation (.!?). A sentence that is too long
+        for one utterance is split at clause punctuation (, ; :). Set
+        `ramp=False` for offline callers (audiobooks) that have no latency
+        budget; they always get pure sentence-level segments.
         """
         raw_text = text.replace("\n", " ").strip()
         if not raw_text:
@@ -485,20 +498,45 @@ class TTSEngine:
                 merged.append(part)
         raw_parts = merged
 
-        # Group parts until ≥ _NORMAL_SEG_WORDS words OR a sentence ends (.!?)
-        segments = []
-        temp_seg = ""
+        # Group clause parts into sentences.
+        sentences: list[list[str]] = []
+        current: list[str] = []
         for part in raw_parts:
-            temp_seg += (" " + part) if temp_seg else part
-            word_count = len(temp_seg.split())
-            ends_sentence = bool(_SEGMENT_SENTENCE_END_RE.search(temp_seg))
+            current.append(part)
+            if _SEGMENT_SENTENCE_END_RE.search(part):
+                sentences.append(current)
+                current = []
+        if current:
+            sentences.append(current)
 
-            if word_count >= cls._NORMAL_SEG_WORDS or ends_sentence:
-                segments.append(temp_seg.strip())
-                temp_seg = ""
-
-        if temp_seg:
-            segments.append(temp_seg.strip())
+        use_ramp = ramp and len(raw_text.split()) > cls._RAMP_MIN_TOTAL_WORDS
+        segments: list[str] = []
+        for sentence in sentences:
+            cur: list[str] = []
+            cur_words = 0
+            cur_chars = 0
+            for part in sentence:
+                words = len(part.split())
+                ramp_idx = len(segments)
+                if use_ramp and ramp_idx < len(cls._RAMP_WORDS):
+                    # Ramp: close the segment as soon as it reaches its target.
+                    cur.append(part)
+                    cur_words += words
+                    if cur_words >= cls._RAMP_WORDS[ramp_idx]:
+                        segments.append(" ".join(cur))
+                        cur, cur_words, cur_chars = [], 0, 0
+                    continue
+                if cur and (
+                    cur_words + words > cls._MAX_SEG_WORDS
+                    or cur_chars + len(part) > cls._MAX_SEG_CHARS
+                ):
+                    segments.append(" ".join(cur))
+                    cur, cur_words, cur_chars = [], 0, 0
+                cur.append(part)
+                cur_words += words
+                cur_chars += len(part) + 1
+            if cur:
+                segments.append(" ".join(cur))
 
         return segments
 
