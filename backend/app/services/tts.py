@@ -460,7 +460,7 @@ class TTSEngine:
     # pipeline feeds each (<= _MAX_SEG_WORDS) segment back through generate().
     _MAX_SEG_WORDS = 30
     _MAX_SEG_CHARS = 300
-    _RAMP_WORDS = (6, 16)
+    _RAMP_WORDS = (5, 14)
     _RAMP_MIN_TOTAL_WORDS = 40
 
     @classmethod
