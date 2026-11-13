@@ -26,8 +26,43 @@ from app.services.voices import VoiceSpec, builtin_spec, voice_spec
 
 log = get_logger(__name__)
 
-SEGMENT_PAUSE_SECONDS = {".": 0.35, "!": 0.35, "?": 0.35, ":": 0.2, ";": 0.2, ",": 0.12}
+# Silence appended after a segment, keyed by its final character. Kokoro already
+# ends each utterance with ~0.15-0.18s of its own near-silence (measured), so
+# these are the *extra* gap: sentence ends total ~0.5s (a natural sentence
+# gap), while a clause break inside a long sentence totals only ~0.22s so it
+# reads as a breath rather than a stop.
+SEGMENT_PAUSE_SECONDS = {
+    ".": 0.35,
+    "!": 0.35,
+    "?": 0.35,
+    ":": 0.2,
+    ";": 0.2,
+    ",": 0.06,
+    "\u2014": 0.15,
+    "\u2013": 0.15,
+}
+ELLIPSIS_PAUSE_SECONDS = 0.55
 DEFAULT_SEGMENT_PAUSE_SECONDS = 0.1
+# One- and two-word utterances ("Yes.", "Well, no.") get a proportionally
+# shorter gap; a full sentence gap after two words feels like a stall.
+_SHORT_SEGMENT_WORDS = 2
+_SHORT_SEGMENT_PAUSE_FACTOR = 0.7
+_CLOSERS = "\"'\u201d\u2019)]"
+
+
+def segment_pause_seconds(segment: str) -> float:
+    """Base (unscaled, speed-1) silence to place after `segment`."""
+    stripped = segment.rstrip(_CLOSERS)
+    if not stripped:
+        return DEFAULT_SEGMENT_PAUSE_SECONDS
+    if stripped.endswith(("...", "\u2026")):
+        return ELLIPSIS_PAUSE_SECONDS
+    pause = SEGMENT_PAUSE_SECONDS.get(stripped[-1], DEFAULT_SEGMENT_PAUSE_SECONDS)
+    if pause >= 0.3 and len(segment.split()) <= _SHORT_SEGMENT_WORDS:
+        pause *= _SHORT_SEGMENT_PAUSE_FACTOR
+    return pause
+
+
 MIN_PAUSE_SCALE = 0.5
 MAX_PAUSE_SCALE = 2.0
 
@@ -214,10 +249,7 @@ class TTSEngine:
 
     @staticmethod
     def _pause_seconds(segment: str, speed: float, pause_scale: float) -> float:
-        stripped = segment.rstrip("\"'\u201d\u2019)]")
-        last_char = stripped[-1] if stripped else ""
-        pause = SEGMENT_PAUSE_SECONDS.get(last_char, DEFAULT_SEGMENT_PAUSE_SECONDS)
-        return pause * pause_scale / speed
+        return segment_pause_seconds(segment) * pause_scale / speed
 
     @classmethod
     def touch(cls) -> None:

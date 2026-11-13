@@ -18,6 +18,7 @@ from app.services.engine_errors import EngineNotInstalledError
 from app.services.pronunciation import pronunciations
 from app.services.supertonic_engine import SupertonicEngine, clamp_speed, resample
 from app.services.supertonic_installer import SupertonicInstaller
+from app.services.tts import segment_pause_seconds
 from app.services.voices import (
     VoiceSpec,
     is_known_voice,
@@ -142,7 +143,7 @@ async def test_generate_emits_24khz_float32_with_pause(engine):
     assert chunks[0].dtype == np.float32
     assert chunks[0].ndim == 1
     speech = round(0.1 * 24000)
-    pause = round(0.35 * 24000)
+    pause = round(segment_pause_seconds("Hello there.") * 24000)
     assert len(chunks[0]) == pytest.approx(speech + pause, abs=2)
     assert engine.calls[0]["style"] == "style-M1"
 
@@ -151,7 +152,9 @@ async def test_generate_emits_24khz_float32_with_pause(engine):
 async def test_generate_scales_pause_and_clamps_speed(engine):
     chunks = await collect(text="Hello there.", speed=0.5, pause_scale=2.0)
     assert engine.calls[0]["speed"] == package_config.MIN_SPEED
-    pause = round(0.35 * 2.0 / package_config.MIN_SPEED * 24000)
+    pause = round(
+        segment_pause_seconds("Hello there.") * 2.0 / package_config.MIN_SPEED * 24000
+    )
     assert len(chunks[0]) == pytest.approx(2400 + pause, abs=2)
 
 

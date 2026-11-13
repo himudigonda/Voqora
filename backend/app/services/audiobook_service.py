@@ -52,11 +52,10 @@ from app.services.text_normalizer import (
     strip_markdown_for_narration,
 )
 from app.services.tts import (
-    DEFAULT_SEGMENT_PAUSE_SECONDS,
     MAX_PAUSE_SCALE,
     MIN_PAUSE_SCALE,
-    SEGMENT_PAUSE_SECONDS,
     interactive_tts_lock,
+    segment_pause_seconds,
 )
 from app.services.voices import VoiceSpec, voice_with_fallback
 
@@ -2407,9 +2406,7 @@ def _aligned_page_lines(
     cumulative = np.cumsum(weights)
     estimates = [duration * float(c) / total for c in cumulative[:-1]]
     expected = [
-        SEGMENT_PAUSE_SECONDS.get(line["text"][-1], DEFAULT_SEGMENT_PAUSE_SECONDS)
-        * pause_scale
-        / max(0.1, speed)
+        segment_pause_seconds(line["text"]) * pause_scale / max(0.1, speed)
         for line in lines[:-1]
     ]
     runs = _silence_runs(samples)

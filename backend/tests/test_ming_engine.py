@@ -22,6 +22,7 @@ from app.services.ming_engine import (
 )
 from app.services.ming_installer import MingInstaller
 from app.services.pronunciation import EMPTY_RULES, pronunciations
+from app.services.tts import segment_pause_seconds
 from app.services.voices import is_known_voice, is_kokoro_voice, resolve_voice
 
 VOICE = "ming:US_James"
@@ -404,7 +405,7 @@ async def test_generate_emits_24khz_float32_with_the_supertonic_pause(worker):
     assert len(chunks) == 1
     assert chunks[0].dtype == np.float32
     assert chunks[0].ndim == 1
-    pause = round(0.35 * 24000)
+    pause = round(segment_pause_seconds("Hello there.") * 24000)
     assert len(chunks[0]) == pytest.approx(SPEECH_SAMPLES_24K + pause, abs=2)
 
 
@@ -575,7 +576,7 @@ async def test_tags_survive_segmenting_and_reach_the_worker(worker):
 async def test_generate_scales_pause_by_speed(worker):
     await MingEngine.ensure_loaded()
     chunks = await collect(text="Hello there.", speed=0.5, pause_scale=2.0)
-    pause = round(0.35 * 2.0 / 0.5 * 24000)
+    pause = round(segment_pause_seconds("Hello there.") * 2.0 / 0.5 * 24000)
     assert len(chunks[0]) == pytest.approx(SPEECH_SAMPLES_24K + pause, abs=2)
 
 

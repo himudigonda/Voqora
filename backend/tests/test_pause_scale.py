@@ -13,7 +13,7 @@ from app.main import app
 from app.services.audiobook_service import AudiobookService, _book_pause_scale
 from app.services.audiobook_store import AudiobookStore
 from app.services.engine_manager import EngineManager
-from app.services.tts import SEGMENT_PAUSE_SECONDS, TTSEngine
+from app.services.tts import TTSEngine, segment_pause_seconds
 
 client = TestClient(app)
 SPEECH_SAMPLES = 2400
@@ -73,16 +73,19 @@ async def _silence_samples(text, speed, pause_scale):
 @pytest.mark.parametrize("pause_scale", [0.5, 1.0, 1.5, 2.0])
 async def test_segment_pauses_scale_linearly(model, pause_scale):
     silences = await _silence_samples("Hello there. How are you?", 1.0, pause_scale)
-    expected = int(
-        SEGMENT_PAUSE_SECONDS["."] * pause_scale * settings.AUDIO_SAMPLE_RATE
-    )
-    assert silences == [expected, expected]
+    sr = settings.AUDIO_SAMPLE_RATE
+    assert silences == [
+        int(segment_pause_seconds("Hello there.") * pause_scale * sr),
+        int(segment_pause_seconds("How are you?") * pause_scale * sr),
+    ]
 
 
 @pytest.mark.asyncio
 async def test_pause_scale_combines_with_speed(model):
     silences = await _silence_samples("Hello there.", 2.0, 2.0)
-    assert silences == [int(SEGMENT_PAUSE_SECONDS["."] * settings.AUDIO_SAMPLE_RATE)]
+    assert silences == [
+        int(segment_pause_seconds("Hello there.") * settings.AUDIO_SAMPLE_RATE)
+    ]
 
 
 @pytest.mark.asyncio
@@ -243,7 +246,7 @@ async def test_tts_phase_uses_book_pause_scale(isolated_books):
 def test_alignment_expects_scaled_pauses():
     from app.services.audiobook_service import SAMPLE_RATE, _aligned_page_lines
 
-    pause = int(SEGMENT_PAUSE_SECONDS["."] * 2.0 * SAMPLE_RATE)
+    pause = int(segment_pause_seconds("First sentence is here.") * 2.0 * SAMPLE_RATE)
     speech = np.ones(SAMPLE_RATE, dtype=np.int16)
     samples = np.concatenate([speech, np.zeros(pause, dtype=np.int16), speech])
     lines = _aligned_page_lines(
@@ -254,3 +257,24 @@ def test_alignment_expects_scaled_pauses():
         "Second one follows.",
     ]
     assert lines[1]["start"] == pytest.approx((SAMPLE_RATE + pause) / SAMPLE_RATE)
+
+
+def test_pause_shape_follows_punctuation():
+    sentence = "The farmers began their daily work."
+    assert segment_pause_seconds(sentence) == 0.35
+    assert segment_pause_seconds("Why did he leave?") == 0.35
+    # A clause break inside a long sentence is a breath, not a stop.
+    assert segment_pause_seconds("and the farmers, who had been up since dawn,") < 0.1
+    # Ellipses hang longer than a full stop; trailing quotes are ignored.
+    assert segment_pause_seconds("He stopped...") > segment_pause_seconds(sentence)
+    assert segment_pause_seconds("He stopped…") > segment_pause_seconds(sentence)
+    assert segment_pause_seconds('"The farmers left."') == 0.35
+    assert segment_pause_seconds("He paused —") < segment_pause_seconds(sentence)
+    assert segment_pause_seconds("") == 0.1
+
+
+def test_very_short_utterances_get_a_shorter_gap():
+    assert segment_pause_seconds("Yes.") < segment_pause_seconds("Yes, of course.")
+    assert segment_pause_seconds("Well, no.") < segment_pause_seconds(
+        "It was a good day."
+    )
