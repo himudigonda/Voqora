@@ -92,6 +92,28 @@ final class VoqoraTests: XCTestCase {
         )
     }
 
+    private func spokenNumbers(_ input: String) -> String {
+        TextProcessor.sanitize(
+            input,
+            options: .init(cleanURLs: false, cleanHandles: false, fixLigatures: false, expandAbbr: false, expandNumbers: true, stripMarkdown: false)
+        )
+    }
+
+    func testCommaSeparatedDollarAmountIsOneNumber() {
+        XCTAssertEqual(spokenNumbers("It cost $1,253 today."), "It cost one thousand two hundred fifty-three dollars today.")
+        XCTAssertEqual(spokenNumbers("$1,253.50"), "one thousand two hundred fifty-three dollars and fifty cents")
+        XCTAssertEqual(spokenNumbers("$0.99"), "ninety-nine cents")
+        XCTAssertEqual(spokenNumbers("$5M"), "five million dollars")
+    }
+
+    func testNumbersYearsOrdinalsAndPercents() {
+        XCTAssertEqual(spokenNumbers("In 1999"), "In nineteen ninety-nine")
+        XCTAssertEqual(spokenNumbers("the 21st"), "the twenty-first")
+        XCTAssertEqual(spokenNumbers("1,253.5 units"), "one thousand two hundred fifty-three point five units")
+        XCTAssertEqual(spokenNumbers("12.5%"), "twelve point five percent")
+        XCTAssertEqual(spokenNumbers("call 555-1234"), "call 555-1234")
+    }
+
     func testOrderedListMarkersAreStripped() {
         let output = TextProcessor.sanitize(
             "1. First item\n2. Second item",

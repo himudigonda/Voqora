@@ -142,98 +142,122 @@ enum TextProcessor {
         return f
     }()
 
+    private static func words(_ n: Int) -> String {
+        spellOutFormatter.string(from: NSNumber(value: n)) ?? String(n)
+    }
+
+    private static let digitWords = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
+
+    /// "253" -> "two hundred fifty-three"; huge digit runs fall back to digit-by-digit.
+    private static func wordsFromDigits(_ digits: String) -> String {
+        if digits.count <= 15, let n = Int(digits) { return words(n) }
+        return digits.compactMap { $0.wholeNumberValue.map { digitWords[$0] } }.joined(separator: " ")
+    }
+
+    private static func ordinalWords(_ n: Int) -> String {
+        let irregular = ["one": "first", "two": "second", "three": "third", "five": "fifth",
+                         "eight": "eighth", "nine": "ninth", "twelve": "twelfth"]
+        let base = words(n)
+        // Only the last word (after a space or hyphen) takes the ordinal form.
+        let idx = base.lastIndex(where: { $0 == " " || $0 == "-" }).map { base.index(after: $0) } ?? base.startIndex
+        let head = String(base[..<idx])
+        var last = String(base[idx...])
+        if let irr = irregular[last] {
+            last = irr
+        } else if last.hasSuffix("y") {
+            last = String(last.dropLast()) + "ieth"
+        } else {
+            last += "th"
+        }
+        return head + last
+    }
+
+    /// 1100...2099 read as a year ("nineteen ninety-nine", "twenty twenty-four").
+    private static func yearWords(_ y: Int) -> String? {
+        guard (1100...2099).contains(y) else { return nil }
+        let hi = y / 100, lo = y % 100
+        if y >= 2000 && y <= 2009 { return words(y) }
+        if lo == 0 { return "\(words(hi)) hundred" }
+        let loWords = lo < 10 ? "oh \(words(lo))" : words(lo)
+        return "\(words(hi)) \(loWords)"
+    }
+
+    private static func decimalWords(_ frac: String) -> String {
+        frac.compactMap { $0.wholeNumberValue.map { digitWords[$0] } }.joined(separator: " ")
+    }
+
+    private static let numberRegex = try? NSRegularExpression(
+        pattern: "(?<![\\w.,$/:]|\\d{3}-)(?:(?<![\\w-])(-))?(\\$)?(\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.(\\d+))?"
+            + "(?:(%)|(st|nd|rd|th)(?![A-Za-z])|\\s?(thousand|million|billion|trillion|[kKmMbB])(?![A-Za-z0-9]))?"
+            + "(?![\\d]|[.,]\\d|:\\d|/\\d|-\\d{4}(?!\\d))",
+        options: []
+    )
+
+    private static let magnitude: [String: String] = [
+        "k": "thousand", "m": "million", "b": "billion", "thousand": "thousand",
+        "million": "million", "billion": "billion", "trillion": "trillion",
+    ]
+
     private static func normalizeNumbers(_ text: String) -> String {
+        // Version strings like 1.2.3 stay with their own rule.
         var result = text
-
-        let ordinalMap = ["1st": "first", "2nd": "second", "3rd": "third", "4th": "fourth",
-                          "5th": "fifth", "6th": "sixth", "7th": "seventh", "8th": "eighth",
-                          "9th": "ninth", "10th": "tenth", "11th": "eleventh", "12th": "twelfth",
-                          "13th": "thirteenth", "14th": "fourteenth", "15th": "fifteenth",
-                          "20th": "twentieth", "30th": "thirtieth", "100th": "hundredth"]
-        for (k, v) in ordinalMap {
-            result = result.replacingOccurrences(of: "\\b\(k)\\b", with: v, options: .regularExpression)
-        }
-        if let regex = try? NSRegularExpression(pattern: "\\b(\\d+)(?:st|nd|rd|th)\\b") {
-            result = regex.stringByReplacingMatches(
-                in: result, range: NSRange(result.startIndex..., in: result),
-                withTemplate: "$1"
-            )
-        }
-
-        if let regex = try? NSRegularExpression(pattern: "\\b(\\d+(?:\\.\\d+)?)%") {
-            let matches = regex.matches(in: result, range: NSRange(result.startIndex..., in: result))
-            for match in matches.reversed() {
-                guard let range = Range(match.range(at: 1), in: result),
-                      let num = Double(result[range]),
-                      let word = spellOutFormatter.string(from: NSNumber(value: num)) else { continue }
-                let fullRange = Range(match.range, in: result)!
-                result.replaceSubrange(fullRange, with: "\(word) percent")
-            }
-        }
-
-        if let regex = try? NSRegularExpression(pattern: "\\$(\\d+)(?:\\.(\\d{2}))?\\b") {
-            let matches = regex.matches(in: result, range: NSRange(result.startIndex..., in: result))
-            for match in matches.reversed() {
-                guard let dollarsRange = Range(match.range(at: 1), in: result),
-                      let dollars = Int(result[dollarsRange]),
-                      let dollarsWord = spellOutFormatter.string(from: NSNumber(value: dollars)) else { continue }
-                var replacement = "\(dollarsWord) dollar\(dollars == 1 ? "" : "s")"
-                if match.numberOfRanges > 2, let centsRange = Range(match.range(at: 2), in: result),
-                   let cents = Int(result[centsRange]), cents > 0,
-                   let centsWord = spellOutFormatter.string(from: NSNumber(value: cents))
-                {
-                    replacement += " and \(centsWord) cent\(cents == 1 ? "" : "s")"
-                }
-                let fullRange = Range(match.range, in: result)!
-                result.replaceSubrange(fullRange, with: replacement)
-            }
-        }
-
-        if let regex = try? NSRegularExpression(pattern: "\\b(\\d{1,3}(?:,\\d{3})+)\\b") {
-            let matches = regex.matches(in: result, range: NSRange(result.startIndex..., in: result))
-            for match in matches.reversed() {
-                guard let range = Range(match.range, in: result) else { continue }
-                let stripped = String(result[range]).replacingOccurrences(of: ",", with: "")
-                if let num = Double(stripped),
-                   let word = spellOutFormatter.string(from: NSNumber(value: num))
-                {
-                    result.replaceSubrange(range, with: word)
-                }
-            }
-        }
-
         if let regex = try? NSRegularExpression(pattern: "\\bv?(\\d+(?:\\.\\d+){2,})\\b") {
-            let matches = regex.matches(in: result, range: NSRange(result.startIndex..., in: result))
-            for match in matches.reversed() {
+            for match in regex.matches(in: result, range: NSRange(result.startIndex..., in: result)).reversed() {
                 guard let range = Range(match.range, in: result) else { continue }
                 let raw = String(result[range]).trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
-                let spoken = raw.split(separator: ".").compactMap {
-                    spellOutFormatter.string(from: NSNumber(value: Int($0) ?? 0))
-                }.joined(separator: " point ")
+                let spoken = raw.split(separator: ".").map { wordsFromDigits(String($0)) }.joined(separator: " point ")
                 result.replaceSubrange(range, with: spoken)
             }
         }
-
-        if let regex = try? NSRegularExpression(pattern: "\\b(\\d+\\.\\d+)\\b") {
-            let matches = regex.matches(in: result, range: NSRange(result.startIndex..., in: result))
-            for match in matches.reversed() {
-                guard let range = Range(match.range, in: result),
-                      let num = Double(result[range]),
-                      let word = spellOutFormatter.string(from: NSNumber(value: num)) else { continue }
-                result.replaceSubrange(range, with: word)
+        guard let regex = numberRegex else { return result }
+        let ns = result as NSString
+        for match in regex.matches(in: result, range: NSRange(location: 0, length: ns.length)).reversed() {
+            func group(_ i: Int) -> String? {
+                let r = match.range(at: i)
+                return r.location == NSNotFound ? nil : ns.substring(with: r)
             }
-        }
+            guard let intPart = group(3)?.replacingOccurrences(of: ",", with: "") else { continue }
+            let negative = group(1) != nil
+            let isMoney = group(2) != nil
+            let frac = group(4)
+            let isPercent = group(5) != nil
+            let ordinalSuffix = group(6)
+            let mag = group(7).flatMap { magnitude[$0.lowercased()] }
 
-        if let regex = try? NSRegularExpression(pattern: "\\b(\\d+)\\b") {
-            let matches = regex.matches(in: result, range: NSRange(result.startIndex..., in: result))
-            for match in matches.reversed() {
-                guard let range = Range(match.range, in: result),
-                      let num = Int(result[range]),
-                      let word = spellOutFormatter.string(from: NSNumber(value: num)) else { continue }
-                result.replaceSubrange(range, with: word)
+            var spoken: String
+            if isMoney {
+                if let mag {
+                    var amount = wordsFromDigits(intPart)
+                    if let frac { amount += " point " + decimalWords(frac) }
+                    spoken = "\(amount) \(mag) dollars"
+                } else {
+                    let dollars = Int(intPart) ?? 0
+                    let cents = frac.flatMap { Int(($0 + "0").prefix(2)) } ?? 0
+                    let centsText = cents > 0 ? "\(words(cents)) cent\(cents == 1 ? "" : "s")" : ""
+                    if dollars == 0 && cents > 0 {
+                        spoken = centsText
+                    } else {
+                        spoken = "\(wordsFromDigits(intPart)) dollar\(dollars == 1 ? "" : "s")"
+                        if cents > 0 { spoken += " and " + centsText }
+                    }
+                }
+            } else if ordinalSuffix != nil, frac == nil, let n = Int(intPart) {
+                spoken = ordinalWords(n)
+            } else {
+                let hadComma = group(3)?.contains(",") ?? false
+                if frac == nil, !hadComma, !isPercent, mag == nil, intPart.count == 4,
+                   let y = Int(intPart), let yw = yearWords(y) {
+                    spoken = yw
+                } else {
+                    spoken = wordsFromDigits(intPart)
+                    if let frac { spoken += " point " + decimalWords(frac) }
+                    if let mag { spoken += " " + mag }
+                    if isPercent { spoken += " percent" }
+                }
             }
+            if negative { spoken = "minus " + spoken }
+            result = (result as NSString).replacingCharacters(in: match.range, with: spoken)
         }
-
         return result
     }
 }
