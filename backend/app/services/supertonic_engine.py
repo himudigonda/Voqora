@@ -17,6 +17,7 @@ from app.core.logging import get_logger
 from app.services.audio import AudioService, resample
 from app.services.engine_errors import EngineNotInstalledError
 from app.services.pronunciation import EMPTY_RULES, PronunciationRules
+from app.services.speech_normalizer import normalize_for_speech
 from app.services.supertonic_catalog import (
     ENGINE_ID,
     MODEL_NAME,
@@ -196,6 +197,7 @@ class SupertonicEngine:
                 spoken, _ = rules.speakable(stripped)
                 if spoken is None:
                     continue
+                spoken = normalize_for_speech(spoken, language)
                 failed = False
                 try:
                     audio = await loop.run_in_executor(

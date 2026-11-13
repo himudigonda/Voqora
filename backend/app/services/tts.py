@@ -20,6 +20,7 @@ from app.core.logging import get_logger
 from app.services.audio import AudioService
 from app.services.languages import DEFAULT_VOICE
 from app.services.pronunciation import EMPTY_RULES, PronunciationRules
+from app.services.speech_normalizer import normalize_for_speech
 from app.services.voice_blends import blend_styles
 from app.services.voices import VoiceSpec, builtin_spec, voice_spec
 
@@ -329,6 +330,7 @@ class TTSEngine:
         spoken, _ = rules.speakable(first_seg)
         if spoken is None:
             return
+        spoken = normalize_for_speech(spoken, lang)
         key = cls._lookahead_key(
             first_seg, spec, speed, lang, rules.version, pause_scale
         )
@@ -539,6 +541,7 @@ class TTSEngine:
             spoken, _ = rules.speakable(seg_stripped)
             if spoken is None:
                 continue
+            spoken = normalize_for_speech(spoken, lang)
             audio = None
 
             # Cache hit: first segment was pre-computed by prewarm_with_lookahead()
