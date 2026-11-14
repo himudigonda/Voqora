@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.1.3] - 2026-11-13
+
+### Fixed
+
+- Dictation no longer puts a full stop at every pause: the app waits 1.5 seconds
+  before splitting, and rejoins sentences that a pause cut after words like
+  "and" or "but".
+- Dictation drops a lone "okay" or "yeah" that the model adds over a breath or
+  room noise.
+- AI tidy now repairs pause full stops, adds question marks and writes
+  spelled-out letters as one acronym.
+
 ## [2.1.2] - 2026-11-13
 
 ### Changed
