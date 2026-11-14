@@ -73,7 +73,7 @@ final class ParakeetSegmenterTests: XCTestCase {
         signal.burst(2)
         signal.silence(0.2)
         signal.burst(2)
-        signal.silence(0.8)
+        signal.silence(1.6)
         signal.burst(2)
         signal.silence(3)
         signal.burst(2)
@@ -96,10 +96,18 @@ final class ParakeetSegmenterTests: XCTestCase {
         XCTAssertTrue(closed.last?.containsSpeech ?? false)
     }
 
-    func test_pauseOfEightTenthsClosesTheSegmentWithItsSpeech() {
+    func test_thinkingPauseOfOnePointTwoSecondsDoesNotSplitTheSentence() {
         var signal = Signal(rate: rate)
         signal.burst(2)
-        signal.silence(0.8)
+        signal.silence(1.2)
+        signal.burst(2)
+        XCTAssertEqual(segments(of: signal.samples, chunk: 1024).count, 1)
+    }
+
+    func test_pauseOfOnePointSixSecondsClosesTheSegmentWithItsSpeech() {
+        var signal = Signal(rate: rate)
+        signal.burst(2)
+        signal.silence(1.6)
         signal.burst(2)
         let closed = segments(of: signal.samples, chunk: 1024)
         XCTAssertEqual(closed.count, 2)
@@ -197,5 +205,23 @@ final class ParakeetSegmenterTests: XCTestCase {
         XCTAssertEqual(store.suffix(from: 70), Array(70 ..< 100).map(Float.init))
         XCTAssertEqual(store.take(70 ..< 100).count, 30)
         XCTAssertTrue(store.suffix(from: 100).isEmpty)
+    }
+
+    func test_strayStockWordOverAlmostNoSpeechIsDropped() {
+        XCTAssertTrue(ParakeetStrayFilter.isStray("Okay.", speechFrames: 4))
+        XCTAssertTrue(ParakeetStrayFilter.isStray("Thank you.", speechFrames: 0))
+        XCTAssertFalse(ParakeetStrayFilter.isStray("Okay.", speechFrames: 14))
+        XCTAssertFalse(ParakeetStrayFilter.isStray("Okay, let's start.", speechFrames: 4))
+        XCTAssertFalse(ParakeetStrayFilter.isStray("Deploy it.", speechFrames: 4))
+    }
+
+    func test_segmentsReportHowMuchSpeechTheyHold() {
+        var signal = Signal(rate: rate)
+        signal.burst(2)
+        signal.silence(2)
+        signal.burst(0.2)
+        let closed = segments(of: signal.samples, chunk: 1024)
+        XCTAssertGreaterThan(closed.first?.speechFrames ?? 0, 50)
+        XCTAssertLessThan(closed.last?.speechFrames ?? 99, ParakeetStrayFilter.maximumStraySpeechFrames)
     }
 }

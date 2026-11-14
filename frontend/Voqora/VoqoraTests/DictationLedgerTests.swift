@@ -94,6 +94,19 @@ final class DictationLedgerTests: XCTestCase {
         XCTAssertEqual(DictationLedger.joined("今日は", "晴れです。"), "今日は晴れです。")
         XCTAssertEqual(DictationLedger.joined("", "Start"), "Start")
     }
+
+    func test_pauseSplitSentencesAreHealed() {
+        XCTAssertEqual(DictationLedger.joined("I recently joined and.", "I would like to continue"), "I recently joined and I would like to continue")
+        XCTAssertEqual(DictationLedger.joined("If you know what I mean, but.", "How do I figure this out?"), "If you know what I mean, but how do I figure this out?")
+        XCTAssertEqual(DictationLedger.joined("It was in the.", "Morning"), "It was in the Morning")
+        XCTAssertEqual(DictationLedger.joined("We met in the.", "Apple store"), "We met in the Apple store")
+    }
+
+    func test_realSentenceEndsAreKept() {
+        XCTAssertEqual(DictationLedger.joined("That is the plan.", "The next step"), "That is the plan. The next step")
+        XCTAssertEqual(DictationLedger.joined("Is that right?", "The thing is"), "Is that right? The thing is")
+        XCTAssertEqual(DictationLedger.joined("Wait for it...", "The end"), "Wait for it... The end")
+    }
 }
 
 final class LegacyTranscriptSegmenterTests: XCTestCase {

@@ -58,10 +58,45 @@ nonisolated struct DictationLedger: Equatable, Sendable {
     }
 
     static func joined(_ head: String, _ tail: String) -> String {
-        guard let last = head.last else { return tail }
-        guard let first = tail.first else { return head }
+        guard !head.isEmpty else { return tail }
+        guard !tail.isEmpty else { return head }
+        let (head, tail) = healedSeam(head, tail)
+        guard let last = head.last, let first = tail.first else { return head + tail }
         return needsSpace(between: last, and: first) ? head + " " + tail : head + tail
     }
+
+    /// A pause splits speech into separately transcribed segments, and each one comes back
+    /// with its own full stop and capital. When the earlier segment stops on a word that can
+    /// never end a sentence ("... joined and."), the stop is an artifact of the pause, so it is
+    /// dropped and the next word is lowercased if it is an everyday word (never "I" or a name).
+    static func healedSeam(_ head: String, _ tail: String) -> (head: String, tail: String) {
+        guard head.hasSuffix("."), !head.hasSuffix(".."), !head.hasSuffix("…"),
+              let lastWord = head.dropLast().split(whereSeparator: { !$0.isLetter && $0 != "'" }).last,
+              danglingWords.contains(lastWord.lowercased()),
+              head.dropLast().last?.isLetter == true
+        else { return (head, tail) }
+        let healedHead = String(head.dropLast())
+        let firstWord = tail.prefix { $0.isLetter || $0 == "'" }
+        guard let initial = firstWord.first, initial.isUppercase,
+              firstWord.dropFirst().contains(where: \.isLowercase),
+              continuationWords.contains(firstWord.lowercased())
+        else { return (healedHead, tail) }
+        return (healedHead, initial.lowercased() + tail.dropFirst())
+    }
+
+    private static let danglingWords: Set<String> = [
+        "and", "but", "or", "because", "if", "although", "though", "unless", "until", "whether",
+        "the", "a", "an", "of", "with", "my", "your", "our", "their", "its", "which", "than",
+    ]
+
+    private static let continuationWords: Set<String> = [
+        "the", "a", "an", "and", "but", "or", "so", "if", "it", "its", "it's", "that", "this", "these", "those",
+        "there", "they", "them", "we", "you", "he", "she", "what", "how", "why", "when", "where", "who", "which",
+        "to", "of", "in", "on", "at", "for", "with", "from", "as", "is", "are", "was", "were", "be", "can",
+        "could", "should", "would", "will", "do", "does", "did", "have", "has", "had", "not", "no", "just",
+        "also", "then", "than", "because", "my", "your", "our", "their", "his", "her", "some", "any", "all",
+        "more", "most", "very", "really", "maybe", "now", "here",
+    ]
 
     private static let closingPunctuation: Set<Character> = [".", ",", "!", "?", ";", ":", ")", "]", "}", "%", "…", "。", "、", "，", "！", "？"]
 

@@ -121,7 +121,7 @@ final class ParakeetRecognizerTests: XCTestCase {
         var samples: [Float] = []
         for index in 0 ..< 4 {
             let burst = (0 ..< 32000).map { 0.3 * sin(Float($0) * 2 * .pi * 220 / 16000) * (index.isMultiple(of: 2) ? 1 : 0.5) }
-            samples += burst + [Float](repeating: 0, count: 16000)
+            samples += burst + [Float](repeating: 0, count: 32000)
         }
         return samples
     }

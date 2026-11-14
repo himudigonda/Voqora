@@ -5,12 +5,28 @@ import Foundation
 nonisolated struct ParakeetSegment: Equatable, Sendable {
     let range: Range<Int>
     let containsSpeech: Bool
+    var speechFrames = 0
+}
+
+/// Short, quiet segments make the model say a stock word ("Okay.", "Yeah.") over a breath, a click
+/// or room tone. A segment with barely any speech in it that comes back as only such a word is dropped.
+nonisolated enum ParakeetStrayFilter {
+    static let maximumStraySpeechFrames = 10
+    static let stockWords: Set<String> = [
+        "okay", "ok", "yeah", "yes", "you", "thank you", "thanks", "bye", "mm", "hmm", "uh", "um", "so", "right", "oh",
+    ]
+
+    static func isStray(_ text: String, speechFrames: Int) -> Bool {
+        guard speechFrames < maximumStraySpeechFrames else { return false }
+        let words = text.lowercased().split { !$0.isLetter }.joined(separator: " ")
+        return stockWords.contains(words)
+    }
 }
 
 nonisolated struct ParakeetSegmenter: Sendable {
     static let sampleRate = 16000
     static let frameLength = 480
-    static let pauseFrames = 24
+    static let pauseFrames = 50
     static let cutFramesIntoPause = 12
     static let minimumSpeechFrames = 14
     static let maximumSegmentSamples = 25 * sampleRate
@@ -67,7 +83,7 @@ nonisolated struct ParakeetSegmenter: Sendable {
     mutating func finish() -> ParakeetSegment? {
         guard consumed > openStart else { return nil }
         let tailEnergy = partialCount > 0 ? Float((partialSquares / Double(partialCount)).squareRoot()) : 0
-        let segment = ParakeetSegment(range: openStart ..< consumed, containsSpeech: tailEnergy >= Self.audibleFloor || frames.contains { $0.energy >= Self.audibleFloor })
+        let segment = ParakeetSegment(range: openStart ..< consumed, containsSpeech: tailEnergy >= Self.audibleFloor || frames.contains { $0.energy >= Self.audibleFloor }, speechFrames: speechFrames)
         openStart = consumed
         firstFrame = (consumed + Self.frameLength - 1) / Self.frameLength
         frames = []
@@ -118,7 +134,7 @@ nonisolated struct ParakeetSegmenter: Sendable {
     }
 
     private mutating func cut(at position: Int, containsSpeech: Bool, into closed: inout [ParakeetSegment]) {
-        closed.append(ParakeetSegment(range: openStart ..< position, containsSpeech: containsSpeech))
+        closed.append(ParakeetSegment(range: openStart ..< position, containsSpeech: containsSpeech, speechFrames: speechFrames))
         openStart = position
         let nextFirstFrame = (position + Self.frameLength - 1) / Self.frameLength
         frames.removeFirst(min(frames.count, max(0, nextFirstFrame - firstFrame)))
@@ -255,7 +271,7 @@ final nonisolated class ParakeetSegmentPipeline: @unchecked Sendable {
     static let maximumConsecutiveFailures = 3
 
     private enum Work {
-        case final(openStart: Int, samples: [Float])
+        case final(openStart: Int, samples: [Float], speechFrames: Int)
         case preview(openStart: Int, samples: [Float])
     }
 
@@ -272,7 +288,7 @@ final nonisolated class ParakeetSegmentPipeline: @unchecked Sendable {
     private var worker: Task<Void, Never>?
     private var segmenter = ParakeetSegmenter()
     private var store = ParakeetSampleStore()
-    private var finals: [(openStart: Int, samples: [Float])] = []
+    private var finals: [(openStart: Int, samples: [Float], speechFrames: Int)] = []
     private var preview: Work?
     private var lastPreview: (openStart: Int, text: String)?
     private var lastPreviewAt = 0
@@ -363,7 +379,7 @@ final nonisolated class ParakeetSegmentPipeline: @unchecked Sendable {
     private func enqueue(_ segment: ParakeetSegment) {
         preview = nil
         if segment.containsSpeech {
-            finals.append((openStart: segment.range.lowerBound, samples: store.take(segment.range)))
+            finals.append((openStart: segment.range.lowerBound, samples: store.take(segment.range), speechFrames: segment.speechFrames))
         } else {
             store.discard(before: segment.range.upperBound)
         }
@@ -410,7 +426,7 @@ final nonisolated class ParakeetSegmentPipeline: @unchecked Sendable {
             if !finals.isEmpty {
                 let next = finals.removeFirst()
                 isBusy = true
-                return .work(.final(openStart: next.openStart, samples: next.samples))
+                return .work(.final(openStart: next.openStart, samples: next.samples, speechFrames: next.speechFrames))
             }
             if failurePending {
                 fail()
@@ -431,15 +447,15 @@ final nonisolated class ParakeetSegmentPipeline: @unchecked Sendable {
 
     private func perform(_ work: Work) async {
         switch work {
-        case let .final(openStart, samples):
-            await performFinal(openStart: openStart, samples: samples)
+        case let .final(openStart, samples, speechFrames):
+            await performFinal(openStart: openStart, samples: samples, speechFrames: speechFrames)
         case let .preview(openStart, samples):
             await performPreview(openStart: openStart, samples: samples)
         }
     }
 
-    private func performFinal(openStart: Int, samples: [Float]) async {
-        let text: String
+    private func performFinal(openStart: Int, samples: [Float], speechFrames: Int) async {
+        var text: String
         do {
             text = try await transcribeWithRetry(samples)
         } catch is ParakeetModelLoadError {
@@ -468,6 +484,10 @@ final nonisolated class ParakeetSegmentPipeline: @unchecked Sendable {
                 }
             }
             return
+        }
+        if ParakeetStrayFilter.isStray(text, speechFrames: speechFrames) {
+            DictationTrace.event("parakeet.stray_dropped", ["text": text, "speechFrames": "\(speechFrames)"])
+            text = ""
         }
         lock.withLock {
             isBusy = false
