@@ -656,8 +656,7 @@ class AudioService: NSObject, ObservableObject {
         fadeRestoreVolume = volume
         fadeTimer = Timer.scheduledTimer(withTimeInterval: stepDuration, repeats: true) { [weak self] timer in
             DispatchQueue.main.async {
-                guard let self else { timer.invalidate(); return }
-                guard self.fadeTimer === timer else { timer.invalidate(); return }
+                guard let self, self.fadeTimer === timer else { timer.invalidate(); return }
                 step += 1
                 self.playerNode.volume = max(0, startVolume - delta * Float(step))
                 if step >= steps {

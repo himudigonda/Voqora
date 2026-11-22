@@ -150,7 +150,9 @@ enum TextProcessor {
 
     /// "253" -> "two hundred fifty-three"; huge digit runs fall back to digit-by-digit.
     private static func wordsFromDigits(_ digits: String) -> String {
-        if digits.count <= 15, let n = Int(digits) { return words(n) }
+        if digits.count <= 15, let n = Int(digits) {
+            return words(n)
+        }
         return digits.compactMap { $0.wholeNumberValue.map { digitWords[$0] } }.joined(separator: " ")
     }
 
@@ -174,10 +176,14 @@ enum TextProcessor {
 
     /// 1100...2099 read as a year ("nineteen ninety-nine", "twenty twenty-four").
     private static func yearWords(_ y: Int) -> String? {
-        guard (1100...2099).contains(y) else { return nil }
+        guard (1100 ... 2099).contains(y) else { return nil }
         let hi = y / 100, lo = y % 100
-        if y >= 2000 && y <= 2009 { return words(y) }
-        if lo == 0 { return "\(words(hi)) hundred" }
+        if y >= 2000, y <= 2009 {
+            return words(y)
+        }
+        if lo == 0 {
+            return "\(words(hi)) hundred"
+        }
         let loWords = lo < 10 ? "oh \(words(lo))" : words(lo)
         return "\(words(hi)) \(loWords)"
     }
@@ -228,17 +234,21 @@ enum TextProcessor {
             if isMoney {
                 if let mag {
                     var amount = wordsFromDigits(intPart)
-                    if let frac { amount += " point " + decimalWords(frac) }
+                    if let frac {
+                        amount += " point " + decimalWords(frac)
+                    }
                     spoken = "\(amount) \(mag) dollars"
                 } else {
                     let dollars = Int(intPart) ?? 0
                     let cents = frac.flatMap { Int(($0 + "0").prefix(2)) } ?? 0
                     let centsText = cents > 0 ? "\(words(cents)) cent\(cents == 1 ? "" : "s")" : ""
-                    if dollars == 0 && cents > 0 {
+                    if dollars == 0, cents > 0 {
                         spoken = centsText
                     } else {
                         spoken = "\(wordsFromDigits(intPart)) dollar\(dollars == 1 ? "" : "s")"
-                        if cents > 0 { spoken += " and " + centsText }
+                        if cents > 0 {
+                            spoken += " and " + centsText
+                        }
                     }
                 }
             } else if ordinalSuffix != nil, frac == nil, let n = Int(intPart) {
@@ -246,16 +256,25 @@ enum TextProcessor {
             } else {
                 let hadComma = group(3)?.contains(",") ?? false
                 if frac == nil, !hadComma, !isPercent, mag == nil, intPart.count == 4,
-                   let y = Int(intPart), let yw = yearWords(y) {
+                   let y = Int(intPart), let yw = yearWords(y)
+                {
                     spoken = yw
                 } else {
                     spoken = wordsFromDigits(intPart)
-                    if let frac { spoken += " point " + decimalWords(frac) }
-                    if let mag { spoken += " " + mag }
-                    if isPercent { spoken += " percent" }
+                    if let frac {
+                        spoken += " point " + decimalWords(frac)
+                    }
+                    if let mag {
+                        spoken += " " + mag
+                    }
+                    if isPercent {
+                        spoken += " percent"
+                    }
                 }
             }
-            if negative { spoken = "minus " + spoken }
+            if negative {
+                spoken = "minus " + spoken
+            }
             result = (result as NSString).replacingCharacters(in: match.range, with: spoken)
         }
         return result

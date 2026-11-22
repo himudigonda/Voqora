@@ -62,7 +62,9 @@ nonisolated struct DictationLedger: Equatable, Sendable {
         // `committed`, so this stays append-only.
         var next = Self.joined(committedWithHeldStop, segment)
         heldStop = Self.endsWithDanglingStop(next)
-        if heldStop { next.removeLast() }
+        if heldStop {
+            next.removeLast()
+        }
         committed = next
         committedSegments += 1
     }

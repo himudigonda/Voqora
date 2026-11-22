@@ -50,7 +50,9 @@ enum KeyboardLayoutKeyCodes {
                 guard let base = buffer.baseAddress else { return nil }
                 return body(base.assumingMemoryBound(to: UCKeyboardLayout.self))
             }
-            if let result { return result }
+            if let result {
+                return result
+            }
         }
         return nil
     }

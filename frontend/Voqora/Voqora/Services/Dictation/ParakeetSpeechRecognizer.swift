@@ -288,7 +288,13 @@ final nonisolated class ParakeetSegmentPipeline: @unchecked Sendable {
     private var worker: Task<Void, Never>?
     private var segmenter = ParakeetSegmenter()
     private var store = ParakeetSampleStore()
-    private var finals: [(openStart: Int, samples: [Float], speechFrames: Int)] = []
+    private struct PendingFinal {
+        let openStart: Int
+        let samples: [Float]
+        let speechFrames: Int
+    }
+
+    private var finals: [PendingFinal] = []
     private var preview: Work?
     private var lastPreview: (openStart: Int, text: String)?
     private var lastPreviewAt = 0
@@ -379,7 +385,7 @@ final nonisolated class ParakeetSegmentPipeline: @unchecked Sendable {
     private func enqueue(_ segment: ParakeetSegment) {
         preview = nil
         if segment.containsSpeech {
-            finals.append((openStart: segment.range.lowerBound, samples: store.take(segment.range), speechFrames: segment.speechFrames))
+            finals.append(PendingFinal(openStart: segment.range.lowerBound, samples: store.take(segment.range), speechFrames: segment.speechFrames))
         } else {
             store.discard(before: segment.range.upperBound)
         }
