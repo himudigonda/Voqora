@@ -1,5 +1,52 @@
 # Changelog
 
+## [2.1.4] - Internal build (unreleased) - 2026-11-22
+
+### Fixed
+
+- Live dictation no longer pastes the whole transcript a second time when a
+  pause is healed after a word like "and" (a regression in 2.1.3).
+- Long passages with no punctuation (tables of contents, lists flattened into
+  one line, number-heavy sentences) are no longer dropped as silence; whole
+  audiobook pages could come out blank.
+- A full stop after an abbreviation no longer splits a sentence: "See Fig. 3",
+  "pp. 12-14", "No. 5", "5 p.m. tomorrow" and "Apple Inc. announced" are read
+  as one sentence, with the abbreviation expanded.
+- Emoji are skipped instead of read aloud by name.
+- Money reads naturally: "$10-$20" is "ten to twenty dollars", "$0.002" keeps
+  its value, "-$45" is "negative forty-five dollars", and ₹, ₩, ₽, ₪, CAD $,
+  US$, C$, A$, JPY, CHF and CNY amounts are spoken, including Indian digit
+  grouping ("₹1,04,000").
+- Fractions ("two fifths", "seven eighths"), ratings ("four out of five"), IP
+  addresses ("one nine two dot one six eight..."), versions ("version two point
+  four point one"), durations ("one hour, twenty-three minutes...") and early
+  years ("in ten sixty-six") are read the way a person says them.
+- "Lake Dr." is "Lake Drive", "Mr. and Mrs." keeps both titles, and an
+  abbreviation that ends a sentence keeps the sentence's falling intonation.
+- Common mispronunciations fixed: CLI, AWS, IDE, UX, IoT, ONNX, SaaS, plural
+  initialisms ("CPUs", "IDs"), "pencil lead", "please excuse me" and "I read
+  it yesterday".
+- Pausing, then connecting or disconnecting AirPods, no longer skips audio on
+  resume.
+- Paste and copy shortcuts work on Dvorak, Workman and other keyboard layouts.
+- A speech engine failure partway through is reported instead of ending as if
+  the sentence were complete; audio already received still plays out.
+- Quitting during a Ming engine install no longer leaves a download running in
+  the background.
+- The sleep-timer fade still pauses if the volume is changed during the fade.
+- A scrub cancelled mid-drag no longer silences all later speech.
+- Lower idle energy: login-item launches poll at the background rate, the
+  offline heartbeat backs off, and the clipboard is checked only when it
+  changes.
+- The backend relaunch integrity check no longer runs on the main thread.
+
+### Security and privacy
+
+- Child processes no longer inherit the IPC token or the IPC socket.
+- Dictation debug traces never record partial transcripts unless text capture
+  is on.
+- Caller-supplied correlation IDs are validated before they reach the logs.
+
 ## [2.1.3] - 2026-11-13
 
 ### Fixed

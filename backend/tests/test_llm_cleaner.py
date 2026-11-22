@@ -763,3 +763,24 @@ def test_verify_never_goes_through_with_retry(monkeypatch) -> None:
         llm_providers, "list_model_ids", new=AsyncMock(return_value=["m:latest"])
     ):
         assert asyncio.run(LLMCleaner.verify(credential)).ok is True
+
+
+def test_gemini_clients_are_reused_per_key_and_bounded(monkeypatch) -> None:
+    from app.services import llm_cleaner
+
+    built = []
+
+    def fake_client(**kwargs):
+        built.append(kwargs["api_key"])
+        return object()
+
+    monkeypatch.setattr(llm_cleaner.genai, "Client", fake_client)
+    monkeypatch.setattr(llm_cleaner, "_GEMINI_CLIENTS", llm_cleaner.OrderedDict())
+    options = llm_cleaner.STANDARD_HTTP_OPTIONS
+    first = llm_cleaner._gemini_client("key-a", options)
+    for _ in range(50):
+        assert llm_cleaner._gemini_client("key-a", options) is first
+    assert built == ["key-a"]
+    for index in range(10):
+        llm_cleaner._gemini_client(f"key-{index}", options)
+    assert len(llm_cleaner._GEMINI_CLIENTS) <= llm_cleaner._GEMINI_CLIENT_LIMIT

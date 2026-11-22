@@ -9,7 +9,11 @@ final class AppActivityMonitor: ObservableObject {
 
     private var cancellables = Set<AnyCancellable>()
 
-    init() {
+    /// - Parameter isActive: whether the app is frontmost right now. A login-item
+    ///   launch never becomes active, so no "resign" notification ever arrives;
+    ///   starting at "foreground" kept foreground-rate polling running forever.
+    init(isActive: Bool = NSApplication.shared.isActive) {
+        isBackgrounded = !isActive
         NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)
             .sink { [weak self] _ in self?.isBackgrounded = true }
             .store(in: &cancellables)

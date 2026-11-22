@@ -102,6 +102,36 @@ final class DictationLedgerTests: XCTestCase {
         XCTAssertEqual(DictationLedger.joined("We met in the.", "Apple store"), "We met in the Apple store")
     }
 
+    func test_healedPauseNeverRewritesCommittedText() {
+        var ledger = DictationLedger()
+        ledger.commit("We met and.")
+        let deliveredLive = ledger.committed
+        XCTAssertEqual(ledger.text, "We met and.")
+
+        ledger.commit("The plan is set.")
+        XCTAssertTrue(ledger.committed.hasPrefix(deliveredLive), "live-pasted text must never be rewritten")
+        XCTAssertEqual(ledger.committed, "We met and the plan is set.")
+        XCTAssertEqual(ledger.text, "We met and the plan is set.")
+    }
+
+    func test_heldStopIsReleasedWhenDictationEndsOnADanglingWord() {
+        var ledger = DictationLedger()
+        ledger.commit("Bring the forecast and.")
+        XCTAssertEqual(ledger.committed, "Bring the forecast and")
+        ledger.sealAfterRecognitionEnded()
+        XCTAssertEqual(ledger.committed, "Bring the forecast and.")
+        XCTAssertEqual(ledger.text, "Bring the forecast and.")
+    }
+
+    func test_heldStopHealsBeforeACapitalizedNoun() {
+        var ledger = DictationLedger()
+        ledger.commit("I went with the.")
+        let delivered = ledger.committed
+        ledger.commit("Monday was busy.")
+        XCTAssertTrue(ledger.committed.hasPrefix(delivered))
+        XCTAssertEqual(ledger.text, "I went with the Monday was busy.")
+    }
+
     func test_realSentenceEndsAreKept() {
         XCTAssertEqual(DictationLedger.joined("That is the plan.", "The next step"), "That is the plan. The next step")
         XCTAssertEqual(DictationLedger.joined("Is that right?", "The thing is"), "Is that right? The thing is")

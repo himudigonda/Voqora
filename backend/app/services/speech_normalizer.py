@@ -138,6 +138,30 @@ _CURRENCY = {
     "£": ("pound", "pounds", "penny", "pence"),
     "€": ("euro", "euros", "cent", "cents"),
     "¥": ("yen", "yen", "sen", "sen"),
+    "₹": ("rupee", "rupees", "paisa", "paise"),
+    "₩": ("won", "won", "jeon", "jeon"),
+    "₽": ("ruble", "rubles", "kopek", "kopeks"),
+    "₺": ("lira", "lira", "kurus", "kurus"),
+    "₪": ("shekel", "shekels", "agora", "agorot"),
+    "₦": ("naira", "naira", "kobo", "kobo"),
+    "₱": ("peso", "pesos", "centavo", "centavos"),
+    "฿": ("baht", "baht", "satang", "satang"),
+}
+_CURRENCY_SYMBOLS = "".join(re.escape(c) for c in _CURRENCY)
+# Dollar-denominated prefixes: "CAD $50", "US$50", "C$50", "A$5".
+_DOLLAR_PREFIXES = {
+    "USD": "",
+    "US": "",
+    "CAD": "Canadian ",
+    "C": "Canadian ",
+    "AUD": "Australian ",
+    "A": "Australian ",
+    "NZD": "New Zealand ",
+    "NZ": "New Zealand ",
+    "HKD": "Hong Kong ",
+    "HK": "Hong Kong ",
+    "SGD": "Singapore ",
+    "S": "Singapore ",
 }
 _MAGNITUDE = {
     "k": "thousand",
@@ -186,8 +210,6 @@ _TITLES = {
     "Ms": "Miss",
     "Dr": "Doctor",
     "Prof": "Professor",
-    "Sr": "Senior",
-    "Jr": "Junior",
     "Gen": "General",
     "Sen": "Senator",
     "Rep": "Representative",
@@ -207,7 +229,8 @@ _FRACTIONS = {
     (1, 8): "one eighth",
 }
 
-_NUM = r"\d{1,3}(?:,\d{3})+|\d+"
+# Western grouping, Indian lakh/crore grouping ("1,04,000"), or plain digits.
+_NUM = r"\d{1,2}(?:,\d{2})+,\d{3}|\d{1,3}(?:,\d{3})+|\d+"
 
 # --------------------------------------------------------------------- rules
 
@@ -221,6 +244,9 @@ def _money_amount(sym: str, intpart: str, frac: str | None, mag: str | None) -> 
             amount += " point " + _decimal_words(frac)
         return f"{amount} {_MAGNITUDE[mag.lower()]} {many}"
     value = int(intpart)
+    if frac and len(frac) > 2 and int(frac):
+        # "$0.002" is a fraction of a cent; truncating it to cents said "zero".
+        return f"{_digits_to_words(intpart)} point {_decimal_words(frac)} {many}"
     cents = int((frac + "0")[:2]) if frac else 0
     if value == 0 and cents:
         return f"{int_to_words(cents)} {cent1 if cents == 1 else centn}"
@@ -231,7 +257,7 @@ def _money_amount(sym: str, intpart: str, frac: str | None, mag: str | None) -> 
 
 
 _MONEY_RE = re.compile(
-    rf"(?<![\w.])(-)?([$£€¥])\s?({_NUM})(?:\.(\d+))?"
+    rf"(?<![\w.])(-)?([{_CURRENCY_SYMBOLS}])\s?({_NUM})(?:\.(\d+))?"
     r"(?:\s?(thousand|million|billion|trillion|bn|mn|tn|mm|[kKmMbBtT])(?![A-Za-z0-9]))?"
     r"(?![\d]|[.,]\d)"
 )
@@ -240,18 +266,66 @@ _MONEY_RE = re.compile(
 def _money_sub(m: re.Match) -> str:
     neg, sym, intpart, frac, mag = m.groups()
     text = _money_amount(sym, intpart, frac, mag)
-    return ("minus " if neg else "") + text
+    return ("negative " if neg else "") + text
+
+
+_MAG_ALT = r"thousand|million|billion|trillion|bn|mn|tn|mm|[kKmMbBtT]"
+_MONEY_RANGE_RE = re.compile(
+    rf"(?<![\w.])([{_CURRENCY_SYMBOLS}])\s?({_NUM})(?:\.(\d+))?(?:\s?({_MAG_ALT})(?![A-Za-z0-9]))?"
+    rf"\s?[\u2013\u2014-]\s?\1?\s?({_NUM})(?:\.(\d+))?(?:\s?({_MAG_ALT})(?![A-Za-z0-9]))?"
+    r"(?![\d]|[.,]\d)"
+)
+
+
+def _money_range_sub(m: re.Match) -> str:
+    """ "$10-$20" -> "ten to twenty dollars" (the unit is said once, at the end)."""
+    sym, a, af, amag, b, bf, bmag = m.groups()
+    if af or bf or (amag and amag.lower() != (bmag or "").lower()):
+        first = _money_amount(sym, a, af, amag)
+    else:
+        first = _digits_to_words(a.replace(",", ""))
+    return f"{first} to {_money_amount(sym, b, bf, bmag)}"
+
+
+_DOLLAR_PREFIX_RE = re.compile(
+    rf"(?<![\w.$])(USD|CAD|AUD|NZD|HKD|SGD|US|NZ|HK|[CAS])\s?\$\s?({_NUM})(?:\.(\d+))?"
+    rf"(?:\s?({_MAG_ALT})(?![A-Za-z0-9]))?(?![\d]|[.,]\d)"
+)
+
+
+def _dollar_prefix_sub(m: re.Match) -> str:
+    prefix, intpart, frac, mag = m.groups()
+    nationality = _DOLLAR_PREFIXES[prefix]
+    words = _money_amount("$", intpart, frac, mag)
+    return re.sub(r"\bdollar", f"{nationality}dollar", words, count=1)
 
 
 _CURRENCY_CODE_RE = re.compile(
-    rf"(?<![\w.])({_NUM})(?:\.(\d{{1,2}}))?\s?(USD|EUR|GBP)\b"
+    rf"(?<![\w.])({_NUM})(?:\.(\d{{1,2}}))?\s?(USD|EUR|GBP|JPY|CHF|CNY|INR|CAD|AUD)\b"
 )
 
 
 def _code_sub(m: re.Match) -> str:
     intpart, frac, code = m.groups()
-    sym = {"USD": "$", "EUR": "€", "GBP": "£"}[code]
+    sym = {"USD": "$", "EUR": "€", "GBP": "£", "JPY": "¥", "INR": "₹"}.get(code)
+    if sym is None:
+        one, many = _PREFIX_CURRENCY_WORDS[code]
+        value = int(intpart.replace(",", ""))
+        return f"{_digits_to_words(intpart.replace(',', ''))} {one if value == 1 else many}"
     return _money_amount(sym, intpart, frac, None)
+
+
+def _kept_stop(m: re.Match) -> str:
+    """A full stop that ended both an abbreviation and its sentence.
+
+    "It was 3 a.m. The dog barked." or "...King Jr." -- expanding the
+    abbreviation must not also swallow the sentence's own stop, or the voice
+    loses its falling end-of-sentence contour.
+    """
+    if not m.group(0).endswith("."):
+        return ""
+    rest = m.string[m.end() :]
+    return "." if re.match(r"\s*$|\s+[\"'(\u201c]?[A-Z]", rest) else ""
 
 
 _TIME_RE = re.compile(
@@ -262,11 +336,15 @@ _TIME_RE = re.compile(
 def _time_sub(m: re.Match) -> str:
     hh, mm, ss, ap = m.groups()
     h, mi = int(hh), int(mm)
-    if mi > 59 or (ss and int(ss) > 59) or h > 24:
+    if mi > 59 or (ss and int(ss) > 59) or (h > 24 and not ss):
         return m.group(0)
-    if ss:  # durations like 1:23:45 -> leave to espeak
-        return m.group(0)
-    suffix = f" {ap.upper()} M" if ap else ""
+    if ss:  # a duration like 1:23:45
+        parts = [(h, "hour"), (mi, "minute"), (int(ss), "second")]
+        said = [
+            f"{int_to_words(v)} {unit}{'' if v == 1 else 's'}" for v, unit in parts if v
+        ]
+        return ", ".join(said) if said else "zero seconds"
+    suffix = f" {ap.upper()} M{_kept_stop(m)}" if ap else ""
     if ap and not (1 <= h <= 12):
         return m.group(0)
     if mi == 0:
@@ -282,7 +360,7 @@ def _ampm_sub(m: re.Match) -> str:
     h = int(m.group(1))
     if not 1 <= h <= 12:
         return m.group(0)
-    return f"{int_to_words(h)} {m.group(2).upper()} M"
+    return f"{int_to_words(h)} {m.group(2).upper()} M{_kept_stop(m)}"
 
 
 _DATE_RE = re.compile(
@@ -379,12 +457,36 @@ def _range_sub(m: re.Match) -> str:
     return f"{say(a_s, af)} to {say(b_s, bf)}"
 
 
-_FRACTION_RE = re.compile(r"(?<![\w./-])(\d)/(\d{1,2})(?![\w/.-]|\d)")
+_FRACTION_RE = re.compile(r"(?<![\w./-])(\d{1,2})/(\d{1,2})(?![\w/-]|\.\d|\d)")
+
+
+_FRACTION_DENOMINATORS = {2: ("half", "halves"), 4: ("quarter", "quarters")}
+_FRACTION_CONTEXT_RE = re.compile(
+    r"\s+(?:of|cups?|inch(?:es)?|in\.|teaspoons?|tsp|tablespoons?|tbsp|miles?|pounds?|lbs?"
+    r"|ounces?|oz|hours?|liters?|litres?|gallons?|pints?|sticks?|cans?|mile|acres?|turns?)\b"
+)
+
+
+def _fraction_words(num: int, den: int) -> str:
+    one, many = _FRACTION_DENOMINATORS.get(den, (None, None))
+    if one is None:
+        one = ordinal_words(den)
+        many = one + "s"
+    return f"{int_to_words(num)} {one if num == 1 else many}"
 
 
 def _fraction_sub(m: re.Match) -> str:
-    key = (int(m.group(1)), int(m.group(2)))
-    return _FRACTIONS.get(key, m.group(0))
+    num, den = int(m.group(1)), int(m.group(2))
+    key = (num, den)
+    if key in _FRACTIONS:
+        return _FRACTIONS[key]
+    if (num, den) == (9, 11) or not (0 < num < den <= 16):
+        return m.group(0)
+    # Cooking, measurement and "2/5 of" read as fractions; a bare "4/5" is a
+    # score or rating ("four out of five").
+    if den in (3, 4, 8, 16) or _FRACTION_CONTEXT_RE.match(m.string, m.end()):
+        return _fraction_words(num, den)
+    return f"{int_to_words(num)} out of {int_to_words(den)}"
 
 
 _UNIT_RE = re.compile(
@@ -447,7 +549,12 @@ def _grouped_sub(m: re.Match) -> str:
     return ("minus " if neg else "") + out
 
 
-_ABBR_TITLE_RE = re.compile(r"\b(" + "|".join(_TITLES) + r")\.(?=\s+[A-Z\"'(])")
+_ABBR_TITLE_RE = re.compile(
+    r"\b(" + "|".join(_TITLES) + r")\.(?=\s+[A-Z\"'(]|\s+(?:and|&)\s+(?:Mrs?|Ms|Dr)\.)"
+)
+# "123 Lake Dr." / "Lake Dr., Austin" -- a capitalized street name before Dr.
+# and no name after it. Runs after the title rule, which claims "Dr. Smith".
+_DRIVE_RE = re.compile(r"\b([A-Z][a-z]+)\sDr\.(?=\s*$|\s*[,;)]|\s+[a-z\d])")
 
 _ABBREVIATIONS: list[tuple[re.Pattern, str]] = [
     (re.compile(r"\be\.g\.,?", re.IGNORECASE), "for example,"),
@@ -538,7 +645,11 @@ _DAY_RANGE_RE = re.compile(
     r"\b(Mon|Tues?|Wed|Thu(?:rs?)?|Fri|Sat|Sun)\.?\s?[\u2013\u2014-]\s?"
     r"(Mon|Tues?|Wed|Thu(?:rs?)?|Fri|Sat|Sun)\b\.?"
 )
-_DAY_RANGE_SUB = lambda m: f"{_DAYS[m.group(1).lower()]} to {_DAYS[m.group(2).lower()]}"  # noqa: E731
+
+
+def _DAY_RANGE_SUB(m: re.Match) -> str:  # noqa: N802
+    return f"{_DAYS[m.group(1).lower()]} to {_DAYS[m.group(2).lower()]}"
+
 
 _FEET_INCH_RE = re.compile(r"(?<![\w.])(\d)'\s?(\d{1,2})(?:\"|\u201d|'')?(?![\w])")
 _FEET_ONLY_RE = re.compile(r"(?<![\w.])(\d{1,2})'(?![\w'\d])")
@@ -691,7 +802,20 @@ def _tens_decade_sub(m: re.Match) -> str:
 
 
 _ERA_RE = re.compile(r"(?<![\w.])(\d{1,4})\s?(AD|BC|CE|BCE)\b")
-_ERA_SUB = lambda m: f"{_digits_to_words(m.group(1))} {' '.join(m.group(2))}"  # noqa: E731
+
+
+def _ERA_SUB(m: re.Match) -> str:  # noqa: N802
+    n = int(m.group(1))
+    said = year_words(n) if n >= 100 and n % 100 else _digits_to_words(m.group(1))
+    return f"{said} {' '.join(m.group(2))}"
+
+
+# "in 1066" is a year; the weak-context rule only trusts 1500-2099, so earlier
+# years need clear year context: an era, or end of the clause.
+_EARLY_YEAR_RE = re.compile(
+    r"\b(in|during|since|before|after|until|by|from|circa|year)\s+(1[0-4]\d{2})"
+    r"(?=\s*(?:AD|BC|CE|BCE)\b|\s*[.,;:!?)]|\s*$)"
+)
 _FY_RE = re.compile(r"\b(FY|Q[1-4]|H[12])\s?(\d{4})\b")
 
 
@@ -702,7 +826,7 @@ def _fy_sub(m: re.Match) -> str:
 
 
 _PREFIX_CURRENCY_RE = re.compile(
-    rf"(?<![\w.])(USD|EUR|GBP|Rs\.?|INR|CAD|AUD)\s?({_NUM})(?:\.(\d{{1,2}}))?(?![\d]|[.,]\d)"
+    rf"(?<![\w.])(USD|EUR|GBP|Rs\.?|INR|CAD|AUD|JPY|CHF|CNY|RMB|KRW|MXN|NZD|HKD|SGD)\s?({_NUM})(?:\.(\d{{1,2}}))?(?![\d]|[.,]\d)"
 )
 _PREFIX_CURRENCY_WORDS = {
     "USD": ("dollar", "dollars"),
@@ -712,7 +836,17 @@ _PREFIX_CURRENCY_WORDS = {
     "GBP": ("pound", "pounds"),
     "INR": ("rupee", "rupees"),
     "RS": ("rupee", "rupees"),
+    "JPY": ("yen", "yen"),
+    "CHF": ("Swiss franc", "Swiss francs"),
+    "CNY": ("yuan", "yuan"),
+    "RMB": ("yuan", "yuan"),
+    "KRW": ("won", "won"),
+    "MXN": ("Mexican peso", "Mexican pesos"),
+    "NZD": ("New Zealand dollar", "New Zealand dollars"),
+    "HKD": ("Hong Kong dollar", "Hong Kong dollars"),
+    "SGD": ("Singapore dollar", "Singapore dollars"),
 }
+_NO_MINOR_UNIT = {"JPY", "KRW"}
 
 
 def _prefix_currency_sub(m: re.Match) -> str:
@@ -722,18 +856,20 @@ def _prefix_currency_sub(m: re.Match) -> str:
     out = (
         f"{_digits_to_words(m.group(2).replace(',', ''))} {one if value == 1 else many}"
     )
-    if m.group(3) and int(m.group(3).ljust(2, "0")) > 0:
+    if m.group(3) and int(m.group(3).ljust(2, "0")) > 0 and code not in _NO_MINOR_UNIT:
         cents = int(m.group(3).ljust(2, "0"))
         out += f" and {int_to_words(cents)} cent{'' if cents == 1 else 's'}"
     return out
 
 
-_EMAIL_RE = re.compile(r"\b([\w.+-]+)@([\w-]+(?:\.[\w-]+)+)\b")
+# Both anchored to a token start: unanchored, a long run like "a.a.a..." made
+# every character a match start and the scan quadratic.
+_EMAIL_RE = re.compile(r"(?<![\w.+-])([\w.+-]+)@([\w-]+(?:\.[\w-]+)+)\b")
 _URL_RE = re.compile(
     r"\bhttps?://(?:www\.)?([^\s/<>()\[\]]+)[^\s<>()\[\]]*?(?=[.,;:!?)\]]*(?:\s|$))"
 )
 _DOMAIN_RE = re.compile(
-    r"\b((?:[A-Za-z0-9-]+\.)+(?:com|org|net|io|ai|dev|co|edu|gov|app|me|us|uk|info))(?:/[^\s]*)?\b"
+    r"(?<![A-Za-z0-9.-])((?:[A-Za-z0-9-]+\.)+(?:com|org|net|io|ai|dev|co|edu|gov|app|me|us|uk|info))(?:/[^\s]*)?\b"
 )
 _HANDLE_RE = re.compile(r"(?<![\w@.])@(\w{2,})\b")
 _HASHTAG_RE = re.compile(r"(?<![\w&#])#([A-Za-z]\w*)\b")
@@ -743,13 +879,44 @@ def _dots(host: str) -> str:
     return host.replace(".", " dot ").replace("-", " dash ")
 
 
+# Expansions that can legitimately end a sentence keep its full stop.
+_SENTENCE_FINAL_EXPANSIONS = {
+    "Street",
+    "Drive",
+    "Avenue",
+    "Boulevard",
+    "Road",
+    "Incorporated",
+    "Limited",
+    "Corporation",
+    "Junior",
+    "Senior",
+}
+
+
+def _expand(repl: str):
+    word = repl.rsplit(" ", 1)[-1]
+    if word not in _SENTENCE_FINAL_EXPANSIONS:
+        return repl
+    return lambda m: m.expand(repl) + _kept_stop(m)
+
+
 def _email_sub(m: re.Match) -> str:
     return f"{_dots(m.group(1))} at {_dots(m.group(2))}"
 
 
 _MORE_ABBREVIATIONS: list[tuple[re.Pattern, str]] = [
+    # "Main St. It was..." -- a street name ending a sentence, not "Saint It".
+    (
+        re.compile(
+            r"(?<=[A-Za-z\d])\sSt\.(?=\s+(?:It|The|This|That|These|Those|He|She|They|We|I|You"
+            r"|There|Then|A|An|In|On|At|But|And|So|My|Our|Its|His|Her|Their)\b)"
+        ),
+        " Street.",
+    ),
     (re.compile(r"\bSt\.(?=\s+[A-Z][a-z])"), "Saint"),
     (re.compile(r"(?<=[\w])\sSt\.(?=\s|,|$)"), " Street"),
+    (_DRIVE_RE, r"\1 Drive"),
     (re.compile(r"\bAve\.(?=\s|,|$)"), "Avenue"),
     (re.compile(r"\bBlvd\.(?=\s|,|$)"), "Boulevard"),
     (re.compile(r"\bRd\.(?=\s|,|$)"), "Road"),
@@ -765,7 +932,79 @@ _MORE_ABBREVIATIONS: list[tuple[re.Pattern, str]] = [
 ]
 
 
-_VERSION_RE = re.compile(r"(?<![\w.])v?(\d+(?:\.\d+){2,})(?![\w]|\.\d)")
+# Pictographic emoji, flags, keycap/ZWJ/variation-selector glue and skin tones.
+# espeak reads their Unicode names aloud ("party popper", "waving hand"); a
+# narrator skips them.
+_EMOJI_RE = re.compile(
+    "[\U0001f000-\U0001faff\u2600-\u27bf\u2b50-\u2b55\u231a\u231b\u23e9-\u23fa"
+    "\ufe0e\ufe0f\u200d\u20e3\U000e0020-\U000e007f]+"
+)
+
+# Initialisms and product names espeak says as a word or with the wrong
+# letters. Only entries verified against espeak-ng output are listed.
+_TERM_RESPELLINGS = {
+    "CLI": "C L I",
+    "AWS": "ay W S",
+    "IDE": "I D E",
+    "UX": "U X",
+    "IoT": "I O T",
+    "ONNX": "onyx",
+    "SaaS": "sass",
+    "PaaS": "pass",
+}
+_TERM_RE = re.compile(r"\b(" + "|".join(_TERM_RESPELLINGS) + r")\b")
+# Plural initialisms: espeak drops the "s" of "CPUs" and "IDs".
+_PLURAL_INITIALISM_RE = re.compile(
+    r"\b(ID|CPU|GPU|PC|TV|DVD|CD|VM|OS|LLM|PDF|SSD|HDD|ATM|CEO|CTO|CFO|VP|KPI|OKR|IP|SDK)s\b"
+)
+
+# Heteronyms espeak gets wrong in common, unambiguous contexts. Respellings
+# are verified to phonemize as intended (/lɛd/, /ɹɛd/, /ɪkˈskjuːz/).
+_LEAD_METAL_RE = re.compile(
+    r"\b((?:pencil|graphite|of)\s+)lead\b(?!\s+(?:the|a|an|us|them|to)\b)"
+    r"|\blead(?=[\s-]+(?:poisoning|pipes?|paint|acid|bullets?|shot|weights?|free|based)\b)",
+    re.IGNORECASE,
+)
+_EXCUSE_VERB_RE = re.compile(
+    r"(?<![Aa]n )(?<![Tt]he )(?<![Nn]o )(?<![Mm]y )(?<![Aa] )\b([Ee])xcuse"
+    r"(?=\s+(?:me|us|him|her|them|you|myself|yourself|the|my|our|this|that)\b)"
+)
+_READ_PAST_RE = re.compile(
+    r"\b(I|[Yy]ou|[Hh]e|[Ss]he|[Ww]e|[Tt]hey)\s+read\b"
+    r"(?=[^.!?]{0,40}\b(?:yesterday|last\s+(?:night|week|month|year|time)|ago)\b)"
+)
+
+
+def _heteronym_sub(t: str) -> str:
+    t = _LEAD_METAL_RE.sub(lambda m: (m.group(1) or "") + "led", t)
+    t = _EXCUSE_VERB_RE.sub(lambda m: m.group(1) + "xcuze", t)
+    return _READ_PAST_RE.sub(lambda m: f"{m.group(1)} red", t)
+
+
+def _plural_initialism_sub(m: re.Match) -> str:
+    letters = m.group(1)
+    return " ".join(letters[:-1]) + " " + letters[-1] + "'s"
+
+
+_VERSION_RE = re.compile(r"(?<![\w.])(v)?(\d+(?:\.\d+){2,})(?![\w]|\.\d)")
+_V_VERSION_RE = re.compile(r"(?<![\w.])v(\d+(?:\.\d+)?)(?![\w]|\.\d)")
+_IPV4_RE = re.compile(
+    r"(?<![\w.])(?<!version )(?<!Version )(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\w]|\.\d)"
+)
+
+
+def _version_sub(m: re.Match) -> str:
+    spoken = " point ".join(_digits_to_words(x) for x in m.group(2).split("."))
+    return f"version {spoken}" if m.group(1) else spoken
+
+
+def _ipv4_sub(m: re.Match) -> str:
+    octets = m.groups()
+    if any(int(o) > 255 for o in octets):
+        return m.group(0)
+    return " dot ".join(" ".join(_ONES[int(c)] for c in o) for o in octets)
+
+
 _DECIMAL_RE = re.compile(r"(?<![\w.,])(-)?(\d+)\.(\d+)(?![\w]|[.,]\d)")
 
 
@@ -797,6 +1036,7 @@ def _normalize_once(text: str) -> str:
     t = text
 
     # Noise a narrator would skip, and web identifiers.
+    t = _EMOJI_RE.sub(" ", t)
     t = _CITATION_RE.sub("", t)
     t = _EMAIL_RE.sub(_email_sub, t)
     t = _URL_RE.sub(lambda m: _dots(m.group(1)), t)
@@ -808,6 +1048,8 @@ def _normalize_once(text: str) -> str:
     t = re.sub(r"[ \t]{2,}", " ", t)
 
     # Money first: must see "$1,253" before comma-grouping or bare numbers do.
+    t = _DOLLAR_PREFIX_RE.sub(_dollar_prefix_sub, t)
+    t = _MONEY_RANGE_RE.sub(_money_range_sub, t)
     t = _MONEY_RE.sub(_money_sub, t)
     t = _PREFIX_CURRENCY_RE.sub(_prefix_currency_sub, t)
     t = _CURRENCY_CODE_RE.sub(_code_sub, t)
@@ -815,8 +1057,11 @@ def _normalize_once(text: str) -> str:
     # Titles/abbreviations (dropping the period also removes a bogus pause).
     t = _ABBR_TITLE_RE.sub(lambda m: _TITLES[m.group(1)], t)
     for pattern, repl in _ABBREVIATIONS + _MORE_ABBREVIATIONS:
-        t = pattern.sub(repl, t)
+        t = pattern.sub(_expand(repl), t)
     t = _INITIALISM_RE.sub(_initialism_sub, t)
+    t = _TERM_RE.sub(lambda m: _TERM_RESPELLINGS[m.group(1)], t)
+    t = _PLURAL_INITIALISM_RE.sub(_plural_initialism_sub, t)
+    t = _heteronym_sub(t)
 
     # Phone numbers, ids and identifiers before generic number handling.
     t = _TOLL_FREE_RE.sub(_toll_free_sub, t)
@@ -838,6 +1083,7 @@ def _normalize_once(text: str) -> str:
     t = _DECADE_RE.sub(_decade_sub, t)
     t = _TENS_DECADE_RE.sub(_tens_decade_sub, t)
     t = _ERA_RE.sub(_ERA_SUB, t)
+    t = _EARLY_YEAR_RE.sub(lambda m: f"{m.group(1)} {year_words(int(m.group(2)))}", t)
     t = _ROMAN_ORDINAL_RE.sub(_roman_ordinal_sub, t)
     t = _ROMAN_CARDINAL_RE.sub(_roman_cardinal_sub, t)
 
@@ -873,8 +1119,12 @@ def _normalize_once(text: str) -> str:
     t = _YEAR_STRONG_RE.sub(_year_ctx_sub, t)
     t = _YEAR_WEAK_RE.sub(_year_ctx_sub, t)
     t = _GROUPED_RE.sub(_grouped_sub, t)
-    t = _VERSION_RE.sub(
-        lambda m: " point ".join(_digits_to_words(x) for x in m.group(1).split(".")), t
+    t = _IPV4_RE.sub(_ipv4_sub, t)
+    t = _VERSION_RE.sub(_version_sub, t)
+    t = _V_VERSION_RE.sub(
+        lambda m: "version "
+        + " point ".join(_digits_to_words(x) for x in m.group(1).split(".")),
+        t,
     )
     t = _DECIMAL_RE.sub(_decimal_sub, t)
 

@@ -171,3 +171,23 @@ def test_speak_streams_and_releases_the_lock() -> None:
     assert response.status_code == 200
     assert response.headers["content-type"] == "audio/wav"
     assert not interactive_tts_lock.locked()
+
+
+async def _fail_midway(*_args, **_kwargs):
+    yield np.zeros(10, dtype=np.float32)
+    raise RuntimeError("engine worker died")
+
+
+@pytest.mark.asyncio
+async def test_mid_stream_engine_failure_is_raised_not_swallowed() -> None:
+    with (
+        patch.object(EngineManager, "ensure_loaded", new=AsyncMock()),
+        patch.object(EngineManager, "generate", side_effect=_fail_midway),
+    ):
+        samples = await open_speech_samples("hi", "af_bella", 1.0)
+        chunks = []
+        with pytest.raises(RuntimeError, match="engine worker died"):
+            async for chunk in samples:
+                chunks.append(chunk)
+    assert len(chunks) == 1
+    assert not interactive_tts_lock.locked()

@@ -72,10 +72,21 @@ class AudioService: NSObject, ObservableObject {
     private var scheduledBufferCount = 0
     private var streamScheduledEndFrame: AVAudioFramePosition = 0
     private var nodePrimed = false
+    /// Set when the output device changed while paused: the engine dropped every
+    /// buffer it had queued, so playback must be rebuilt from `lastAudioData` at
+    /// the paused position. Unlike `nodePrimed`, newly streamed chunks must not
+    /// clear it; only `reposition` does.
+    private var needsReposition = false
     // AVAudioPlayerNode.stop() resets its sample clock; pause() does not.
     private var timelineOrigin: TimeInterval = 0
     private var timer: AnyCancellable?
     private var volumeRampTimer: Timer?
+    /// The sleep-timer / interruption fade. Kept apart from `volumeRampTimer`:
+    /// sharing one timer let a volume change mid-fade cancel the fade, so the
+    /// pause never happened and the volume stayed partly faded.
+    private var fadeTimer: Timer?
+    /// Volume to restore when the fade completes; a volume change mid-fade updates it.
+    private var fadeRestoreVolume: Float?
     private var volumeRampToken: UUID?
     private let offlineRendering: Bool
     private let engineIdleSuspendDelay: Duration
@@ -186,6 +197,7 @@ class AudioService: NSObject, ObservableObject {
         guard wasPlaying else {
             if hasMedia {
                 nodePrimed = false
+                needsReposition = true
             }
             return
         }
@@ -194,6 +206,7 @@ class AudioService: NSObject, ObservableObject {
         } catch {
             VoqoraLog.error("AudioService", "Engine restart after device change failed", ["failureCode": "engine_restart_failed"])
             nodePrimed = false
+            needsReposition = true
             pause()
             return
         }
@@ -306,7 +319,7 @@ class AudioService: NSObject, ObservableObject {
 
     func resume() {
         guard hasMedia, duration > 0 else { return }
-        if playbackCompleted || !nodePrimed {
+        if playbackCompleted || !nodePrimed || needsReposition {
             reposition(to: playbackCompleted ? 0 : currentTime, play: true)
             return
         }
@@ -329,6 +342,7 @@ class AudioService: NSObject, ObservableObject {
     }
 
     private func reposition(to seconds: TimeInterval, play: Bool) {
+        needsReposition = false
         generation += 1
         haltPlayer()
         playbackCompleted = false
@@ -431,8 +445,12 @@ class AudioService: NSObject, ObservableObject {
         lastAudioData.append(chunk)
         duration = max(estimatedDuration, Double(lastAudioData.count / 2) / format.sampleRate)
 
-        guard !isDragging, let buffer = dataToBuffer(Data(chunk)) else { return }
-        if abs(playerNode.volume - volume) > 0.02 {
+        // While a reposition is pending the chunk is kept in `lastAudioData` only;
+        // `reposition` schedules everything from the paused position at once.
+        guard !isDragging, !needsReposition, let buffer = dataToBuffer(Data(chunk)) else { return }
+        if fadeTimer != nil {
+            // A fade owns the node volume until it completes.
+        } else if abs(playerNode.volume - volume) > 0.02 {
             rampVolume(to: volume)
         } else {
             playerNode.volume = volume
@@ -573,6 +591,15 @@ class AudioService: NSObject, ObservableObject {
     func stop() {
         volumeRampTimer?.invalidate()
         volumeRampTimer = nil
+        if fadeTimer != nil {
+            fadeTimer?.invalidate()
+            fadeTimer = nil
+            if let restore = fadeRestoreVolume {
+                volume = restore
+                playerNode.volume = restore
+            }
+            fadeRestoreVolume = nil
+        }
         generation += 1
         setPlaybackRate(1.0)
         haltPlayer()
@@ -585,6 +612,10 @@ class AudioService: NSObject, ObservableObject {
         hasStrippedHeader = false
         streamScheduledEndFrame = 0
         nodePrimed = false
+        needsReposition = false
+        // A scrub gesture cancelled without `onEnded` (view torn down mid-drag)
+        // left this set forever, and every later stream scheduled nothing.
+        isDragging = false
         pcmAccumulator = Data()
         headerAccumulator = Data()
         estimatedDuration = 0
@@ -614,23 +645,29 @@ class AudioService: NSObject, ObservableObject {
 
     private func fadeOut(over seconds: TimeInterval, then finish: @escaping (AudioService) -> Void) {
         guard isPlaying else { finish(self); return }
-        let originalVolume = volume
+        let startVolume = playerNode.volume
         let steps = max(3, Int(seconds / 0.02))
         let stepDuration = seconds / Double(steps)
-        let delta = originalVolume / Float(steps)
+        let delta = startVolume / Float(steps)
         var step = 0
         volumeRampTimer?.invalidate()
-        volumeRampTimer = Timer.scheduledTimer(withTimeInterval: stepDuration, repeats: true) { [weak self] timer in
+        volumeRampTimer = nil
+        fadeTimer?.invalidate()
+        fadeRestoreVolume = volume
+        fadeTimer = Timer.scheduledTimer(withTimeInterval: stepDuration, repeats: true) { [weak self] timer in
             DispatchQueue.main.async {
                 guard let self else { timer.invalidate(); return }
+                guard self.fadeTimer === timer else { timer.invalidate(); return }
                 step += 1
-                self.playerNode.volume = max(0, originalVolume - delta * Float(step))
+                self.playerNode.volume = max(0, startVolume - delta * Float(step))
                 if step >= steps {
                     timer.invalidate()
-                    self.volumeRampTimer = nil
+                    self.fadeTimer = nil
+                    let restore = self.fadeRestoreVolume ?? startVolume
+                    self.fadeRestoreVolume = nil
                     finish(self)
-                    self.volume = originalVolume
-                    self.playerNode.volume = originalVolume
+                    self.volume = restore
+                    self.playerNode.volume = restore
                 }
             }
         }
@@ -639,6 +676,11 @@ class AudioService: NSObject, ObservableObject {
     func setVolume(_ newValue: Float) {
         let clamped = max(0, min(1.5, newValue))
         volume = clamped
+        if fadeTimer != nil {
+            // Mid-fade: remember the choice and apply it once the fade completes.
+            fadeRestoreVolume = clamped
+            return
+        }
         if abs(playerNode.volume - clamped) > 0.01 {
             rampVolume(to: clamped)
         } else {
@@ -657,6 +699,7 @@ class AudioService: NSObject, ObservableObject {
     }
 
     private func rampVolume(to targetVolume: Float) {
+        guard fadeTimer == nil else { return }
         volumeRampTimer?.invalidate()
         let initialVolume = playerNode.volume
         guard abs(initialVolume - targetVolume) > 0.01 else {

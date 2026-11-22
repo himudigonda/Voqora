@@ -13,6 +13,7 @@ import wave
 from unittest.mock import patch
 
 import numpy as np
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -155,32 +156,31 @@ async def _faulty_generate(*_args, **_kwargs):
 
 @patch.object(EngineManager, "ensure_loaded")
 @patch.object(EngineManager, "generate", side_effect=_faulty_generate)
-def test_speak_truncates_cleanly_on_midstream_failure(_mock_gen, _mock_load) -> None:
-    """When inference raises after the StreamingResponse has begun, the
-    response body must:
-      - still be a parseable WAV (RIFF header + PCM emitted so far)
-      - NOT contain a stack trace or any /Users/... filesystem path
-      - NOT contain the raw exception class name
-
-    Without the lock-releasing stream wrapper, the exception would bubble
-    through to ASGI which appends a 500 error body to a 200 response.
+def test_speak_midstream_failure_aborts_the_stream_without_leaking(
+    _mock_gen, _mock_load
+) -> None:
+    """When inference raises after the StreamingResponse has begun:
+    - the failure reaches the transport (the stream is aborted), so the app
+      can tell a failed render from the real end of speech instead of
+      treating truncated audio as a completed sentence
+    - whatever was already sent is still a parseable WAV prefix
+    - the body never contains a stack trace, exception class or path
     """
-    response = _client().post(
-        "/speak",
-        json={
-            "text": "Crash mid-stream.",
-            "voice": "af_bella",
-            "speed": 1.0,
-            "volume": 1.0,
-        },
+    request = {
+        "text": "Crash mid-stream.",
+        "voice": "af_bella",
+        "speed": 1.0,
+        "volume": 1.0,
+    }
+    with pytest.raises(RuntimeError):
+        _client().post("/speak", json=request)
+
+    response = TestClient(app, raise_server_exceptions=False).post(
+        "/speak", json=request
     )
-    # Already sent 200 + WAV header before the raise — clients see a
-    # truncated audio stream rather than a status-code change.
-    assert response.status_code == 200
     body = response.content
     assert body.startswith(b"RIFF")
     assert b"WAVE" in body[:12]
-    # Must NOT leak exception internals into the response body.
     assert b"Traceback" not in body
     assert b"RuntimeError" not in body
     assert b"/Users/" not in body

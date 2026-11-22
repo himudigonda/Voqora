@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 from unittest.mock import patch
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -73,3 +74,18 @@ def test_correlation_id_does_not_leak_between_requests(mock_ensure) -> None:
     b = c.get("/health").headers["X-Correlation-ID"]
     assert a == "first"
     assert b != "first"
+
+
+@pytest.mark.parametrize(
+    "inbound",
+    ["x" * 65, "has spaces", "newline\ninjected", 'quote"s', "", "ünïcode"],
+)
+@patch.object(EngineManager, "ensure_loaded")
+def test_untrusted_correlation_ids_are_replaced(mock_ensure, inbound) -> None:
+    try:
+        response = _client().get("/health", headers={"X-Correlation-ID": inbound})
+    except Exception:
+        return  # the HTTP client itself refused an invalid header value
+    returned = response.headers["X-Correlation-ID"]
+    assert returned != inbound
+    assert re.fullmatch(r"[A-Za-z0-9-]{1,64}", returned)

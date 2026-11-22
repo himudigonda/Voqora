@@ -204,6 +204,30 @@ final class AudioServiceRenderTests: XCTestCase {
         XCTAssertEqual(audibleFrames(before) + audibleFrames(after), 48000, accuracy: 4096)
     }
 
+    func test_configurationChangeWhilePausedMidStream_resumesWithoutSkippingAudio() async throws {
+        let audio = makeAudio()
+        startStream(audio, pcm(seconds: 1, amplitude: 0.8), estimatedSeconds: 50)
+        let before = try await audio.renderForTesting(seconds: 0.5)
+        audio.pause()
+
+        // AirPods connect while paused; the engine drops its queued buffers and
+        // the backend keeps streaming the rest of the sentence meanwhile.
+        audio.simulateConfigurationChangeForTesting(dropsScheduledBuffers: true)
+        audio.playChunk(pcm(seconds: 1, amplitude: 0.8), volume: audio.volume)
+        audio.finishStream()
+        audio.resume()
+        let after = try await audio.renderForTesting(seconds: 3)
+
+        XCTAssertEqual(audibleFrames(before) + audibleFrames(after), 48000, accuracy: 4096)
+    }
+
+    func test_stopClearsAStuckScrubDrag() {
+        let audio = makeAudio()
+        audio.isDragging = true
+        audio.prepareForStream()
+        XCTAssertFalse(audio.isDragging)
+    }
+
     func test_pause_keepsEngineRunning() async throws {
         let audio = makeAudio()
         startStream(audio, pcm(seconds: 2, amplitude: 0.8))

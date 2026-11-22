@@ -25,6 +25,7 @@ from app.api.voices import router as voices_router
 from app.core.config import settings
 from app.core.logging import configure as configure_logging
 from app.core.logging import get_logger
+from app.services import child_processes
 from app.services.engine_manager import EngineManager
 from app.services.ming_engine import MingEngine
 from app.services.speech_relay import speech_relay
@@ -64,13 +65,12 @@ async def _parent_watchdog() -> None:
     """
     while True:
         await asyncio.sleep(15)
-        try:
-            os.kill(_PARENT_PID, 0)  # 0 = existence check only, no signal sent
-        except ProcessLookupError:
+        # Reparenting is definitive: once the app dies we belong to launchd.
+        # A PID-existence probe was fooled when the dead app's PID was reused.
+        if os.getppid() != _PARENT_PID:
             log.info("watchdog.parent_gone")
+            child_processes.kill_all()
             os._exit(0)
-        except PermissionError:
-            pass  # process exists but we lack permission to signal it — keep running
 
 
 async def _load_engine_background() -> None:
@@ -119,6 +119,7 @@ async def lifespan(app: FastAPI):
     _spawn_bg(_parent_watchdog())
 
     yield
+    child_processes.kill_all()
     speech_relay.close_all()
     await MingEngine.shutdown()
     await local_api_server.shutdown()

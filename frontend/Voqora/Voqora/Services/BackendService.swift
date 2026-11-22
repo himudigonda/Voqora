@@ -214,12 +214,35 @@ final class BackendService: NSObject, @unchecked Sendable {
             self.processPipe = pipe
         }
 
+        let needsVerification = executableOverride == nil
+        let launch = { [self] in
+            launchVerifiedProcess(p, executableURL: executableURL, verify: needsVerification, generation: launchConfiguration.generation)
+        }
+        if needsVerification {
+            // The integrity check walks (and on a cache miss SHA-256 hashes) the
+            // whole runtime. The heartbeat calls start() on the main actor, so
+            // doing it inline froze the UI on every backend relaunch.
+            DispatchQueue.global(qos: .userInitiated).async(execute: launch)
+        } else {
+            launch()
+        }
+    }
+
+    private func launchVerifiedProcess(_ p: Process, executableURL: URL, verify: Bool, generation: UUID) {
         do {
-            if executableOverride == nil {
+            if verify {
                 let started = Date()
                 try LaunchManager.validateRuntimeForExecution(at: executableURL)
                 let elapsedMs = Int(Date().timeIntervalSince(started) * 1000)
                 VoqoraLog.info("BackendService", "Runtime integrity verified", ["verifyMs": "\(elapsedMs)"])
+            }
+            // stop() may have run while the runtime was being verified; launching
+            // now would start a process nothing tracks or terminates.
+            let stillWanted = stateQueue.sync { self.process === p }
+            guard stillWanted else {
+                VoqoraLog.info("BackendService", "Launch abandoned: stopped during verification")
+                stateQueue.sync { _isLaunching = false }
+                return
             }
             try p.run()
             stateQueue.sync {
@@ -231,7 +254,7 @@ final class BackendService: NSObject, @unchecked Sendable {
             VoqoraLog.info("BackendService", "Backend launched", ["pid": "\(p.processIdentifier)"])
         } catch {
             VoqoraLog.error("BackendService", "Backend launch failed", ["error": "\(error)"])
-            connection.invalidate(generation: launchConfiguration.generation)
+            connection.invalidate(generation: generation)
             stateQueue.sync {
                 if self.process === p {
                     self.process = nil

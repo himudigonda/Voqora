@@ -72,6 +72,18 @@ final class DictationTraceTests: XCTestCase {
         XCTAssertFalse(raw.contains("secret"))
     }
 
+    func test_partialTranscriptsAreRedactedWhenTextIsNotIncluded() throws {
+        let writer = DictationTraceWriter(directory: directory, includesText: false)
+        writer.beginSession(engine: "legacy", locale: "en_US")
+        writer.event("legacy.finish_requested", ["partial": "my secret words", "partialText": "my secret words", "pendingSeconds": "0.4"])
+        writer.endSession(outcome: "pasted")
+        writer.flush()
+
+        let raw = try String(contentsOf: XCTUnwrap(sessionFiles().first), encoding: .utf8)
+        XCTAssertFalse(raw.contains("secret"))
+        XCTAssertTrue(raw.contains("0.4"))
+    }
+
     func test_mirrorNeverReceivesText() {
         final class Collected: @unchecked Sendable {
             let lock = NSLock()

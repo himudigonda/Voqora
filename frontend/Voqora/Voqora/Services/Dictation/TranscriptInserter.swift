@@ -90,12 +90,11 @@ final nonisolated class PasteboardReadObserver: NSObject, NSPasteboardItemDataPr
 }
 
 struct SystemPasteCommand: PasteCommandSending {
-    private static let vKeyCode: CGKeyCode = 0x09
-
     func sendPaste() -> Bool {
+        let vKeyCode = KeyboardLayoutKeyCodes.paste
         guard let source = CGEventSource(stateID: .combinedSessionState),
-              let keyDown = CGEvent(keyboardEventSource: source, virtualKey: Self.vKeyCode, keyDown: true),
-              let keyUp = CGEvent(keyboardEventSource: source, virtualKey: Self.vKeyCode, keyDown: false)
+              let keyDown = CGEvent(keyboardEventSource: source, virtualKey: vKeyCode, keyDown: true),
+              let keyUp = CGEvent(keyboardEventSource: source, virtualKey: vKeyCode, keyDown: false)
         else {
             return false
         }

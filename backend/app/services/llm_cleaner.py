@@ -1,6 +1,7 @@
 import asyncio
 import json
 import re
+from collections import OrderedDict
 from collections.abc import Awaitable
 from dataclasses import dataclass
 from typing import Any
@@ -41,6 +42,28 @@ PRICING_VERSION = "llm-providers-2026-10"
 
 _CLEAN_MAX_OUTPUT_TOKENS = 8_192
 _SECTION_MAX_OUTPUT_TOKENS = 4_096
+
+
+# One client per key and transport profile. Each `genai.Client` builds its own
+# SSL context and sync + async connection pools, so constructing one per call
+# (a 1,000-page OCR pass made 1,000+) churned sockets and memory. The
+# constructor is part of the key so a test that patches it never receives a
+# client cached by another test.
+_GEMINI_CLIENTS: "OrderedDict[tuple, genai.Client]" = OrderedDict()
+_GEMINI_CLIENT_LIMIT = 4
+
+
+def _gemini_client(api_key: str, http_options) -> "genai.Client":
+    key = (genai.Client, api_key, id(http_options))
+    client = _GEMINI_CLIENTS.get(key)
+    if client is None:
+        client = genai.Client(api_key=api_key, http_options=http_options)
+        _GEMINI_CLIENTS[key] = client
+        while len(_GEMINI_CLIENTS) > _GEMINI_CLIENT_LIMIT:
+            _GEMINI_CLIENTS.popitem(last=False)
+    else:
+        _GEMINI_CLIENTS.move_to_end(key)
+    return client
 
 
 @dataclass(frozen=True)
@@ -362,7 +385,7 @@ class LLMCleaner:
             if tier == types.ServiceTier.FLEX
             else STANDARD_HTTP_OPTIONS
         )
-        client = genai.Client(api_key=credential.api_key, http_options=http_options)
+        client = _gemini_client(credential.api_key, http_options)
         config = types.GenerateContentConfig(
             system_instruction=CLEAN_SYSTEM_PROMPT,
             temperature=0.1,
@@ -425,7 +448,7 @@ class LLMCleaner:
             if tier == types.ServiceTier.FLEX
             else STANDARD_HTTP_OPTIONS
         )
-        client = genai.Client(api_key=credential.api_key, http_options=http_options)
+        client = _gemini_client(credential.api_key, http_options)
         config = types.GenerateContentConfig(
             system_instruction=OCR_AND_CLEAN_PROMPT,
             temperature=0.1,
@@ -660,9 +683,7 @@ class LLMCleaner:
             return await cls._async_complete(
                 credential, system, text=text, max_output_tokens=max_output_tokens
             )
-        client = genai.Client(
-            api_key=credential.api_key, http_options=STANDARD_HTTP_OPTIONS
-        )
+        client = _gemini_client(credential.api_key, STANDARD_HTTP_OPTIONS)
         config = types.GenerateContentConfig(
             system_instruction=system,
             temperature=temperature,
@@ -821,7 +842,7 @@ class LLMCleaner:
             if tier == types.ServiceTier.FLEX
             else STANDARD_HTTP_OPTIONS
         )
-        client = genai.Client(api_key=credential.api_key, http_options=http_options)
+        client = _gemini_client(credential.api_key, http_options)
         config = types.GenerateContentConfig(
             system_instruction=cls.SECTION_PROMPT,
             temperature=0.1,

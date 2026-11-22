@@ -75,7 +75,7 @@ enum SelectionManager {
         }
 
         let cmdKey: CGKeyCode = 0x37
-        let cKey: CGKeyCode = 0x08
+        let cKey = KeyboardLayoutKeyCodes.copy
 
         let cmdDown = CGEvent(keyboardEventSource: source, virtualKey: cmdKey, keyDown: true)
         let cDown = CGEvent(keyboardEventSource: source, virtualKey: cKey, keyDown: true)

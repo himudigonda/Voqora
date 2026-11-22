@@ -1,13 +1,23 @@
 import Foundation
 
 nonisolated struct DictationLedger: Equatable, Sendable {
+    /// Strictly append-only: live insertion pastes deltas of this string into another app,
+    /// so nothing already in it may ever be rewritten.
     private(set) var committed = ""
     private(set) var volatile = ""
     private(set) var uncoveredTail = ""
     private(set) var committedSegments = 0
+    /// A full stop after a word that can never end a sentence ("... joined and.") is
+    /// usually a pause artifact. It is held back here, outside `committed`, until the next
+    /// segment shows whether it is healed away or was a real sentence end.
+    private(set) var heldStop = false
 
     var text: String {
-        Self.joined(committed, pending)
+        Self.joined(committedWithHeldStop, pending)
+    }
+
+    private var committedWithHeldStop: String {
+        heldStop ? committed + "." : committed
     }
 
     var isEmpty: Bool {
@@ -35,6 +45,7 @@ nonisolated struct DictationLedger: Equatable, Sendable {
         volatile = ""
         uncoveredTail = ""
         append(unfinalized)
+        releaseHeldStop()
     }
 
     mutating func sealAfterInterruption() {
@@ -42,12 +53,32 @@ nonisolated struct DictationLedger: Equatable, Sendable {
         volatile = ""
         uncoveredTail = ""
         append(heard)
+        releaseHeldStop()
     }
 
     private mutating func append(_ segment: String) {
         guard !segment.isEmpty else { return }
-        committed = Self.joined(committed, segment)
+        // `joined` either keeps the held stop or heals it away; both results start with
+        // `committed`, so this stays append-only.
+        var next = Self.joined(committedWithHeldStop, segment)
+        heldStop = Self.endsWithDanglingStop(next)
+        if heldStop { next.removeLast() }
+        committed = next
         committedSegments += 1
+    }
+
+    private mutating func releaseHeldStop() {
+        guard heldStop else { return }
+        committed += "."
+        heldStop = false
+    }
+
+    static func endsWithDanglingStop(_ head: String) -> Bool {
+        guard head.hasSuffix("."), !head.hasSuffix(".."), !head.hasSuffix("…"),
+              head.dropLast().last?.isLetter == true,
+              let lastWord = head.dropLast().split(whereSeparator: { !$0.isLetter && $0 != "'" }).last
+        else { return false }
+        return danglingWords.contains(lastWord.lowercased())
     }
 
     static func uncovered(_ hypothesis: String, by segment: String) -> String {
@@ -70,11 +101,7 @@ nonisolated struct DictationLedger: Equatable, Sendable {
     /// never end a sentence ("... joined and."), the stop is an artifact of the pause, so it is
     /// dropped and the next word is lowercased if it is an everyday word (never "I" or a name).
     static func healedSeam(_ head: String, _ tail: String) -> (head: String, tail: String) {
-        guard head.hasSuffix("."), !head.hasSuffix(".."), !head.hasSuffix("…"),
-              let lastWord = head.dropLast().split(whereSeparator: { !$0.isLetter && $0 != "'" }).last,
-              danglingWords.contains(lastWord.lowercased()),
-              head.dropLast().last?.isLetter == true
-        else { return (head, tail) }
+        guard endsWithDanglingStop(head) else { return (head, tail) }
         let healedHead = String(head.dropLast())
         let firstWord = tail.prefix { $0.isLetter || $0 == "'" }
         guard let initial = firstWord.first, initial.isUppercase,

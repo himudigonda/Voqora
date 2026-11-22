@@ -500,6 +500,14 @@ final class DashboardViewModelTests: XCTestCase {
         XCTAssertEqual(DashboardViewModel.heartbeatDelay(isOnline: false, isBackgrounded: true), 30_000_000_000)
     }
 
+    func test_heartbeatDelay_offlineStaysFastThroughColdStartThenBacksOff() {
+        let limit = DashboardViewModel.offlineFastPollFailures
+        XCTAssertEqual(DashboardViewModel.heartbeatDelay(isOnline: false, isBackgrounded: false, consecutiveFailures: limit), 500_000_000)
+        XCTAssertEqual(DashboardViewModel.heartbeatDelay(isOnline: false, isBackgrounded: false, consecutiveFailures: limit + 1), 1_000_000_000)
+        XCTAssertEqual(DashboardViewModel.heartbeatDelay(isOnline: false, isBackgrounded: false, consecutiveFailures: 10_000), 30_000_000_000)
+        XCTAssertEqual(DashboardViewModel.heartbeatDelay(isOnline: true, isBackgrounded: false, consecutiveFailures: 10_000), 5_000_000_000)
+    }
+
     func test_heartbeatOutcome_singleMissWhileOnline_isDebouncedNotReportedOffline() {
         let outcome = DashboardViewModel.heartbeatOutcome(
             rawOnline: false, wasOnline: true, previousConsecutiveFailures: 0

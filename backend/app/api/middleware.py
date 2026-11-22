@@ -8,6 +8,7 @@ attached to every log record emitted while the handler runs.
 from __future__ import annotations
 
 import hmac
+import re
 import time
 
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -85,9 +86,17 @@ class RejectBrowserOriginMiddleware(BaseHTTPMiddleware):
         return await call_next(request)
 
 
+# A caller-supplied ID is stamped on every log line of its request, and logs
+# can be exported for support. Accept only a short, plain token; anything else
+# gets a fresh server-generated ID.
+_CORRELATION_ID_RE = re.compile(r"[A-Za-z0-9-]{1,64}")
+
+
 class CorrelationMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         cid = request.headers.get("x-correlation-id") or None
+        if cid is not None and not _CORRELATION_ID_RE.fullmatch(cid):
+            cid = None
         cid = set_correlation_id(cid)
         start = time.perf_counter()
         try:

@@ -265,14 +265,16 @@ def test_engine_load_failure_is_500_without_internals(client: TestClient) -> Non
     assert not interactive_tts_lock.locked()
 
 
-def test_midstream_failure_truncates_cleanly(client: TestClient) -> None:
+def test_midstream_failure_is_an_error_not_truncated_audio(client: TestClient) -> None:
+    # A partial render returned as 200 is indistinguishable from a complete one
+    # to an API client, so a mid-render engine failure must fail the request.
     with (
         patch.object(EngineManager, "ensure_loaded", new=AsyncMock()),
         patch.object(EngineManager, "generate", side_effect=_failing_generate),
     ):
         response = client.post("/v1/audio/speech", json=_speech(response_format="pcm"))
-    assert response.status_code == 200
-    assert len(response.content) == SAMPLES * 2
+    assert response.status_code == 500
+    assert response.json()["error"]["type"] == "server_error"
     assert b"/Users/" not in response.content
     assert not interactive_tts_lock.locked()
 

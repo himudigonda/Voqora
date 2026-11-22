@@ -148,7 +148,7 @@ def uv(monkeypatch):
 
 async def install_with(recorder: Recorder):
     with (
-        patch.object(ming_installer.subprocess, "run", recorder.run),
+        patch.object(ming_installer.child_processes, "run", recorder.run),
         patch.object(ming_installer, "snapshot_download", recorder.snapshot),
         patch.object(ming_installer.httpx, "stream", recorder.stream),
     ):
@@ -308,7 +308,7 @@ async def test_a_retry_resumes_after_the_finished_steps(uv):
         raise OSError("network down")
 
     with (
-        patch.object(ming_installer.subprocess, "run", failing.run),
+        patch.object(ming_installer.child_processes, "run", failing.run),
         patch.object(ming_installer, "snapshot_download", broken_snapshot),
         patch.object(ming_installer.httpx, "stream", failing.stream),
     ):
@@ -333,7 +333,7 @@ async def test_a_failed_code_download_is_reported(uv):
         return FakeResponse(b"", status=404)
 
     with (
-        patch.object(ming_installer.subprocess, "run", recorder.run),
+        patch.object(ming_installer.child_processes, "run", recorder.run),
         patch.object(ming_installer, "snapshot_download", recorder.snapshot),
         patch.object(ming_installer.httpx, "stream", broken_stream),
     ):
@@ -545,7 +545,7 @@ async def test_status_reports_monotonic_progress_while_installing(uv, monkeypatc
 
     seen: list[float] = []
     with (
-        patch.object(ming_installer.subprocess, "run", recorder.run),
+        patch.object(ming_installer.child_processes, "run", recorder.run),
         patch.object(ming_installer, "snapshot_download", blocked_snapshot),
         patch.object(ming_installer.httpx, "stream", recorder.stream),
     ):
@@ -574,7 +574,7 @@ async def test_start_is_idempotent_and_blocks_uninstall_while_installing(uv):
         raise OSError("stopped")
 
     with (
-        patch.object(ming_installer.subprocess, "run", recorder.run),
+        patch.object(ming_installer.child_processes, "run", recorder.run),
         patch.object(ming_installer, "snapshot_download", blocked_snapshot),
         patch.object(ming_installer.httpx, "stream", recorder.stream),
     ):
@@ -643,3 +643,46 @@ def test_a_dangling_runtime_link_is_not_installed(tmp_path):
 def test_write_install_files_makes_a_complete_install(tmp_path):
     write_install_files(tmp_path)
     assert MingInstaller._has_files(tmp_path)
+
+
+def test_child_commands_get_no_stdin_no_secrets_and_are_killable(monkeypatch) -> None:
+    import os
+    import sys
+    import threading
+    import time
+
+    from app.services import child_processes
+
+    monkeypatch.setenv("VOQORA_IPC_TOKEN", "secret-token")
+    environment = dict(os.environ)
+    probe = (
+        "import os, sys, time;"
+        "print(os.environ.get('VOQORA_IPC_TOKEN', 'absent'));"
+        "print(sys.stdin.read() == '');"
+        "sys.stdout.flush()"
+    )
+    result = child_processes.run(
+        [sys.executable, "-c", probe], env=environment, timeout=30
+    )
+    assert result.stdout.split() == ["absent", "True"]
+
+    outcome = {}
+
+    def long_running() -> None:
+        started = time.monotonic()
+        outcome["result"] = child_processes.run(
+            [sys.executable, "-c", "import time; time.sleep(60)"],
+            env=environment,
+            timeout=120,
+        )
+        outcome["seconds"] = time.monotonic() - started
+
+    worker = threading.Thread(target=long_running)
+    worker.start()
+    deadline = time.monotonic() + 10
+    while not child_processes.kill_all() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    worker.join(timeout=10)
+    assert not worker.is_alive()
+    assert outcome["result"].returncode != 0
+    assert outcome["seconds"] < 10

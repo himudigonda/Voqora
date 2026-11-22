@@ -483,6 +483,8 @@ class DashboardViewModel: ObservableObject {
             audio.setEstimatedDuration(textLength: cleaned.count, speed: speechSpeed)
             speechFollower.follow(spokenText: spokenText)
 
+            // Hoisted so a mid-stream failure can let already-received speech finish.
+            var receivedAudio = false
             do {
                 let speed = speechSpeed
                 let volume = speechVolume
@@ -499,7 +501,6 @@ class DashboardViewModel: ObservableObject {
                         delivery: delivery
                     )
                 }
-                var receivedAudio = false
                 let streamStart = ContinuousClock.now
                 var firstAudioMs: Double?
 
@@ -560,9 +561,15 @@ class DashboardViewModel: ObservableObject {
                 )
             } catch {
                 guard !Task.isCancelled, generation == speakGeneration else { return }
-                VoqoraLog.error("DashboardViewModel", "speak() failed", ["failureCode": "speech_request_failed", "voice": effectiveVoice, "chars": "\(cleaned.count)"])
+                VoqoraLog.error("DashboardViewModel", "speak() failed", ["failureCode": "speech_request_failed", "voice": effectiveVoice, "chars": "\(cleaned.count)", "partial": "\(receivedAudio)"])
                 awaitingFirstChunk = false
-                audio.stop()
+                if receivedAudio {
+                    // The engine failed partway: play out what already arrived
+                    // instead of cutting the sentence off mid-word.
+                    audio.finishStream()
+                } else {
+                    audio.stop()
+                }
                 UsageStatsStore.shared.recordSpeechFailure(engine: engine)
                 MetricsService.shared.trackSpeechFailed(
                     engine: engine,
@@ -737,8 +744,17 @@ class DashboardViewModel: ObservableObject {
         actionFeedback = nil
     }
 
-    static func heartbeatDelay(isOnline: Bool, isBackgrounded: Bool) -> UInt64 {
-        let baseDelay: UInt64 = isOnline ? 5_000_000_000 : 500_000_000
+    /// Offline polls stay fast through a normal cold start (~20 s), then back
+    /// off: a backend that can never start (extraction failed, binary missing)
+    /// otherwise woke the app twice a second forever.
+    static let offlineFastPollFailures = 40
+
+    static func heartbeatDelay(isOnline: Bool, isBackgrounded: Bool, consecutiveFailures: Int = 0) -> UInt64 {
+        var baseDelay: UInt64 = isOnline ? 5_000_000_000 : 500_000_000
+        if !isOnline, consecutiveFailures > offlineFastPollFailures {
+            let doublings = min(consecutiveFailures - offlineFastPollFailures, 6)
+            baseDelay = min(500_000_000 << UInt64(doublings), 30_000_000_000)
+        }
         return isBackgrounded ? max(baseDelay, 30_000_000_000) : baseDelay
     }
 
@@ -824,7 +840,8 @@ class DashboardViewModel: ObservableObject {
 
                 let delay = Self.heartbeatDelay(
                     isOnline: isNowOnline,
-                    isBackgrounded: AppActivityMonitor.shared.isBackgrounded
+                    isBackgrounded: AppActivityMonitor.shared.isBackgrounded,
+                    consecutiveFailures: consecutiveFailures
                 )
                 try? await Task.sleep(nanoseconds: delay)
             }
@@ -848,13 +865,16 @@ class DashboardViewModel: ObservableObject {
     }
 
     private func startPrewarmObservers() {
-        Timer.publish(every: 1.0, on: .main, in: .common)
+        Timer.publish(every: 1.0, tolerance: 0.5, on: .main, in: .common)
             .autoconnect()
             .sink { [weak self] _ in
                 guard let self else { return }
                 let pasteboard = NSPasteboard.general
                 let current = pasteboard.changeCount
                 defer { self.lastPasteboardChangeCount = current }
+                // `canReadItem` is a round trip to the pasteboard server; only ask
+                // when the clipboard changed and a prewarm could actually happen.
+                guard current != lastPasteboardChangeCount, isBackendOnline, !isModelLoaded else { return }
                 let shouldPrewarm = Self.shouldPrewarmOnPasteboardChange(
                     currentChangeCount: current,
                     lastChangeCount: lastPasteboardChangeCount,

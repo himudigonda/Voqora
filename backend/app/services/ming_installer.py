@@ -15,6 +15,7 @@ from huggingface_hub.utils import disable_progress_bars
 
 from app.core.config import settings
 from app.core.logging import get_logger
+from app.services import child_processes
 from app.services.engine_errors import EngineBusyError, EngineInstallError
 from app.services.ming_catalog import (
     CODE_PROGRESS_WEIGHT,
@@ -302,14 +303,7 @@ class MingInstaller:
         timeout: int,
     ) -> None:
         try:
-            result = subprocess.run(
-                command,
-                env=environment,
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                check=False,
-            )
+            result = child_processes.run(command, env=environment, timeout=timeout)
         except (OSError, subprocess.SubprocessError):
             log.error(
                 "ming.command_failed",

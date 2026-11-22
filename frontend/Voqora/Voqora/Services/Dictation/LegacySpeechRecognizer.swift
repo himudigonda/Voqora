@@ -310,7 +310,7 @@ final class LegacySpeechRecognizer: SpeechRecognizing {
     }
 
     func finish() {
-        DictationTrace.event("legacy.finish_requested", ["partial": segmenter.current, "pendingSeconds": "\(slot.pendingDuration)"])
+        DictationTrace.event("legacy.finish_requested", ["partialText": segmenter.current, "pendingSeconds": "\(slot.pendingDuration)"])
         isFinishing = true
         session?.stop()
         session = nil

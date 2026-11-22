@@ -72,8 +72,37 @@ MAX_PAUSE_SCALE = 2.0
 # capital, years) are left out.
 _NO_BREAK_AFTER_RE = re.compile(
     r"^\(?\d{1,3}[.)]$|(?:^|\s)"
-    r"(?:[Mm]rs?|[Mm]s|[Dd]r|[Pp]rof|[Ss]r|[Jj]r|[Ss]t|vs|cf|al|fig|approx|e\.g|i\.e)\.$"
+    r"(?:[Mm]rs?|[Mm]s|[Dd]r|[Pp]rof|[Ss]r|[Jj]r|[Ss]t|[Vv]s|[Cc]f|al|[Ff]ig|[Aa]pprox"
+    r"|e\.g|i\.e)\.$"
 )
+# Reference abbreviations that are followed by a number ("Fig. 3", "pp. 12",
+# "No. 5"). Before a digit they never end a sentence.
+_REFERENCE_ABBR_RE = re.compile(
+    r"(?:^|\s)(?:figs?|nos?|pp?|vols?|eqs?|secs?|ch|chap|art|para|pt|ex|ref|approx)\.$",
+    re.IGNORECASE,
+)
+_ELLIPSIS_END_RE = re.compile(r"(?:\.\.\.|\u2026)[\"'\u201d\u2019)\]]*$")
+
+
+def _continues_sentence(previous: str, following: str) -> bool:
+    """Whether a period at the end of `previous` is an abbreviation, not a stop.
+
+    Segments are split before normalization, so a false sentence break both
+    speaks a full stop mid-sentence and hides the number an abbreviation rule
+    needs ("See Fig." | "3 and ..."). English sentences don't start lowercase,
+    so a lowercase next word means the period belonged to an abbreviation
+    ("5 p.m. tomorrow", "Apple Inc. announced"). An ellipsis keeps its pause.
+    """
+    if _NO_BREAK_AFTER_RE.search(previous):
+        return True
+    if not previous.endswith(".") or _ELLIPSIS_END_RE.search(previous):
+        return False
+    first = following[:1]
+    if first.islower():
+        return True
+    return first.isdigit() and bool(_REFERENCE_ABBR_RE.search(previous))
+
+
 _SEGMENT_SENTENCE_END_RE = re.compile(
     r"[.!?\u3002\uff01\uff1f\u0964][\"'\u201d\u2019)\]]*$"
 )
@@ -251,6 +280,51 @@ class TTSEngine:
     def _pause_seconds(segment: str, speed: float, pause_scale: float) -> float:
         return segment_pause_seconds(segment) * pause_scale / speed
 
+    # Kokoro's context window is 510 phonemes, and its own batcher only splits
+    # at punctuation. A longer run without any (a table of contents, a bullet
+    # list joined into one line, a number-heavy sentence after normalization)
+    # is truncated to the window and then indexes past the end of the voice
+    # style table, so the whole segment was lost. Keep a margin below it.
+    _PHONEME_BUDGET = 470
+    # Below this many characters no digit-free English text reaches the
+    # budget, so the extra phonemization pass is skipped on the hot path.
+    # Digits are always measured: espeak expands a bare "1234567" ~10x.
+    _PHONEME_CHECK_MIN_CHARS = 150
+
+    @classmethod
+    def _phoneme_count(cls, text: str, lang: str) -> int:
+        tokenizer = getattr(cls._model, "tokenizer", None)
+        if tokenizer is None:
+            return 0
+        return len(tokenizer.phonemize(text, lang))
+
+    @classmethod
+    def _create_bounded(
+        cls, text: str, voice: object, speed: float, lang: str
+    ) -> tuple[np.ndarray, int]:
+        """`Kokoro.create`, split at word boundaries to fit the phoneme window.
+
+        Runs on the single inference executor thread (it phonemizes).
+        """
+        short_plain = len(text) < cls._PHONEME_CHECK_MIN_CHARS and not any(
+            c.isdigit() for c in text
+        )
+        if short_plain or cls._phoneme_count(text, lang) <= cls._PHONEME_BUDGET:
+            return cls._model.create(text, voice, speed, lang)
+        words = text.split()
+        if len(words) > 1:
+            mid = len(words) // 2
+            halves = [" ".join(words[:mid]), " ".join(words[mid:])]
+        else:
+            mid = len(text) // 2
+            halves = [text[:mid], text[mid:]]
+        parts = [
+            cls._create_bounded(half, voice, speed, lang)
+            for half in halves
+            if half.strip()
+        ]
+        return np.concatenate([audio for audio, _ in parts]), parts[0][1]
+
     @classmethod
     def touch(cls) -> None:
         """Reset the idle timer. Call at the start of every inference request."""
@@ -380,7 +454,7 @@ class TTSEngine:
         try:
             audio, _ = await loop.run_in_executor(
                 cls._executor,
-                cls._model.create,
+                cls._create_bounded,
                 spoken,
                 cls._voice_input(spec),
                 speed,
@@ -496,6 +570,26 @@ class TTSEngine:
     _RAMP_MIN_TOTAL_WORDS = 40
 
     @classmethod
+    def _split_long_part(cls, part: str) -> list[str]:
+        """Split one clause that has no inner punctuation into balanced chunks.
+
+        Without this a 90-word unpunctuated run (a table of contents, a list
+        flattened into one line) stayed one segment, overflowed the model's
+        context and was dropped. Chunks are balanced so the voice doesn't read
+        a 30-word run followed by a 2-word stub.
+        """
+        words = part.split()
+        if len(words) <= cls._MAX_SEG_WORDS and len(part) <= cls._MAX_SEG_CHARS:
+            return [part]
+        if len(words) < 2:
+            return [part]  # one giant token: _create_bounded splits it
+        chunks = max(
+            -(-len(words) // cls._MAX_SEG_WORDS), -(-len(part) // cls._MAX_SEG_CHARS)
+        )
+        size = -(-len(words) // chunks)
+        return [" ".join(words[i : i + size]) for i in range(0, len(words), size)]
+
+    @classmethod
     def _split_segments(cls, text: str, *, ramp: bool = True) -> list[str]:
         """Split text into sentence-level segments for streaming inference.
 
@@ -524,11 +618,11 @@ class TTSEngine:
 
         merged: list[str] = []
         for part in raw_parts:
-            if merged and _NO_BREAK_AFTER_RE.search(merged[-1]):
+            if merged and _continues_sentence(merged[-1], part):
                 merged[-1] = f"{merged[-1]} {part}"
             else:
                 merged.append(part)
-        raw_parts = merged
+        raw_parts = [piece for part in merged for piece in cls._split_long_part(part)]
 
         # Group clause parts into sentences.
         sentences: list[list[str]] = []
@@ -630,7 +724,7 @@ class TTSEngine:
                 try:
                     audio, _ = await loop.run_in_executor(
                         cls._executor,
-                        cls._model.create,
+                        cls._create_bounded,
                         spoken,
                         voice_input,
                         speed,

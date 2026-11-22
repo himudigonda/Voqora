@@ -151,10 +151,17 @@ final nonisolated class DictationTraceWriter: @unchecked Sendable {
         mirror?(name, includesText ? Self.countingText(in: fields) : recorded)
     }
 
+    /// Fields that can hold dictated words. Matched broadly: a release-build
+    /// trace must never write what the user said unless text capture is on.
+    static func carriesUserText(_ key: String) -> Bool {
+        let key = key.lowercased()
+        return ["text", "partial", "transcript", "utterance", "hypothesis"].contains { key.contains($0) }
+    }
+
     private static func countingText(in fields: [String: String]) -> [String: String] {
         var counted: [String: String] = [:]
         for (key, value) in fields {
-            if key.lowercased().contains("text") {
+            if Self.carriesUserText(key) {
                 counted["\(key)Chars"] = "\(value.count)"
                 counted["\(key)Words"] = "\(value.split(whereSeparator: \.isWhitespace).count)"
             } else {

@@ -540,3 +540,91 @@ def test_segmentation_is_stable_on_its_own_output():
     """The audiobook pipeline feeds each segment back through generate()."""
     for seg in TTSEngine._split_segments(_LONG_PROSE, ramp=False):
         assert TTSEngine._split_segments(seg) == [seg]
+
+
+# --- Long unpunctuated runs must never overflow Kokoro's 510-phoneme window ---
+
+_TOC = "\n".join(f"Chapter {i} The Beginning of Something New" for i in range(1, 12))
+_RUN_ON = " ".join(["the quick brown fox jumps over the lazy dog"] * 12)
+
+
+@pytest.mark.parametrize("text", [_RUN_ON, _TOC])
+def test_unpunctuated_runs_are_split_within_segment_limits(text):
+    segments = TTSEngine._split_segments(text, ramp=False)
+    assert len(segments) > 1
+    assert all(len(s.split()) <= TTSEngine._MAX_SEG_WORDS for s in segments)
+    assert " ".join(segments).split() == text.split(), "no word may be lost"
+
+
+def test_split_is_stable_on_its_own_output():
+    for segment in TTSEngine._split_segments(_RUN_ON, ramp=False):
+        assert TTSEngine._split_segments(segment, ramp=False) == [segment]
+
+
+def test_split_chunks_are_balanced():
+    sizes = [len(s.split()) for s in TTSEngine._split_segments(_RUN_ON, ramp=False)]
+    assert max(sizes) - min(sizes) <= 1
+
+
+class _WindowedTokenizer:
+    """Phonemizes as one phoneme per character, like a dense digit run."""
+
+    def phonemize(self, text, lang):
+        return "x" * len(text)
+
+
+class _WindowedKokoro:
+    def __init__(self):
+        self.tokenizer = _WindowedTokenizer()
+        self.calls = []
+
+    def create(self, text, voice, speed, lang):
+        if len(text) > 510:
+            raise IndexError("index 511 is out of bounds for axis 0 with size 510")
+        self.calls.append(text)
+        return np.ones(len(text), dtype=np.float32), 24000
+
+
+def test_create_bounded_splits_text_that_would_overflow_the_window():
+    model = _WindowedKokoro()
+    text = " ".join(["one million two hundred thousand"] * 40)  # ~1,300 phonemes
+    with patch.object(TTSEngine, "_model", model):
+        audio, rate = TTSEngine._create_bounded(text, "voice", 1.0, "en-us")
+    assert rate == 24000
+    assert len(model.calls) > 1
+    assert all(len(call) <= TTSEngine._PHONEME_BUDGET for call in model.calls)
+    assert " ".join(model.calls).split() == text.split()
+    assert len(audio) == sum(len(call) for call in model.calls)
+
+
+def test_create_bounded_splits_a_single_giant_token():
+    model = _WindowedKokoro()
+    with patch.object(TTSEngine, "_model", model):
+        TTSEngine._create_bounded("a" * 2000, "voice", 1.0, "en-us")
+    assert "".join(model.calls) == "a" * 2000
+
+
+def test_create_bounded_passes_short_text_straight_through():
+    model = _WindowedKokoro()
+    with patch.object(TTSEngine, "_model", model):
+        TTSEngine._create_bounded("Hello there.", "voice", 1.0, "en-us")
+    assert model.calls == ["Hello there."]
+
+
+def test_create_bounded_always_measures_short_text_with_digits():
+    class DigitHeavy(_WindowedKokoro):
+        def __init__(self):
+            super().__init__()
+            self.tokenizer.phonemize = lambda text, lang: "x" * (len(text) * 10)
+
+        def create(self, text, voice, speed, lang):
+            if len(text) * 10 > 510:
+                raise IndexError("index 510 is out of bounds")
+            self.calls.append(text)
+            return np.ones(1, dtype=np.float32), 24000
+
+    model = DigitHeavy()
+    text = " ".join(["1234567"] * 15)  # 119 chars, ~1,190 phonemes
+    with patch.object(TTSEngine, "_model", model):
+        TTSEngine._create_bounded(text, "voice", 1.0, "en-us")
+    assert " ".join(model.calls).split() == text.split()

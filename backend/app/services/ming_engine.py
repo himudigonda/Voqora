@@ -18,6 +18,7 @@ import soundfile as sf
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.services.audio import AudioService, resample
+from app.services.child_processes import SECRET_ENVIRONMENT_KEYS
 from app.services.delivery import Delivery
 from app.services.engine_errors import EngineNotInstalledError, EngineWorkerError
 from app.services.ming_catalog import (
@@ -179,6 +180,7 @@ def worker_environment() -> dict[str, str]:
         key: value
         for key, value in os.environ.items()
         if key not in {"PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV"}
+        and key not in SECRET_ENVIRONMENT_KEYS
     }
     environment["PYTHONUNBUFFERED"] = "1"
     environment["HF_HUB_OFFLINE"] = "1"

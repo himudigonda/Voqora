@@ -78,6 +78,13 @@ struct PlaybackScrubber: View {
                             dragFraction = nil
                         }
                 )
+                .onDisappear {
+                    // A drag cut short by the view going away never reaches onEnded.
+                    guard dragFraction != nil else { return }
+                    audio.isDragging = false
+                    onScrub(nil)
+                    dragFraction = nil
+                }
             }
             .frame(height: 20)
             .accessibilityElement()
