@@ -152,6 +152,17 @@ struct VoqoraApp: App {
         }
 
         if !runningTests {
+            // Bring the backend up at launch, not when the dashboard window
+            // appears. A login-item or hidden-from-Dock launch may never show the
+            // window, which left every hotkey failing with "could not reach the
+            // local speech engine" until the user opened it. Both calls are
+            // idempotent, so the window's own bootstrap remains harmless.
+            Task { @MainActor [launchInstance, vmInstance] in
+                await launchInstance.prepare()
+                if launchInstance.isReady {
+                    vmInstance.startBackgroundWork()
+                }
+            }
             inputsInstance.activate()
             appDelegate.servicesProvider = VoqoraServicesProvider(inputs: inputsInstance, inbox: inboxInstance)
             let aiSelection = AISelectionCoordinator(

@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.1.5] - Internal build (unreleased) - 2026-11-22
+
+### Fixed
+
+- The speech engine now starts at launch instead of when the main window
+  first appears. Login-item and hidden-from-Dock launches that never showed
+  the window left every shortcut failing with "could not reach the local
+  speech engine" until the window was opened.
+- A damaged audiobook library database (for example after a hard reboot or
+  power loss) no longer breaks the library permanently. The damaged file is
+  kept aside, every readable book is recovered, and the library keeps
+  working.
+
+### Changed
+
+- The full lint gate (ruff, black, SwiftLint --strict, SwiftFormat) passes.
+
 ## [2.1.4] - Internal build (unreleased) - 2026-11-22
 
 ### Fixed

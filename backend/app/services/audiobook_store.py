@@ -74,16 +74,69 @@ class AudiobookStore:
         with cls._conn_lock:
             if cls._conn is None:
                 db_path = os.path.join(cls.root_dir(), "audiobooks.db")
-                conn = sqlite3.connect(
-                    db_path, check_same_thread=False, isolation_level=None
-                )
-                conn.execute("PRAGMA journal_mode=WAL")
-                conn.execute("PRAGMA foreign_keys=ON")
-                conn.row_factory = sqlite3.Row
+                try:
+                    conn = cls._open(db_path)
+                except sqlite3.DatabaseError:
+                    # A power loss or hard reboot can leave the file unreadable.
+                    # Without recovery every library call failed forever and the
+                    # user's books were unreachable although their audio was intact.
+                    salvaged = cls._quarantine_corrupt_db(db_path)
+                    conn = cls._open(db_path)
+                    for meta in salvaged:
+                        cls._upsert_row(conn, meta)
+                    log.warning(
+                        "store.db_recovered",
+                        extra={
+                            "failure_code": "audiobook_db_corrupt",
+                            "salvaged_books": len(salvaged),
+                        },
+                    )
                 cls._conn = conn
-                cls._init_schema(conn)
                 cls._migrate_legacy_meta_files(conn)
             return cls._conn
+
+    @classmethod
+    def _open(cls, db_path: str) -> sqlite3.Connection:
+        conn = sqlite3.connect(db_path, check_same_thread=False, isolation_level=None)
+        try:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA foreign_keys=ON")
+            conn.row_factory = sqlite3.Row
+            cls._init_schema(conn)
+        except BaseException:
+            conn.close()
+            raise
+        return conn
+
+    @classmethod
+    def _quarantine_corrupt_db(cls, db_path: str) -> list[dict[str, Any]]:
+        """Move a damaged database aside (never delete it) and salvage its rows.
+
+        SQLite damage is usually partial, so every readable `meta_json` row is
+        kept. The damaged files stay next to the new database for manual
+        recovery.
+        """
+        salvaged: list[dict[str, Any]] = []
+        try:
+            damaged = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+            try:
+                for (raw,) in damaged.execute("SELECT meta_json FROM books"):
+                    try:
+                        meta = json.loads(raw)
+                    except (TypeError, ValueError):
+                        continue
+                    if isinstance(meta, dict) and meta.get("book_id"):
+                        salvaged.append(meta)
+            finally:
+                damaged.close()
+        except sqlite3.Error:
+            pass  # nothing readable; rows already salvaged are kept
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        for suffix in ("", "-wal", "-shm"):
+            path = db_path + suffix
+            if os.path.exists(path):
+                os.replace(path, f"{db_path}.corrupt-{stamp}{suffix}")
+        return salvaged
 
     @classmethod
     def _init_schema(cls, conn: sqlite3.Connection) -> None:
