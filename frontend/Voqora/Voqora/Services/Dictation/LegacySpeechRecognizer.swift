@@ -283,7 +283,7 @@ final class LegacySpeechRecognizer: SpeechRecognizing {
                 guard let detached = slot.detachCurrent() else { return }
                 detached.target.endAudio()
                 DictationTrace.event("legacy.route_rotation", ["task": "\(detached.token)"])
-                Task { @MainActor in
+                Task { @MainActor [weak self] in
                     self?.awaitRotation(of: detached.token)
                 }
             },
@@ -366,7 +366,7 @@ final class LegacySpeechRecognizer: SpeechRecognizing {
         let slot = slot
         DictationTrace.event("legacy.task_begin", ["reason": reason, "task": "\(token)"])
         slot.replace(with: SpeechRequestTarget(request), token: token)?.endAudio()
-        task = recognizer.recognitionTask(with: request) { result, error in
+        task = recognizer.recognitionTask(with: request) { [weak self] result, error in
             let text = result?.bestTranscription.formattedString
             let isFinal = result?.isFinal ?? false
             let failure = error as NSError?

@@ -66,7 +66,6 @@ async def _parent_watchdog() -> None:
     while True:
         await asyncio.sleep(15)
         # Reparenting is definitive: once the app dies we belong to launchd.
-        # A PID-existence probe was fooled when the dead app's PID was reused.
         if os.getppid() != _PARENT_PID:
             log.info("watchdog.parent_gone")
             child_processes.kill_all()

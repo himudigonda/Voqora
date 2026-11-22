@@ -80,7 +80,7 @@ final class AudiobookshelfUploadController: ObservableObject {
             try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
             let file = workspace.appendingPathComponent(AudiobookExportNaming.fileName(for: book.displayTitle, format: .m4b))
             let bookID = book.bookID
-            try await dependencies.render(book, file) { fraction in
+            try await dependencies.render(book, file) { [weak self] fraction in
                 Task { @MainActor [weak self] in
                     self?.update(.exporting, fraction: fraction, for: bookID)
                 }
@@ -88,7 +88,7 @@ final class AudiobookshelfUploadController: ObservableObject {
             try Task.checkCancellation()
             update(.uploading, fraction: 0, for: bookID)
             let upload = AudiobookshelfUpload(destination: destination, title: book.displayTitle, author: nil, file: file)
-            try await dependencies.upload(upload) { fraction in
+            try await dependencies.upload(upload) { [weak self] fraction in
                 Task { @MainActor [weak self] in
                     self?.update(.uploading, fraction: fraction, for: bookID)
                 }

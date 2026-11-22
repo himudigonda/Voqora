@@ -77,9 +77,6 @@ class AudiobookStore:
                 try:
                     conn = cls._open(db_path)
                 except sqlite3.DatabaseError:
-                    # A power loss or hard reboot can leave the file unreadable.
-                    # Without recovery every library call failed forever and the
-                    # user's books were unreachable although their audio was intact.
                     salvaged = cls._quarantine_corrupt_db(db_path)
                     conn = cls._open(db_path)
                     for meta in salvaged:

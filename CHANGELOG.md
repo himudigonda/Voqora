@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.1.6] - Internal build (unreleased) - 2026-11-22
+
+### Fixed
+
+- Legacy dictation no longer keeps the recognizer alive through a retain
+  cycle until each recognition task ends.
+- Usage and metrics models are plain value types again rather than
+  main-actor isolated, so background metrics code no longer crosses actors
+  to add up counters; the Release build drops from 27 compiler concurrency
+  warnings to 2 (both in App Intents, kept deliberately).
+- The metrics flush timer hops to the main actor explicitly.
+
 ## [2.1.5] - Internal build (unreleased) - 2026-11-22
 
 ### Fixed

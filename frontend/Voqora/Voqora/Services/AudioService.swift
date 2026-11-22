@@ -81,9 +81,7 @@ class AudioService: NSObject, ObservableObject {
     private var timelineOrigin: TimeInterval = 0
     private var timer: AnyCancellable?
     private var volumeRampTimer: Timer?
-    /// The sleep-timer / interruption fade. Kept apart from `volumeRampTimer`:
-    /// sharing one timer let a volume change mid-fade cancel the fade, so the
-    /// pause never happened and the volume stayed partly faded.
+    /// Fade timer, separate from `volumeRampTimer` so a volume change cannot cancel a fade.
     private var fadeTimer: Timer?
     /// Volume to restore when the fade completes; a volume change mid-fade updates it.
     private var fadeRestoreVolume: Float?
@@ -449,7 +447,6 @@ class AudioService: NSObject, ObservableObject {
         // `reposition` schedules everything from the paused position at once.
         guard !isDragging, !needsReposition, let buffer = dataToBuffer(Data(chunk)) else { return }
         if fadeTimer != nil {
-            // A fade owns the node volume until it completes.
         } else if abs(playerNode.volume - volume) > 0.02 {
             rampVolume(to: volume)
         } else {
@@ -613,8 +610,6 @@ class AudioService: NSObject, ObservableObject {
         streamScheduledEndFrame = 0
         nodePrimed = false
         needsReposition = false
-        // A scrub gesture cancelled without `onEnded` (view torn down mid-drag)
-        // left this set forever, and every later stream scheduled nothing.
         isDragging = false
         pcmAccumulator = Data()
         headerAccumulator = Data()
@@ -676,7 +671,6 @@ class AudioService: NSObject, ObservableObject {
         let clamped = max(0, min(1.5, newValue))
         volume = clamped
         if fadeTimer != nil {
-            // Mid-fade: remember the choice and apply it once the fade completes.
             fadeRestoreVolume = clamped
             return
         }

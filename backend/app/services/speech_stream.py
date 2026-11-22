@@ -67,9 +67,7 @@ class SpeechSamples:
                 extra={"failure_code": "stream_generation_failed"},
                 exc_info=True,
             )
-            # Re-raise: ending the iteration normally made a mid-stream engine
-            # failure indistinguishable from the real end of speech (a 200
-            # with truncated or empty audio). Callers must see the failure.
+            # Re-raise so a failed render is distinguishable from the end of speech.
             raise
         finally:
             self.release()

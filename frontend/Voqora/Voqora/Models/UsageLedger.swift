@@ -1,6 +1,6 @@
 import Foundation
 
-struct VoiceUsage: Codable, Equatable {
+nonisolated struct VoiceUsage: Codable, Equatable {
     var uses = 0
     var words = 0
     var seconds: Double = 0
@@ -27,14 +27,14 @@ struct VoiceUsage: Codable, Equatable {
     }
 }
 
-struct SpeechSample: Equatable {
+nonisolated struct SpeechSample: Equatable {
     let text: String
     let voice: String
     let speed: Double
     let audioSeconds: Double
 }
 
-struct DayUsage: Codable, Equatable {
+nonisolated struct DayUsage: Codable, Equatable {
     var speechCount = 0
     var speechWords = 0
     var speechChars = 0
@@ -108,7 +108,7 @@ struct DayUsage: Codable, Equatable {
     }
 }
 
-struct UsageLedger: Codable, Equatable {
+nonisolated struct UsageLedger: Codable, Equatable {
     var firstRecorded: Date?
     var importedHistory = false
     var importedDictation = false

@@ -483,7 +483,6 @@ class DashboardViewModel: ObservableObject {
             audio.setEstimatedDuration(textLength: cleaned.count, speed: speechSpeed)
             speechFollower.follow(spokenText: spokenText)
 
-            // Hoisted so a mid-stream failure can let already-received speech finish.
             var receivedAudio = false
             do {
                 let speed = speechSpeed
@@ -564,8 +563,6 @@ class DashboardViewModel: ObservableObject {
                 VoqoraLog.error("DashboardViewModel", "speak() failed", ["failureCode": "speech_request_failed", "voice": effectiveVoice, "chars": "\(cleaned.count)", "partial": "\(receivedAudio)"])
                 awaitingFirstChunk = false
                 if receivedAudio {
-                    // The engine failed partway: play out what already arrived
-                    // instead of cutting the sentence off mid-word.
                     audio.finishStream()
                 } else {
                     audio.stop()
@@ -872,8 +869,6 @@ class DashboardViewModel: ObservableObject {
                 let pasteboard = NSPasteboard.general
                 let current = pasteboard.changeCount
                 defer { self.lastPasteboardChangeCount = current }
-                // `canReadItem` is a round trip to the pasteboard server; only ask
-                // when the clipboard changed and a prewarm could actually happen.
                 guard current != lastPasteboardChangeCount, isBackendOnline, !isModelLoaded else { return }
                 let shouldPrewarm = Self.shouldPrewarmOnPasteboardChange(
                     currentChangeCount: current,

@@ -44,11 +44,7 @@ _CLEAN_MAX_OUTPUT_TOKENS = 8_192
 _SECTION_MAX_OUTPUT_TOKENS = 4_096
 
 
-# One client per key and transport profile. Each `genai.Client` builds its own
-# SSL context and sync + async connection pools, so constructing one per call
-# (a 1,000-page OCR pass made 1,000+) churned sockets and memory. The
-# constructor is part of the key so a test that patches it never receives a
-# client cached by another test.
+# The constructor is part of the key so a patched client is never reused.
 _GEMINI_CLIENTS: "OrderedDict[tuple, genai.Client]" = OrderedDict()
 _GEMINI_CLIENT_LIMIT = 4
 

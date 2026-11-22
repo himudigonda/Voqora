@@ -399,8 +399,10 @@ final class MetricsFlushDriver {
             withTimeInterval: MetricsService.flushIntervalSeconds,
             repeats: true
         ) { _ in
-            MetricsService.shared.flush()
-            MetricsService.sendDailyUsageIfDue()
+            Task { @MainActor in
+                MetricsService.shared.flush()
+                MetricsService.sendDailyUsageIfDue()
+            }
         }
         MetricsService.sendDailyUsageIfDue()
     }

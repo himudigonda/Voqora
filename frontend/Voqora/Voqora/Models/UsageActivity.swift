@@ -50,7 +50,7 @@ nonisolated enum DictationLengthBuckets {
     }
 }
 
-private extension KeyedDecodingContainer {
+private nonisolated extension KeyedDecodingContainer {
     func value<T: Decodable>(_ key: Key, _ fallback: T) -> T {
         (try? decodeIfPresent(T.self, forKey: key)) ?? fallback
     }
@@ -65,7 +65,7 @@ private nonisolated func merged<V>(_ lhs: [String: V], _ rhs: [String: V], _ add
     lhs.merging(rhs, uniquingKeysWith: add)
 }
 
-struct EngineUsage: Codable, Equatable {
+nonisolated struct EngineUsage: Codable, Equatable {
     var uses = 0
     var words = 0
     var audioSeconds: Double = 0
@@ -111,7 +111,7 @@ struct EngineUsage: Codable, Equatable {
     }
 }
 
-struct SpeechDetail: Codable, Equatable {
+nonisolated struct SpeechDetail: Codable, Equatable {
     var sources: [String: Int] = [:]
     var engines: [String: EngineUsage] = [:]
     var relayClients: [String: Int] = [:]
@@ -137,7 +137,7 @@ struct SpeechDetail: Codable, Equatable {
     }
 }
 
-struct DictationUsage: Codable, Equatable {
+nonisolated struct DictationUsage: Codable, Equatable {
     var sessions = 0
     var words = 0
     var chars = 0
@@ -192,7 +192,7 @@ struct DictationUsage: Codable, Equatable {
     }
 }
 
-struct CreationUsage: Codable, Equatable {
+nonisolated struct CreationUsage: Codable, Equatable {
     var booksGenerated = 0
     var chaptersGenerated = 0
     var bookAudioSeconds: Double = 0
@@ -239,7 +239,7 @@ struct CreationUsage: Codable, Equatable {
     }
 }
 
-struct AIActivity: Codable, Equatable {
+nonisolated struct AIActivity: Codable, Equatable {
     var requests: [String: Int] = [:]
     var failures: [String: Int] = [:]
     var providers: [String: Int] = [:]

@@ -86,9 +86,6 @@ class RejectBrowserOriginMiddleware(BaseHTTPMiddleware):
         return await call_next(request)
 
 
-# A caller-supplied ID is stamped on every log line of its request, and logs
-# can be exported for support. Accept only a short, plain token; anything else
-# gets a fresh server-generated ID.
 _CORRELATION_ID_RE = re.compile(r"[A-Za-z0-9-]{1,64}")
 
 

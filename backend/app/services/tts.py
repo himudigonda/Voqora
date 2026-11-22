@@ -571,13 +571,6 @@ class TTSEngine:
 
     @classmethod
     def _split_long_part(cls, part: str) -> list[str]:
-        """Split one clause that has no inner punctuation into balanced chunks.
-
-        Without this a 90-word unpunctuated run (a table of contents, a list
-        flattened into one line) stayed one segment, overflowed the model's
-        context and was dropped. Chunks are balanced so the voice doesn't read
-        a 30-word run followed by a 2-word stub.
-        """
         words = part.split()
         if len(words) <= cls._MAX_SEG_WORDS and len(part) <= cls._MAX_SEG_CHARS:
             return [part]

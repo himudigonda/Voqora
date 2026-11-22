@@ -1,6 +1,6 @@
 [project]
 name = "backend"
-version = "2.1.5"
+version = "2.1.6"
 description = "Voqora Inference Engine"
 license = "GPL-3.0-or-later"
 readme = "README.md"

@@ -219,9 +219,6 @@ final class BackendService: NSObject, @unchecked Sendable {
             launchVerifiedProcess(p, executableURL: executableURL, verify: needsVerification, generation: launchConfiguration.generation)
         }
         if needsVerification {
-            // The integrity check walks (and on a cache miss SHA-256 hashes) the
-            // whole runtime. The heartbeat calls start() on the main actor, so
-            // doing it inline froze the UI on every backend relaunch.
             DispatchQueue.global(qos: .userInitiated).async(execute: launch)
         } else {
             launch()
