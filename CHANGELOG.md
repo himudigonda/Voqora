@@ -1,5 +1,28 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Dictation no longer ends sentences at thinking pauses. Apple's on-device
+  recognizer puts a full stop and a capital at every pause ("we should.
+  Probably move the launch"); stops after words that cannot end a sentence
+  ("because.", "the team needs. A little") are now removed, inside one
+  result and across pauses, while real sentence ends, questions and names
+  are kept. English only; other languages are left as recognized.
+- Fillers (um, uh, hmm) and accidental repeats ("I I think", "the the")
+  are removed from pasted dictation, with capitals repaired.
+- Parakeet dictation decodes the whole utterance once more at the end
+  instead of stitching separately decoded pause segments, so words cut at
+  a pause are recognized with their context.
+- Apple dictation no longer asks for fast, less accurate results.
+
+### Changed
+
+- The dictation overlay is a compact pill at the bottom center of the
+  screen with cancel and finish buttons, a live waveform, an elapsed timer,
+  a one-line live preview, and a finishing state.
+
 ## [2.1.6] - Internal build (unreleased) - 2026-11-22
 
 ### Fixed

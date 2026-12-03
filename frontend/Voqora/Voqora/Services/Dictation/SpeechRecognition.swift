@@ -7,6 +7,7 @@ nonisolated enum SpeechRecognitionEvent: Equatable, Sendable {
     case level(Float)
     case volatile(String)
     case finalized(String)
+    case replaced(String)
     case ended
     case failed
 }

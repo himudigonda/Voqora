@@ -18,6 +18,7 @@ nonisolated enum DictationEvent: Equatable, Sendable {
     case ready
     case volatileChanged(String)
     case segmentFinalized(String)
+    case transcriptReplaced(String)
     case silenceDetected
     case recognitionEnded
     case recognitionFailed
@@ -44,6 +45,10 @@ nonisolated struct DictationStateMachine: Equatable, Sendable {
         ledger.text
     }
 
+    mutating func apply(_ rules: DictationTextRules) {
+        ledger.rules = rules
+    }
+
     mutating func handle(_ event: DictationEvent) -> DictationEffect {
         switch event {
         case .toggle:
@@ -56,6 +61,8 @@ nonisolated struct DictationStateMachine: Equatable, Sendable {
             revise(text)
         case let .segmentFinalized(text):
             commit(text)
+        case let .transcriptReplaced(text):
+            replace(text)
         case .silenceDetected:
             phase == .listening ? beginFinishing() : .nothing
         case .recognitionEnded:
@@ -114,6 +121,12 @@ nonisolated struct DictationStateMachine: Equatable, Sendable {
     private mutating func commit(_ text: String) -> DictationEffect {
         guard phase.isCapturing else { return .nothing }
         ledger.commit(text)
+        return .nothing
+    }
+
+    private mutating func replace(_ text: String) -> DictationEffect {
+        guard phase.isCapturing else { return .nothing }
+        ledger.replace(with: text)
         return .nothing
     }
 

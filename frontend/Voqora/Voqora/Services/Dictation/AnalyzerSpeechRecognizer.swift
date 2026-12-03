@@ -67,7 +67,7 @@ final class AnalyzerSpeechRecognizer: SpeechRecognizing {
         SpeechTranscriber(
             locale: locale,
             transcriptionOptions: [],
-            reportingOptions: [.volatileResults, .fastResults],
+            reportingOptions: [.volatileResults],
             attributeOptions: []
         )
     }

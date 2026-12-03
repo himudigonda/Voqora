@@ -7,17 +7,19 @@ nonisolated struct DictationLedger: Equatable, Sendable {
     private(set) var volatile = ""
     private(set) var uncoveredTail = ""
     private(set) var committedSegments = 0
-    /// A full stop after a word that can never end a sentence ("... joined and.") is
-    /// usually a pause artifact. It is held back here, outside `committed`, until the next
-    /// segment shows whether it is healed away or was a real sentence end.
-    private(set) var heldStop = false
+    private(set) var heldMark: Character?
+    var rules: DictationTextRules = .english
+
+    var heldStop: Bool {
+        heldMark != nil
+    }
 
     var text: String {
-        Self.joined(committedWithHeldStop, pending)
+        rules.repairsPauseStops ? Self.joined(committedWithHeldStop, pending) : Self.spaced(committedWithHeldStop, pending)
     }
 
     private var committedWithHeldStop: String {
-        heldStop ? committed + "." : committed
+        heldMark.map { committed + String($0) } ?? committed
     }
 
     var isEmpty: Bool {
@@ -37,7 +39,17 @@ nonisolated struct DictationLedger: Equatable, Sendable {
         let trimmed = segment.trimmingCharacters(in: .whitespacesAndNewlines)
         uncoveredTail = Self.uncovered(pending, by: trimmed)
         volatile = ""
-        append(trimmed)
+        append(rules.repairsPauseStops ? DictationPunctuation.repaired(trimmed) : trimmed)
+    }
+
+    mutating func replace(with transcript: String) {
+        let trimmed = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        committed = rules.repairsPauseStops ? DictationPunctuation.repaired(trimmed) : trimmed
+        volatile = ""
+        uncoveredTail = ""
+        heldMark = nil
+        committedSegments += 1
     }
 
     mutating func sealAfterRecognitionEnded() {
@@ -58,11 +70,18 @@ nonisolated struct DictationLedger: Equatable, Sendable {
 
     private mutating func append(_ segment: String) {
         guard !segment.isEmpty else { return }
-        // `joined` either keeps the held stop or heals it away; both results start with
-        // `committed`, so this stays append-only.
-        var next = Self.joined(committedWithHeldStop, segment)
-        heldStop = Self.endsWithDanglingStop(next)
-        if heldStop {
+        var head = committed
+        var tail = segment
+        if let mark = heldMark {
+            if DictationPunctuation.isPauseArtifact(headWord: Self.lastWord(of: committed), mark: mark, tailWord: Self.firstWord(of: tail)) {
+                tail = DictationPunctuation.continuing(tail)
+            } else {
+                head.append(mark)
+            }
+        }
+        var next = Self.spaced(head, tail)
+        heldMark = rules.repairsPauseStops ? Self.holdableMark(next) : nil
+        if heldMark != nil {
             next.removeLast()
         }
         committed = next
@@ -70,17 +89,20 @@ nonisolated struct DictationLedger: Equatable, Sendable {
     }
 
     private mutating func releaseHeldStop() {
-        guard heldStop else { return }
-        committed += "."
-        heldStop = false
+        guard let mark = heldMark else { return }
+        committed.append(mark)
+        heldMark = nil
     }
 
-    static func endsWithDanglingStop(_ head: String) -> Bool {
-        guard head.hasSuffix("."), !head.hasSuffix(".."), !head.hasSuffix("…"),
-              head.dropLast().last?.isLetter == true,
-              let lastWord = head.dropLast().split(whereSeparator: { !$0.isLetter && $0 != "'" }).last
-        else { return false }
-        return danglingWords.contains(lastWord.lowercased())
+    static func holdableMark(_ head: String) -> Character? {
+        guard let mark = head.last, mark == "." || mark == "?",
+              !head.hasSuffix(".."), head.dropLast().last?.isLetter == true
+        else { return nil }
+        let word = lastWord(of: String(head.dropLast()))
+        let mayContinue = mark == "."
+            ? DictationPunctuation.headSuggestsContinuation(word)
+            : DictationPunctuation.isPauseArtifact(headWord: word, mark: mark, tailWord: nil)
+        return mayContinue ? mark : nil
     }
 
     static func uncovered(_ hypothesis: String, by segment: String) -> String {
@@ -94,38 +116,30 @@ nonisolated struct DictationLedger: Equatable, Sendable {
         guard !head.isEmpty else { return tail }
         guard !tail.isEmpty else { return head }
         let (head, tail) = healedSeam(head, tail)
+        return spaced(head, tail)
+    }
+
+    static func healedSeam(_ head: String, _ tail: String) -> (head: String, tail: String) {
+        guard let mark = head.last, mark == "." || mark == "?", !head.hasSuffix(".."),
+              head.dropLast().last?.isLetter == true,
+              DictationPunctuation.isPauseArtifact(headWord: lastWord(of: String(head.dropLast())), mark: mark, tailWord: firstWord(of: tail))
+        else { return (head, tail) }
+        return (String(head.dropLast()), DictationPunctuation.continuing(tail))
+    }
+
+    static func spaced(_ head: String, _ tail: String) -> String {
         guard let last = head.last, let first = tail.first else { return head + tail }
         return needsSpace(between: last, and: first) ? head + " " + tail : head + tail
     }
 
-    /// A pause splits speech into separately transcribed segments, and each one comes back
-    /// with its own full stop and capital. When the earlier segment stops on a word that can
-    /// never end a sentence ("... joined and."), the stop is an artifact of the pause, so it is
-    /// dropped and the next word is lowercased if it is an everyday word (never "I" or a name).
-    static func healedSeam(_ head: String, _ tail: String) -> (head: String, tail: String) {
-        guard endsWithDanglingStop(head) else { return (head, tail) }
-        let healedHead = String(head.dropLast())
-        let firstWord = tail.prefix { $0.isLetter || $0 == "'" }
-        guard let initial = firstWord.first, initial.isUppercase,
-              firstWord.dropFirst().contains(where: \.isLowercase),
-              continuationWords.contains(firstWord.lowercased())
-        else { return (healedHead, tail) }
-        return (healedHead, initial.lowercased() + tail.dropFirst())
+    private static func lastWord(of text: String) -> String {
+        text.split(whereSeparator: { !$0.isLetter && $0 != "'" }).last.map(String.init) ?? ""
     }
 
-    private static let danglingWords: Set<String> = [
-        "and", "but", "or", "because", "if", "although", "though", "unless", "until", "whether",
-        "the", "a", "an", "of", "with", "my", "your", "our", "their", "its", "which", "than",
-    ]
-
-    private static let continuationWords: Set<String> = [
-        "the", "a", "an", "and", "but", "or", "so", "if", "it", "its", "it's", "that", "this", "these", "those",
-        "there", "they", "them", "we", "you", "he", "she", "what", "how", "why", "when", "where", "who", "which",
-        "to", "of", "in", "on", "at", "for", "with", "from", "as", "is", "are", "was", "were", "be", "can",
-        "could", "should", "would", "will", "do", "does", "did", "have", "has", "had", "not", "no", "just",
-        "also", "then", "than", "because", "my", "your", "our", "their", "his", "her", "some", "any", "all",
-        "more", "most", "very", "really", "maybe", "now", "here",
-    ]
+    private static func firstWord(of text: String) -> String? {
+        let word = text.prefix { $0.isLetter || $0 == "'" }
+        return word.isEmpty ? nil : String(word)
+    }
 
     private static let closingPunctuation: Set<Character> = [".", ",", "!", "?", ";", ":", ")", "]", "}", "%", "…", "。", "、", "，", "！", "？"]
 

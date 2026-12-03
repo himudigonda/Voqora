@@ -269,10 +269,13 @@ final nonisolated class ParakeetSegmentPipeline: @unchecked Sendable {
     static let previewIntervalSamples = ParakeetSegmenter.sampleRate
     static let minimumPreviewSamples = ParakeetSegmenter.sampleRate / 2
     static let maximumConsecutiveFailures = 3
+    static let maximumUtteranceSamples = 180 * ParakeetSegmenter.sampleRate
+    static let utteranceGapSamples = ParakeetSegmenter.sampleRate * 3 / 10
 
     private enum Work {
         case final(openStart: Int, samples: [Float], speechFrames: Int)
         case preview(openStart: Int, samples: [Float])
+        case whole(samples: [Float])
     }
 
     private enum Next {
@@ -305,6 +308,10 @@ final nonisolated class ParakeetSegmentPipeline: @unchecked Sendable {
     private var isCancelled = false
     private var consecutiveFailures = 0
     private var failurePending = false
+    private var utterance: [Float] = []
+    private var utteranceSegments = 0
+    private var utteranceOverflow = false
+    private var wholePassDone = false
 
     init(transcriber: any ParakeetTranscribing, emit: @escaping Emit) {
         self.transcriber = transcriber
@@ -373,6 +380,7 @@ final nonisolated class ParakeetSegmentPipeline: @unchecked Sendable {
             finals = []
             preview = nil
             store = ParakeetSampleStore()
+            utterance = []
         }
         wake.finish()
         worker?.cancel()
@@ -438,6 +446,13 @@ final nonisolated class ParakeetSegmentPipeline: @unchecked Sendable {
                 fail()
                 return .done
             }
+            if isFinishing, !wholePassDone, !utteranceOverflow, utteranceSegments >= 2 {
+                wholePassDone = true
+                isBusy = true
+                let samples = utterance
+                utterance = []
+                return .work(.whole(samples: samples))
+            }
             if isFinishing {
                 emit(.ended)
                 return .done
@@ -457,6 +472,8 @@ final nonisolated class ParakeetSegmentPipeline: @unchecked Sendable {
             await performFinal(openStart: openStart, samples: samples, speechFrames: speechFrames)
         case let .preview(openStart, samples):
             await performPreview(openStart: openStart, samples: samples)
+        case let .whole(samples):
+            await performWhole(samples)
         }
     }
 
@@ -483,6 +500,7 @@ final nonisolated class ParakeetSegmentPipeline: @unchecked Sendable {
                 DictationTrace.event("parakeet.segment_failed", ["seconds": seconds])
                 if let preview, preview.openStart == openStart {
                     previewShown = false
+                    retainForWholePass(samples)
                     emit(.finalized(preview.text))
                 }
                 if consecutiveFailures >= Self.maximumConsecutiveFailures {
@@ -502,11 +520,40 @@ final nonisolated class ParakeetSegmentPipeline: @unchecked Sendable {
             guard !isCancelled, !isFailed else { return }
             if !text.isEmpty {
                 previewShown = false
+                retainForWholePass(samples)
                 emit(.finalized(text))
             } else if previewShown {
                 previewShown = false
                 emit(.volatile(""))
             }
+        }
+    }
+
+    private func retainForWholePass(_ samples: [Float]) {
+        guard !utteranceOverflow else { return }
+        let gap = utterance.isEmpty ? 0 : Self.utteranceGapSamples
+        guard utterance.count + gap + samples.count <= Self.maximumUtteranceSamples else {
+            utteranceOverflow = true
+            utterance = []
+            return
+        }
+        utterance.append(contentsOf: repeatElement(0, count: gap))
+        utterance.append(contentsOf: samples)
+        utteranceSegments += 1
+    }
+
+    private func performWhole(_ samples: [Float]) async {
+        let started = ContinuousClock.now
+        let text = try? await transcriber.transcribe(samples)
+        lock.withLock {
+            isBusy = false
+            DictationTrace.event("parakeet.whole_pass", [
+                "seconds": "\(Double(samples.count) / Double(ParakeetSegmenter.sampleRate))",
+                "ms": "\(Int((ContinuousClock.now - started) / .milliseconds(1)))",
+                "succeeded": "\(text?.isEmpty == false)",
+            ])
+            guard let text, !text.isEmpty, !isCancelled, !isFailed else { return }
+            emit(.replaced(text))
         }
     }
 

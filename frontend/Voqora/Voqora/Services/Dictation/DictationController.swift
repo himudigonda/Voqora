@@ -318,6 +318,11 @@ final class DictationController: ObservableObject {
         case let .finalized(text):
             registerRecognitionActivity()
             await send(.segmentFinalized(text))
+        case let .replaced(text):
+            registerRecognitionActivity()
+            if live == nil {
+                await send(.transcriptReplaced(text))
+            }
         case .ended:
             await send(.recognitionEnded)
         case .failed:
@@ -541,6 +546,7 @@ final class DictationController: ObservableObject {
         speechPauser?.pauseSpeechForDictation()
         hud?.show()
         let preferences = DictationPreferences(defaults: dependencies.defaults)
+        machine.apply(DictationTextRules.forLocale(preferences.localeIdentifier))
         if let model = preferences.engine.localModel, !dependencies.localModelInstalled(model) {
             DictationTrace.event("engine.not_installed", ["engine": preferences.engine.rawValue])
             await send(.failed(.localModelNotInstalled))
@@ -640,7 +646,8 @@ final class DictationController: ObservableObject {
             await liveDrain?.value
         }
         let target = live?.target ?? targetApplication ?? dependencies.frontmostApplication()
-        let tidy = preferences.tidiesWithAI && !isLive ? await tidied(text) : text
+        let polished = isLive ? text : machine.ledger.rules.polished(text)
+        let tidy = preferences.tidiesWithAI && !isLive ? await tidied(polished) : polished
         if tidyCancelledByUser {
             saveToHistory(text, rawText: nil)
             closeTrace(outcome: "cancelled")

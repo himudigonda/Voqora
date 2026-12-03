@@ -101,6 +101,7 @@ enum ParakeetReplay {
             switch event {
             case let .volatile(text): ledger.revise(text)
             case let .finalized(text): ledger.commit(text)
+            case let .replaced(text): ledger.replace(with: text)
             case .ended: ledger.sealAfterRecognitionEnded()
             case .level, .failed: break
             }
@@ -243,7 +244,14 @@ final class ParakeetRecognizerTests: XCTestCase {
             }
         }
         XCTAssertEqual(finals.count, 4)
-        XCTAssertEqual(transcriber.callCount, 4)
+        XCTAssertEqual(transcriber.callCount, 5, "four segments plus one whole-utterance pass")
+        XCTAssertTrue(events.contains {
+            if case .replaced = $0 {
+                true
+            } else {
+                false
+            }
+        })
     }
 
     func test_oneTransientFailureIsRetriedAndNothingIsLost() async {
@@ -264,7 +272,7 @@ final class ParakeetRecognizerTests: XCTestCase {
         XCTAssertEqual(finalizedTexts(events).map { $0.split(separator: " ")[1] }, ["1", "4", "5"])
         XCTAssertFalse(events.contains(.failed))
         XCTAssertEqual(events.last, .ended)
-        XCTAssertEqual(transcriber.callCount, 5)
+        XCTAssertEqual(transcriber.callCount, 6)
     }
 
     func test_aSkippedSegmentCommitsItsLastPreview() async {
