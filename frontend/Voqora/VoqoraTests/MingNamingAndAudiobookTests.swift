@@ -14,7 +14,7 @@ final class MingNamingAndAudiobookTests: XCTestCase {
     }
 
     override func tearDown() {
-        defaults.removePersistentDomain(forName: suiteName)
+        defaults.discardTestSuite(suiteName)
         LibraryStubURLProtocol.reset()
         super.tearDown()
     }

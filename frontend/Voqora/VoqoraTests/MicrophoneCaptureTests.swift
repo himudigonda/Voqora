@@ -79,6 +79,27 @@ final class MicrophoneCaptureTests: XCTestCase {
         XCTAssertEqual(Double(collected), expected, accuracy: 64)
     }
 
+    func test_audioTheModelCannotTakeEndsTheSessionOnce() throws {
+        guard #available(macOS 26, *) else { throw XCTSkip("SpeechAnalyzer needs macOS 26") }
+        var description = AudioStreamBasicDescription(
+            mSampleRate: 16000, mFormatID: 0x7A7A_7A7A, mFormatFlags: 0, mBytesPerPacket: 2,
+            mFramesPerPacket: 1, mBytesPerFrame: 2, mChannelsPerFrame: 1, mBitsPerChannel: 16, mReserved: 0
+        )
+        let target = try XCTUnwrap(AVAudioFormat(streamDescription: &description))
+        let source = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48000, channels: 1, interleaved: false))
+        let (_, continuation) = AsyncStream<AnalyzerInput>.makeStream()
+        let feed = AnalyzerInputFeed(format: target, continuation: continuation)
+        let failures = LockedCounter()
+        feed.onConversionFailure = { failures.increment() }
+        for _ in 0 ..< 3 {
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: source, frameCapacity: 1024))
+            buffer.frameLength = 1024
+            feed.append(buffer)
+        }
+
+        XCTAssertEqual(failures.value, 1)
+    }
+
     func test_feedFinishWithoutAudioFinishesTheStream() async throws {
         guard #available(macOS 26, *) else { throw XCTSkip("SpeechAnalyzer needs macOS 26") }
         let target = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: false))

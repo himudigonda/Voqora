@@ -13,7 +13,7 @@ final class PlaybackNavigationTests: XCTestCase {
     }
 
     override func tearDown() {
-        defaults.removePersistentDomain(forName: suiteName)
+        defaults.discardTestSuite(suiteName)
         super.tearDown()
     }
 

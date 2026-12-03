@@ -21,7 +21,6 @@ import uuid
 from contextvars import ContextVar
 from typing import Any
 
-# Correlation id is request-scoped; set by middleware on each incoming request.
 _correlation_id: ContextVar[str] = ContextVar("voqora_correlation_id", default="-")
 
 
@@ -46,14 +45,8 @@ def _is_jsonable(v: Any) -> bool:
 class _JsonFormatter(logging.Formatter):
     """Render LogRecord as a single-line JSON object."""
 
-    # Reserved top-level keys we set ourselves. User-supplied `extra={...}`
-    # MUST NOT override these — a caller passing `extra={"cid": None}` was
-    # previously able to null out the correlation ID. Caught by hypothesis.
+    # Caller-supplied `extra` must not override these keys.
     _PROTECTED_KEYS = frozenset({"ts", "level", "logger", "msg", "cid"})
-    # LogRecord framework fields are never user event metadata. Keep this
-    # explicit and shared with the formatter property test: Python adds such
-    # fields across releases (for example ``taskName``), and treating one as
-    # an arbitrary extra would produce a misleading test failure.
     _SKIPPED_RECORD_KEYS = frozenset(
         {
             "args",
@@ -81,9 +74,6 @@ class _JsonFormatter(logging.Formatter):
             "taskName",
         }
     )
-    # Source prose, provider responses, paths and launch credentials can all
-    # appear in exception text. Logs are exportable support artifacts, not a
-    # second content store, so never serialize those values by accident.
     _REDACTED_EXTRA_KEYS = frozenset(
         {
             "error",
@@ -108,13 +98,10 @@ class _JsonFormatter(logging.Formatter):
             "msg": record.getMessage(),
             "cid": _correlation_id.get(),
         }
-        # Include the standard "extra" fields, skipping framework noise.
         for k, v in record.__dict__.items():
             if k in self._SKIPPED_RECORD_KEYS or k.startswith("_"):
                 continue
             if k in self._PROTECTED_KEYS:
-                # Keep the reserved value; expose the caller's collision under a
-                # namespaced key so the data isn't silently dropped.
                 payload[f"x_{k}"] = v if _is_jsonable(v) else repr(v)
                 continue
             if k.lower() in self._REDACTED_EXTRA_KEYS:
@@ -127,10 +114,6 @@ class _JsonFormatter(logging.Formatter):
                 payload[k] = repr(v)
 
         if record.exc_info:
-            # Full tracebacks frequently embed parser input, provider bodies,
-            # filesystem paths, and credential-shaped values. Keep only the
-            # type; correlation ID + event name remain sufficient to diagnose
-            # a release build without retaining user content.
             payload["exc_type"] = record.exc_info[0].__name__
 
         return json.dumps(payload, separators=(",", ":"))
@@ -156,7 +139,6 @@ def configure(level: int = logging.INFO) -> None:
     root.addHandler(handler)
     root.setLevel(level)
 
-    # Quiet down chatty libs by default; keep our own loggers verbose.
     for name in ("uvicorn", "uvicorn.access", "uvicorn.error", "httpx", "httpcore"):
         logging.getLogger(name).setLevel(logging.WARNING)
 

@@ -13,7 +13,7 @@ final class ReadingPreferencesTests: XCTestCase {
     }
 
     override func tearDown() {
-        defaults.removePersistentDomain(forName: suiteName)
+        defaults.discardTestSuite(suiteName)
         defaults = nil
         super.tearDown()
     }

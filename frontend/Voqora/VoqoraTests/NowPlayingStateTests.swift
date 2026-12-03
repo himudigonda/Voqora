@@ -107,7 +107,7 @@ final class NowPlayingStateTests: XCTestCase {
     func test_mediaKeysPreferenceDefaultsToOn() throws {
         let suiteName = "NowPlayingStateTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defer { defaults.discardTestSuite(suiteName) }
 
         XCTAssertTrue(NowPlayingPreferences.respondsToMediaKeys(defaults))
 

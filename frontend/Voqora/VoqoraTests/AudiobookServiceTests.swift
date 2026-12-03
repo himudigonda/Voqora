@@ -100,4 +100,13 @@ final class AudiobookServiceTests: XCTestCase {
     private func unreachableConnection() -> BackendConnection {
         BackendConnection(baseURL: URL(string: "http://127.0.0.1:1")!, token: "test")
     }
+
+    func test_aSnapshotOfAFinishedBookEndsTheEventStream() {
+        for status in ["done", "failed", "cancelled", "ready"] {
+            XCTAssertTrue(AudiobookService.endsEventStream(["type": "snapshot", "status": status]), status)
+        }
+        XCTAssertFalse(AudiobookService.endsEventStream(["type": "snapshot", "status": "processing"]))
+        XCTAssertFalse(AudiobookService.endsEventStream(["type": "progress"]))
+        XCTAssertTrue(AudiobookService.endsEventStream(["type": "done"]))
+    }
 }

@@ -16,6 +16,7 @@ Sections detection lives in Phase 2.
 import asyncio
 import calendar
 import concurrent.futures
+import contextlib
 import hashlib
 import json
 import math
@@ -61,27 +62,12 @@ from app.services.voices import VoiceSpec, voice_with_fallback
 
 log = get_logger(__name__)
 
-# Pages with fewer extractable chars than this are treated as image-only
-# and routed through LLM vision OCR instead of text cleaning.
 _OCR_TEXT_THRESHOLD = 50
 
-# Per-page ceiling for a Gemini cleaning/OCR call, including LLMCleaner's
-# internal retry chain (4 attempts, 2s/4s/8s backoff).
-#
-# This was 90s, chosen when every call ran on the Standard tier. v1.2.1 moved
-# cleaning and OCR to the Flex tier, which Google documents as best-effort,
-# sheddable, minutes-scale capacity -- llm_cleaner sets a 15-minute HTTP
-# timeout to match. The caller was never updated, so the pipeline granted the
-# HTTP client 15 minutes and itself 90 seconds: ordinary Flex queuing tripped
-# the outer wait_for, killed the whole retry chain, and fell back to raw
-# uncleaned text. That is why headings started being narrated as "hash hash
-# hash". Derived from FLEX_HTTP_OPTIONS so the two can no longer drift apart.
 _GEMINI_PAGE_TIMEOUT_S = FLEX_HTTP_OPTIONS.timeout / 1000.0
 
-# Re-exported for test imports — single definition in settings.AUDIO_SAMPLE_RATE
-# since HARD-035. Keep the local name so existing call sites keep compiling.
 SAMPLE_RATE = _settings.AUDIO_SAMPLE_RATE
-BYTES_PER_SAMPLE = 2  # int16
+BYTES_PER_SAMPLE = 2
 WAV_HEADER_SIZE = 44
 
 
@@ -138,22 +124,12 @@ class AudiobookService:
     _queue: asyncio.Queue | None = None
     _worker_task: asyncio.Task | None = None
     _current_book_id: str | None = None
-    # A status write reaches SQLite asynchronously. Keep an in-memory claim
-    # from the instant a job is accepted until its worker turn finishes so two
-    # nearly simultaneous starts cannot enqueue the same book twice.
     _scheduled_book_ids: set[str] = set()
-    # SSE subscribers: book_id → list[asyncio.Queue]
     _subscribers: dict[str, list[asyncio.Queue]] = {}
-    # In-memory provider credentials per active job (never persisted).
     _job_keys: dict[str, LLMCredential | None] = {}
-    # Cancel flags set by /cancel endpoint; phases check between pages.
     _cancel_flags: dict[str, bool] = {}
-    # Concurrency for LLM cleaning (page-level parallelism).
     _CLEAN_PARALLELISM = 4
 
-    # A versioned, append-only receipt is kept in each book's metadata. Do not
-    # discard an outstanding reservation after a crash: the provider may have
-    # received the request even if our process never received a response.
     _BUDGET_LEDGER_VERSION = 1
 
     @classmethod
@@ -265,9 +241,6 @@ class AudiobookService:
         if usage is None:
             return
 
-        # Section detection can issue several bounded requests under one
-        # pre-reserved operation. Price each receipt on its own, because
-        # long-context rates apply per request, then sum them.
         if isinstance(usage, (tuple, list)):
             usable = [
                 item
@@ -368,7 +341,6 @@ class AudiobookService:
                 budget["cap_usd"] = round(float(new_cap_usd), 8)
                 budget.pop("cost_approval", None)
                 current["budget"] = cls._budget_summary(budget)
-                # This is only set after the user approved the higher tier.
                 current["gemini_tier"] = "standard"
                 current["status"] = "queued"
                 current["error"] = None
@@ -394,8 +366,6 @@ class AudiobookService:
             await AudiobookStore.mutate_meta(book_id, local_mutation)
         await cls.enqueue(book_id, credential if approve else None)
         return True
-
-    # ---------- lifecycle ----------
 
     @classmethod
     def initialize(cls) -> None:
@@ -463,8 +433,6 @@ class AudiobookService:
                 cls._job_keys.pop(book_id, None)
                 cls._scheduled_book_ids.discard(book_id)
                 cls._queue.task_done()
-
-    # ---------- queue / SSE ----------
 
     @classmethod
     async def enqueue(cls, book_id: str, credential: LLMCredential | None) -> None:
@@ -556,7 +524,6 @@ class AudiobookService:
         """Return True if this book is the currently-running job (or queued)."""
         if book_id in cls._scheduled_book_ids or cls._current_book_id == book_id:
             return True
-        # Also check in-flight via meta status — covers the queued window.
         meta = AudiobookStore.read_meta(book_id)
         if meta is None:
             return False
@@ -580,9 +547,7 @@ class AudiobookService:
             return False
         if cls.is_processing(book_id):
             cls.cancel(book_id)
-            # Wait up to 5 s for the pipeline to drop the book at its next
-            # checkpoint. Each phase calls _check_cancel() between pages.
-            for _ in range(50):  # 50 × 100 ms
+            for _ in range(50):
                 if cls._current_book_id != book_id:
                     break
                 await asyncio.sleep(0.1)
@@ -621,21 +586,10 @@ class AudiobookService:
         failed = list(meta.get("failed_pages") or [])
         page_status: dict[str, str] = dict(meta.get("page_status") or {})
         status = meta.get("status")
-        # Allow resume from {needs_key, failed} even with empty failed_pages —
-        # in those states the pipeline never reached the per-page retry stage
-        # (e.g., user re-entered API key after restart). Without this guard,
-        # the resume button is a silent no-op (C2).
         resumable_states = {"failed", "needs_key", "cancelled"}
         if not failed and status not in resumable_states:
             return 0
         for n in failed:
-            # Books processed before page_status existed have no recorded
-            # entry for a failed page — fall back to the previous (safe,
-            # if wasteful) behavior of always re-cleaning in that case.
-            # "cost_capped" also needs re-cleaning (its clean text on disk
-            # is only the local fallback, written when the per-book LLM
-            # cap was hit mid-run) — a retry is the user's explicit signal
-            # to spend more against the same cap, so re-attempt the LLM.
             needs_reclean = page_status.get(str(n), "cleaning_failed") in (
                 "cleaning_failed",
                 "cost_capped",
@@ -653,11 +607,7 @@ class AudiobookService:
                         os.remove(p)
                 except OSError:
                     pass
-            # Stale marker cleared regardless of type — retry_failed always
-            # re-runs TTS for the page, and a successful retry should no
-            # longer show it as failed in the transcript.
             page_status.pop(str(n), None)
-        # Delete final concatenated audio so concat re-runs.
         for p in (
             AudiobookStore.audio_path(book_id),
             AudiobookStore.transcript_path(book_id),
@@ -691,9 +641,6 @@ class AudiobookService:
         if cls._cancel_flags.get(book_id):
             raise AudiobookCancelled(book_id)
 
-    # Progress events are supersede-able (a later page_done implies every
-    # earlier one), so a slow SSE consumer drops its oldest pending events
-    # past this cap rather than growing memory unboundedly.
     _SSE_QUEUE_MAXSIZE = 256
 
     @classmethod
@@ -717,8 +664,6 @@ class AudiobookService:
             try:
                 q.put_nowait(payload)
             except asyncio.QueueFull:
-                # A stalled consumer — drop the oldest pending event to make
-                # room rather than blocking the emitter or growing unbounded.
                 log.debug(
                     "audiobook.sse_queue_full_dropping_oldest",
                     extra={"book_id": book_id, "event_type": event_type},
@@ -728,8 +673,6 @@ class AudiobookService:
                 except asyncio.QueueEmpty:
                     pass
                 q.put_nowait(payload)
-
-    # ---------- resume on startup ----------
 
     @staticmethod
     def sweep_stale_tmp_files(root: str, max_age_s: float = _STALE_TMP_AGE_S) -> int:
@@ -772,28 +715,18 @@ class AudiobookService:
                 continue
             book_id = meta.get("book_id", "<unknown>")
             try:
-                # Books created before this flag existed used Gemini for every
-                # page, so preserve that historical behavior for a resumable old
-                # job. New books always persist an explicit false by default.
                 uses_llm_cleanup = bool(meta.get("uses_gemini_cleanup", True))
                 if status == "cleaning" and uses_llm_cleanup:
-                    # Needs the API key the user re-supplies via Resume.
                     await AudiobookStore.update_meta(book_id, status="needs_key")
                 elif status in {"tts", "concatenating"} or not uses_llm_cleanup:
-                    # No key needed; safe to auto-resume.
-                    # Use empty key — TTS phase doesn't read it.
                     await cls.enqueue(book_id, None)
                 else:
-                    # extracting / queued without key context: also flag needs_key
-                    # to keep it transparent (extraction is fast but cleaning is next).
                     await AudiobookStore.update_meta(book_id, status="needs_key")
             except Exception:
                 log.exception(
                     "audiobook.resume_failed",
                     extra={"book_id": book_id, "status": status},
                 )
-
-    # ---------- pipeline ----------
 
     @classmethod
     async def _run_pipeline(cls, book_id: str) -> None:
@@ -810,8 +743,6 @@ class AudiobookService:
             else:
                 await cls._phase_extract(book_id)
                 await cls._phase_clean(book_id, credential)
-                # Re-read meta — page_count + voice/speed haven't changed but other
-                # fields might be updated by clean phase.
                 meta = AudiobookStore.read_meta(book_id) or meta
                 await cls._phase_section(book_id, credential, meta)
             meta = AudiobookStore.read_meta(book_id) or meta
@@ -825,9 +756,6 @@ class AudiobookService:
             final_meta = await AudiobookStore.update_meta(
                 book_id, status="done", actual=actual, error=None
             )
-            # Thread failed_pages into the terminal event so a listening
-            # client learns immediately that some pages failed (TTS or
-            # cleaning), without a separate GET round-trip.
             cls._emit(
                 book_id,
                 "done",
@@ -874,12 +802,6 @@ class AudiobookService:
                 required_cap_usd=approval.required_cap_usd,
             )
         except Exception as e:
-            # This was previously silent: it fully handles the exception (no
-            # re-raise), so the outer `_worker_loop`'s pipeline_fatal handler
-            # never sees it either. Every audiobook failure — TTS crash,
-            # cleaning crash, anything unexpected — set status="failed" for
-            # the user with zero trace in the backend log. This is the
-            # pipeline's actual top-level failure path; it must log.
             log.error(
                 "audiobook.run_pipeline_failed",
                 extra={
@@ -905,8 +827,6 @@ class AudiobookService:
         await asyncio.get_running_loop().run_in_executor(
             cls._executor, podcast_library.materialize_turn_pages, book_id
         )
-
-    # ---------- phase: extract ----------
 
     @classmethod
     async def _phase_extract(cls, book_id: str) -> None:
@@ -942,23 +862,14 @@ class AudiobookService:
                 cls._executor, TextExtractor.render_cover, book_id
             )
 
-        # Track content hashes so duplicate pages (e.g. DocuSign PDFs that embed
-        # the same page twice) are replaced with a silence marker rather than
-        # generating identical audio twice.
         seen_content_hashes: set[str] = set()
 
-        # Per-page status side-channel (distinct from the "-" clean-text
-        # marker itself): lets the transcript distinguish a duplicate page
-        # from a real TTS/cleaning failure instead of showing an unexplained
-        # bare dash or silently-wrong narrated text. Seeded from any existing
-        # value so a resumed extract doesn't drop entries recorded earlier.
         page_status: dict[str, str] = dict(
             (AudiobookStore.read_meta(book_id) or {}).get("page_status") or {}
         )
 
         for n in range(1, page_count + 1):
             cls._check_cancel(book_id)
-            # Honor /speak preemption between pages.
             async with interactive_tts_lock:
                 pass
             out = AudiobookStore.page_raw_path(book_id, n)
@@ -972,24 +883,16 @@ class AudiobookService:
                         cls._executor, TextExtractor.extract_one, book_id, n
                     )
 
-            # Deduplication: if this page's content is byte-identical to an
-            # earlier page (content hash matches), pre-write "-" to the clean
-            # file so the clean phase skips it and TTS writes silence instead
-            # of repeating the same audio.
-            # On resume, pages with both raw and clean files already present
-            # must still be hashed so the seen_content_hashes set is correctly
-            # populated for subsequent pages.
             clean_path = AudiobookStore.page_clean_path(book_id, n)
             if os.path.exists(out):
                 try:
                     with open(out, encoding="utf-8") as f:
                         raw = f.read()
                     stripped = raw.strip()
-                    if len(stripped) > 100:  # ignore trivially short / blank pages
+                    if len(stripped) > 100:
                         h = hashlib.md5(stripped.encode()).hexdigest()
                         if h in seen_content_hashes:
                             if not os.path.exists(clean_path):
-                                # Duplicate — write silence marker, bypass Gemini + TTS
                                 tmp = clean_path + ".tmp"
                                 os.makedirs(os.path.dirname(clean_path), exist_ok=True)
                                 with open(tmp, "w", encoding="utf-8") as f:
@@ -1012,8 +915,6 @@ class AudiobookService:
 
         await AudiobookStore.update_meta(book_id, page_count=page_count)
         cls._emit(book_id, "phase_finished", phase="extracting")
-
-    # ---------- phase: section detection ----------
 
     @staticmethod
     def _outline_sections(outline: list[dict], page_count: int) -> list[dict]:
@@ -1098,12 +999,6 @@ class AudiobookService:
                     },
                 )
         elif not uses_llm_cleanup and file_ext == "md":
-            # Path B (local-first, no LLM call): a Markdown source has real
-            # '#'..'######' structural headings to key chapters off of.
-            # Without this, every local-first (the actual default) Markdown
-            # book fell straight through to the single-giant-section
-            # fallback below — no chapter navigation ever, only LLM-cleaned
-            # books or PDFs with an embedded outline got real sections.
             sections = await loop.run_in_executor(
                 cls._executor,
                 TextExtractor.detect_markdown_sections,
@@ -1111,7 +1006,6 @@ class AudiobookService:
                 page_count,
             )
         elif uses_llm_cleanup and credential:
-            # Path C: ask the configured LLM provider.
             cleaned_pages: list[str] = []
             for n in range(1, page_count + 1):
                 p = AudiobookStore.page_clean_path(book_id, n)
@@ -1195,19 +1089,8 @@ class AudiobookService:
             sections_source = "fallback"
             sections = cls._fallback_sections(page_count, meta.get("title"))
 
-        # The LLM section-detection call above can run up to 120s. Without
-        # this check, a book deleted mid-call has its directory/DB row
-        # rmtree'd + deleted by request_delete's 5s wait, then this stale
-        # coroutine's update_meta below resurrects a zombie row for a book
-        # the user already deleted (upsert semantics — same failure class
-        # already fixed for _phase_clean, see the comment near its gather).
         cls._check_cancel(book_id)
 
-        # start_time gets filled in concat phase. Persist now so UI can show titles
-        # even before audio is finalized.
-        # Section titles are displayed text, so they get the same Markdown
-        # strip as narrated text -- a title lifted from "# **Chapter _One_**"
-        # was rendered literally, asterisks and all, in the Sections tab.
         await AudiobookStore.update_meta(
             book_id,
             sections_source=sections_source,
@@ -1248,8 +1131,6 @@ class AudiobookService:
             )
         ]
 
-    # ---------- phase: clean ----------
-
     @classmethod
     async def _phase_clean(cls, book_id: str, credential: LLMCredential | None) -> None:
         await AudiobookStore.update_meta(book_id, status="cleaning")
@@ -1264,17 +1145,14 @@ class AudiobookService:
         failed: list[int] = list(meta.get("failed_pages") or [])
         text_layer_pdf = is_pdf and meta.get("is_image_only") is False
 
-        # Pages still needing cleaning (skip already-done for resume).
         pending = [
             n
             for n in range(1, page_count + 1)
             if not os.path.exists(AudiobookStore.page_clean_path(book_id, n))
         ]
-        # Pages already done are still progress — emit instantly so UI catches up.
         done_count = page_count - len(pending)
 
         sem = asyncio.Semaphore(cls._CLEAN_PARALLELISM)
-        # Lock around shared state (failed list, done counter, meta writes).
         state_lock = asyncio.Lock()
         progress = {"done": done_count}
         provider_name = credential.name if credential else "The AI provider"
@@ -1287,12 +1165,6 @@ class AudiobookService:
             if credential
             else None
         )
-
-        # Every provider request gets its own durable reservation. Existing
-        # reservations (including ones left by a crash while the request was
-        # in flight) are intentionally retained in the ledger, never recreated
-        # from cleaned-page character counts. That makes resume conservative
-        # and prevents concurrent page workers from spending the same capacity.
 
         async def mark_page_failed(n: int, status: str, error: str = "") -> None:
             """Record a page as needing regeneration and tell the UI.
@@ -1307,10 +1179,6 @@ class AudiobookService:
             """
             async with state_lock:
                 failed.append(n)
-                # Mark this as a *cleaning* failure (as opposed to a TTS-only
-                # failure) so retry_failed knows this page's clean text
-                # actually needs to be regenerated, not just its audio
-                # re-synthesized.
                 current_meta = AudiobookStore.read_meta(book_id) or {}
                 page_status = dict(current_meta.get("page_status") or {})
                 page_status[str(n)] = status
@@ -1321,7 +1189,6 @@ class AudiobookService:
 
         async def clean_one(n: int) -> None:
             async with sem:
-                # Honor /speak preemption (every page acquires after the LLM network call too)
                 async with interactive_tts_lock:
                     pass
                 cls._check_cancel(book_id)
@@ -1382,19 +1249,8 @@ class AudiobookService:
                             "this model. Choose a model with vision.",
                         )
                     elif not uses_llm_cleanup:
-                        # The local-first default: no LLM pass. The shared
-                        # strip at the write site below is the whole cleanup
-                        # for this branch. Image-only pages remain blank until
-                        # the user explicitly enables LLM OCR.
                         cleaned = local_text
                     elif cost_capped:
-                        # Narrate this page with local cleanup instead of
-                        # the LLM. Falls through to the shared write site rather
-                        # than duplicating the write/progress/emit sequence and
-                        # returning early, as it used to -- that copy was a
-                        # second place the narration invariant had to be
-                        # remembered, which is exactly how the other branches
-                        # drifted out of sync in the first place.
                         log.warning(
                             "audiobook.clean_cost_capped",
                             extra={"book_id": book_id, "page": n},
@@ -1407,7 +1263,6 @@ class AudiobookService:
                             "narrated with local cleanup instead.",
                         )
                     elif is_ocr:
-                        # Image page (PDF only) — render and OCR+clean via LLM vision.
                         source_path = AudiobookStore.source_file_path(book_id, file_ext)
                         image_bytes = await asyncio.get_running_loop().run_in_executor(
                             cls._executor,
@@ -1506,32 +1361,9 @@ class AudiobookService:
                         f"{provider_name} could not clean this page.",
                     )
 
-                # The pre-call reservation bounds the request before it leaves
-                # this process. A successful provider receipt is reconciled
-                # above; a timeout/cancel/no-usage response stays reserved so
-                # a resume can never pretend an ambiguous call was free.
-
-                # THE INVARIANT: nothing reaches the transcript or the TTS
-                # phonemizer without a deterministic Markdown-stripping pass.
-                #
-                # Every branch above converges here -- Gemini success, Gemini
-                # timeout, Gemini error, cost-capped, and the local-first
-                # default -- so this is the one place that has to be right.
-                # Previously the strip was applied on only two of those five
-                # branches, and the three that skipped it wrote raw source text
-                # straight to disk, where the TTS phase read it back and
-                # narrated "#" as "hash" and "**" as "asterisk".
-                #
-                # Safe to run over text Gemini already cleaned: the pass is
-                # idempotent (pinned by test_strip_is_idempotent), so a
-                # well-cleaned page is unchanged by it.
                 if uses_llm_cleanup and not cost_capped:
                     residual = has_residual_markup(cleaned)
                     if residual:
-                        # The model is instructed not to emit Markdown, but
-                        # nothing enforced it before. Not an error -- the strip
-                        # below fixes it -- but worth seeing in the logs if it
-                        # starts happening often.
                         log.warning(
                             "audiobook.llm_residual_markup",
                             extra={
@@ -1565,18 +1397,7 @@ class AudiobookService:
                     total=page_count,
                 )
 
-        # `asyncio.gather`'s default behavior (no `return_exceptions`) only
-        # re-raises the *first* exception a sibling task hits — it does NOT
-        # cancel the other still-running tasks, which can keep executing in
-        # the background after this function has already returned/raised.
-        # A straggler mid-LLM-call can then finish *after* the book was
-        # cancelled and deleted, and its trailing `update_meta` call
-        # resurrects a zombie DB row for a book that no longer exists.
-        # Fix: actively cancel sibling tasks the moment a cancellation is
-        # observed (via the shared `_cancel_flags`, polled here rather than
-        # only checked at each task's own entry), and unconditionally wait
-        # for every task to actually finish (or be cancelled) before this
-        # phase returns, so no clean_one call can ever outlive it.
+        # gather does not cancel siblings on error; cancel them explicitly
         tasks: list[asyncio.Task] = [
             asyncio.ensure_future(clean_one(n)) for n in pending
         ]
@@ -1604,9 +1425,6 @@ class AudiobookService:
                     for t in remaining:
                         t.cancel()
         finally:
-            # Defensive: guarantee every spawned task is fully finished (or
-            # cancelled) before this phase returns/raises, regardless of how
-            # we got here.
             if tasks:
                 await asyncio.gather(*tasks, return_exceptions=True)
 
@@ -1641,8 +1459,6 @@ class AudiobookService:
 
         cls._emit(book_id, "phase_finished", phase="cleaning")
 
-    # ---------- phase: tts ----------
-
     @classmethod
     async def _phase_tts(cls, book_id: str, meta: dict[str, Any]) -> None:
         page_count = int(meta.get("page_count") or 0)
@@ -1664,7 +1480,6 @@ class AudiobookService:
         speed = float(meta.get("speed") or 1.0)
         pause_scale = _book_pause_scale(meta)
         delivery = delivery_from_record(meta.get("delivery"))
-        # A podcast speaks each turn (one page) in its host's voice.
         plan = (
             podcast_library.turn_plan(book_id)
             if podcast_library.is_podcast(meta)
@@ -1685,7 +1500,6 @@ class AudiobookService:
 
         for n in range(1, page_count + 1):
             cls._check_cancel(book_id)
-            # Wait for any interactive /speak to finish before grabbing the engine.
             async with interactive_tts_lock:
                 await EngineManager.ensure_loaded(voice.engine)
 
@@ -1698,17 +1512,11 @@ class AudiobookService:
             timing_path = AudiobookStore.page_timing_path(book_id, n)
             cls._remove_quietly(timing_path)
             if not os.path.exists(clean_path):
-                # Skip pages with no cleaned text — but still fall through to
-                # the phase_progress/page_done bookkeeping below. Previously
-                # this `continue`d immediately, so the progress bar could
-                # undercount/stall on a page with no clean text.
                 cls._write_silence_wav(out_path, 0.5)
             else:
                 with open(clean_path, encoding="utf-8") as f:
                     text = f.read().strip() or "-"
 
-                # P3: blank-page marker is silence, never spoken aloud as "dash".
-                # LLMCleaner returns the literal "-" string for empty pages.
                 if text == "-":
                     cls._write_silence_wav(out_path, 0.3)
                 else:
@@ -1730,9 +1538,6 @@ class AudiobookService:
                         produced += os.path.getsize(out_path)
                         cls._enforce_narration_limits(produced)
                     except (AudiobookCancelled, AudiobookLimitError):
-                        # A cancel raised mid-page (inside _generate_full_page's
-                        # segment loop) must propagate as a real cancellation,
-                        # not get swallowed as a per-page TTS failure below.
                         raise
                     except Exception:
                         log.warning(
@@ -1745,10 +1550,6 @@ class AudiobookService:
                             exc_info=True,
                         )
                         failed.append(n)
-                        # Mark this page distinctly (not shown as matching
-                        # narrated text, not a bare unexplained "-") so a
-                        # consumer of transcript.json knows its audio is
-                        # actually silence, not the clean text it still shows.
                         current_meta = AudiobookStore.read_meta(book_id) or {}
                         page_status = dict(current_meta.get("page_status") or {})
                         page_status[str(n)] = "tts_failed"
@@ -1849,8 +1650,6 @@ class AudiobookService:
             return np.zeros(int(0.3 * SAMPLE_RATE), dtype=np.float32), []
         return np.concatenate(chunks), _sentence_lines(timings)
 
-    # ---------- phase: concat ----------
-
     @classmethod
     def _enforce_narration_limits(cls, produced_bytes: int) -> None:
         max_bytes = min(
@@ -1869,6 +1668,36 @@ class AudiobookService:
                 "Your Mac is almost out of disk space. Free some space, then retry.",
             )
 
+    @staticmethod
+    def _write_concatenated_wav(
+        book_id: str,
+        page_count: int,
+        total_pcm_bytes: int,
+        tmp_path: str,
+        out_path: str,
+    ) -> None:
+        free = shutil.disk_usage(os.path.dirname(out_path)).free
+        if free < total_pcm_bytes + WAV_HEADER_SIZE + _settings.MIN_FREE_DISK_BYTES:
+            raise AudiobookLimitError(
+                "storage_full",
+                "Your Mac is almost out of disk space. Free some space, then retry.",
+            )
+        try:
+            with open(tmp_path, "wb") as out:
+                out.write(_wav_header(total_pcm_bytes))
+                for n in range(1, page_count + 1):
+                    p = AudiobookStore.page_audio_path(book_id, n)
+                    if not os.path.exists(p):
+                        continue
+                    with open(p, "rb") as f:
+                        f.seek(WAV_HEADER_SIZE)
+                        shutil.copyfileobj(f, out, 1 << 20)
+            os.replace(tmp_path, out_path)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.remove(tmp_path)
+            raise
+
     @classmethod
     async def _phase_concat(cls, book_id: str, meta: dict[str, Any]) -> dict[str, Any]:
         await AudiobookStore.update_meta(book_id, status="concatenating")
@@ -1878,7 +1707,6 @@ class AudiobookService:
         out_path = AudiobookStore.audio_path(book_id)
         tmp_path = out_path + ".tmp"
 
-        # Compute total PCM bytes + page→time map by scanning per-page WAV sizes.
         page_bytes: list[int] = []
         for n in range(1, page_count + 1):
             p = AudiobookStore.page_audio_path(book_id, n)
@@ -1901,23 +1729,15 @@ class AudiobookService:
                 "This book is longer than Voqora's 24-hour narration limit.",
             )
 
-        # Write final WAV: header + concatenated PCM bodies.
-        with open(tmp_path, "wb") as out:
-            out.write(_wav_header(total_pcm_bytes))
-            for n in range(1, page_count + 1):
-                p = AudiobookStore.page_audio_path(book_id, n)
-                if not os.path.exists(p):
-                    continue
-                with open(p, "rb") as f:
-                    f.seek(WAV_HEADER_SIZE)
-                    while True:
-                        buf = f.read(1 << 20)
-                        if not buf:
-                            break
-                        out.write(buf)
-        os.replace(tmp_path, out_path)
+        await asyncio.to_thread(
+            cls._write_concatenated_wav,
+            book_id,
+            page_count,
+            total_pcm_bytes,
+            tmp_path,
+            out_path,
+        )
 
-        # Update each section's start_time from page_to_time.
         existing_sections = list(meta.get("sections") or [])
         if not existing_sections:
             existing_sections = [
@@ -1946,7 +1766,6 @@ class AudiobookService:
             sections=timed_sections,
         )
 
-        # Write transcript.json (sections + page_to_time + per-page text).
         try:
             page_texts: dict[str, str] = {}
             for n in range(1, page_count + 1):
@@ -1954,13 +1773,6 @@ class AudiobookService:
                 if os.path.exists(cp):
                     with open(cp, encoding="utf-8") as f:
                         page_texts[str(n)] = f.read()
-            # Re-read meta fresh rather than trusting the `meta` argument:
-            # TTS-phase failures write page_status *after* `_run_pipeline`
-            # captured the `meta` local this function was called with, so
-            # that snapshot can be stale for entries recorded during TTS.
-            # Additive alongside `pages` (never replacing it) so a page whose
-            # audio actually failed/was deduped is distinctly marked instead
-            # of silently presented as matching, successfully-narrated text.
             current_meta = AudiobookStore.read_meta(book_id) or meta
             page_status = dict(current_meta.get("page_status") or {})
             transcript = {
@@ -1989,14 +1801,6 @@ class AudiobookService:
                 json.dump(transcript, f, ensure_ascii=False)
             os.replace(tmp, tpath)
         except Exception as exc:
-            # Previously swallowed: the book still reached "done" with no
-            # transcript.json, so GET .../transcript 404s forever and
-            # retry_failed's resumable_states never fires (status="done",
-            # failed_pages empty — nothing marks this as needing a retry).
-            # Re-raising routes through _run_pipeline's own except Exception,
-            # which sets status="failed" (a resumable state) with a clear
-            # error. Safe to retry: audio.wav/meta writes above are already
-            # idempotent, so a retry just cheaply redoes this write.
             log.warning(
                 "audiobook.transcript_write_failed",
                 extra={"book_id": book_id, "failure_code": "transcript_write_failed"},
@@ -2004,7 +1808,6 @@ class AudiobookService:
             )
             raise RuntimeError("Failed to write transcript") from exc
 
-        # Build actual stats.
         words_actual = 0
         for n in range(1, page_count + 1):
             cp = AudiobookStore.page_clean_path(book_id, n)
@@ -2179,8 +1982,6 @@ class AudiobookService:
             json.dump(payload, f, ensure_ascii=False)
         os.replace(tmp, path)
 
-    # ---------- WAV helpers ----------
-
     @staticmethod
     def _write_wav_from_samples(path: str, samples: np.ndarray) -> None:
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -2207,8 +2008,6 @@ class AudiobookService:
             wf.writeframes(pcm)
         os.replace(tmp, path)
 
-    # ---------- estimation (called from upload endpoint) ----------
-
     @classmethod
     def estimate(
         cls,
@@ -2219,7 +2018,6 @@ class AudiobookService:
         credential: LLMCredential | None = None,
     ) -> dict[str, Any]:
         word_count = sample_words * page_count
-        # Kokoro ~ 165 wpm = 2.75 wps at speed=1
         audio_seconds = word_count / max(0.01, 2.75 * speed)
         tts_seconds = audio_seconds / 3.5
         clean_seconds = page_count * 1.2

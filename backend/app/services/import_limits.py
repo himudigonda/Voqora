@@ -156,8 +156,7 @@ def validate_epub_archive(path: str) -> None:
 
 
 def estimated_pcm_bytes(audio_seconds: float) -> int:
-    # 24 kHz mono signed 16-bit PCM; reserve two copies during concat plus a
-    # conservative source/text overhead before allowing background work.
+    # 24 kHz mono signed 16-bit PCM; concat holds two copies at peak.
     return max(0, int(audio_seconds * settings.AUDIO_SAMPLE_RATE * 2))
 
 
@@ -179,7 +178,6 @@ def ensure_storage_capacity(
                 continue
 
     pcm = estimated_pcm_bytes(estimated_audio_seconds)
-    # Source + extracted/cleaned text allowance + page WAVs + final WAV.
     peak_increment = source_bytes * 3 + pcm * 2 + max(0, reserved_bytes)
     if used + peak_increment > settings.MAX_AUDIOBOOK_LIBRARY_BYTES:
         raise ImportLimitError(

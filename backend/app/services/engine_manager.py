@@ -263,7 +263,6 @@ class EngineManager:
 
     @classmethod
     def split_segments(cls, text: str) -> list[str]:
-        # Offline callers (audiobooks) have no latency budget: pure sentence segments.
         return TTSEngine._split_segments(text, ramp=False)
 
     @classmethod

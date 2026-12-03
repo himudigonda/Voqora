@@ -8,6 +8,7 @@ nonisolated struct KeychainKey: Hashable, Sendable {
     static let refreshToken = KeychainKey(rawValue: "com.himudigonda.Voqora.refresh_token")
     static let localAPIKey = KeychainKey(rawValue: "com.himudigonda.Voqora.local_api_key")
     static let audiobookshelfToken = KeychainKey(rawValue: "com.himudigonda.Voqora.audiobookshelf_token")
+    static let runtimeValidationKey = KeychainKey(rawValue: "com.himudigonda.Voqora.runtime_validation_key")
 
     static func llmAPIKey(_ provider: LLMProvider) -> KeychainKey {
         if provider == .google {
@@ -17,7 +18,7 @@ nonisolated struct KeychainKey: Hashable, Sendable {
     }
 
     static var allCases: [KeychainKey] {
-        [.sessionToken, .refreshToken, .localAPIKey, .audiobookshelfToken] + LLMProvider.allCases.map(llmAPIKey)
+        [.sessionToken, .refreshToken, .localAPIKey, .audiobookshelfToken, .runtimeValidationKey] + LLMProvider.allCases.map(llmAPIKey)
     }
 }
 
@@ -36,10 +37,12 @@ nonisolated enum KeychainService {
     @discardableResult
     static func set(_ value: String, for key: KeychainKey, service: String? = nil) -> Bool {
         let query = baseQuery(key, service: service)
-        SecItemDelete(query as CFDictionary)
+        let data = Data(value.utf8)
+        let updated = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        guard updated == errSecItemNotFound else { return updated == errSecSuccess }
 
         var addQuery = query
-        addQuery[kSecValueData as String] = Data(value.utf8)
+        addQuery[kSecValueData as String] = data
         addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
         return SecItemAdd(addQuery as CFDictionary, nil) == errSecSuccess
     }

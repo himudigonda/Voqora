@@ -28,15 +28,11 @@ _PDFIUM_LOCK = threading.RLock()
 
 
 class PDFExtractor:
-    # Heuristic: if total extracted text across the PDF is shorter than this,
-    # it's almost certainly a scanned/image-only PDF.
     _IMAGE_ONLY_CHAR_THRESHOLD = 100
 
     @classmethod
     def page_count(cls, pdf_path: str) -> int:
         with pdfplumber.open(pdf_path) as pdf:
-            # OCR uses 200 DPI below. Reject oversized page geometry before a
-            # background cover/OCR render can allocate an unbounded bitmap.
             for page in pdf.pages:
                 pixels = int(page.width * 200 / 72) * int(page.height * 200 / 72)
                 if pixels > settings.MAX_PDF_RASTER_PIXELS:
@@ -130,8 +126,6 @@ class PDFExtractor:
             [text.replace("\r\n", "\n").replace("\r", "\n") for text in raw]
         )
 
-    # ---------- extraction ----------
-
     @classmethod
     def extract_one(cls, book_id: str, page_num: int) -> None:
         """Write page_num's raw text (1-indexed).
@@ -152,8 +146,6 @@ class PDFExtractor:
             p = AudiobookStore.page_raw_path(book_id, i)
             if not os.path.exists(p):
                 cls._atomic_write(p, text)
-
-    # ---------- cover ----------
 
     @classmethod
     def read_outline(cls, pdf_path: str) -> list[dict] | None:
@@ -210,7 +202,6 @@ class PDFExtractor:
         with _PDFIUM_LOCK, pdfplumber.open(pdf_path) as pdf:
             if len(pdf.pages) == 0:
                 return
-            # resolution=120 → ~1000px wide page; we resize to max_width.
             pil_img = pdf.pages[0].to_image(resolution=120).original
 
         if pil_img.width > max_width:
@@ -218,7 +209,6 @@ class PDFExtractor:
             new_h = int(pil_img.height * ratio)
             pil_img = pil_img.resize((max_width, new_h), Image.Resampling.LANCZOS)
 
-        # Convert RGBA→RGB if needed for JPEG.
         if pil_img.mode != "RGB":
             pil_img = pil_img.convert("RGB")
 
@@ -244,8 +234,6 @@ class PDFExtractor:
         buf = io.BytesIO()
         pil_img.save(buf, format="JPEG", quality=85)
         return buf.getvalue()
-
-    # ---------- atomic helpers ----------
 
     @staticmethod
     def _atomic_write(path: str, text: str) -> None:

@@ -826,3 +826,32 @@ async def test_script_endpoint_limits_concurrent_generations(monkeypatch):
     finally:
         slots.release()
     assert response.status_code == 429
+
+
+@pytest.mark.asyncio
+async def test_a_disconnected_client_frees_its_generation_slot(monkeypatch):
+    slots = asyncio.Semaphore(1)
+    monkeypatch.setattr(podcast_api, "_generation_slots", slots)
+    monkeypatch.setattr(podcast_api, "_script_credential", lambda credential: object())
+    monkeypatch.setattr(podcast_api, "_require_affordable", lambda *args: None)
+    started = asyncio.Event()
+
+    async def never_finishes(*args):
+        started.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(PodcastGenerator, "generate", never_finishes)
+
+    class DisconnectingRequest:
+        async def receive(self):
+            await started.wait()
+            return {"type": "http.disconnect"}
+
+    response = await asyncio.wait_for(
+        podcast_api.write_podcast_script(
+            podcast_api.ScriptRequest(**_request()), DisconnectingRequest(), None
+        ),
+        2.0,
+    )
+    assert response.status_code == 499
+    assert not slots.locked()

@@ -67,7 +67,6 @@ class SpeechRequest(BaseModel):
     voice: str = Field(min_length=1, max_length=MAX_VOICE_ID_CHARS)
     response_format: str = Field(default="wav", min_length=1, max_length=16)
     speed: float = Field(default=1.0, ge=0.25, le=4.0)
-    # Voqora extension: the pause length setting, as on /speak.
     pause_scale: float = Field(default=1.0, ge=MIN_PAUSE_SCALE, le=MAX_PAUSE_SCALE)
     instructions: str | None = None
     delivery: Delivery | None = None

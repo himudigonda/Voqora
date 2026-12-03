@@ -88,6 +88,7 @@ final class AnalyzerSpeechRecognizer: SpeechRecognizing {
         let (stream, continuation) = AsyncStream<AnalyzerInput>.makeStream()
         let feed = AnalyzerInputFeed(format: format, continuation: continuation)
         let sink = MicrophoneTapSink(forward: forward) { feed.append($0) }
+        feed.onConversionFailure = { sink.reportFailure() }
         let microphone = MicrophoneSession(sink: sink) { reason in
             DictationTrace.event("analyzer.capture_failed", ["reason": reason])
             sink.reportFailure()
@@ -208,6 +209,7 @@ final nonisolated class AnalyzerInputFeed: @unchecked Sendable {
     private var outputFrames: UInt64 = 0
     private var failedBuffers = 0
     private var droppedBuffers = 0
+    var onConversionFailure: (@Sendable () -> Void)?
 
     init(format: AVAudioFormat, continuation: AsyncStream<AnalyzerInput>.Continuation) {
         self.format = format
@@ -281,6 +283,7 @@ final nonisolated class AnalyzerInputFeed: @unchecked Sendable {
         reportedFailure = true
         let detail = "\(source.sampleRate) Hz, \(source.channelCount) ch -> \(format.sampleRate) Hz"
         DictationTrace.event("analyzer.converter_failed", ["format": detail])
+        onConversionFailure?()
         Task { @MainActor in
             VoqoraLog.warn("SpeechAnalyzer", "Microphone audio could not be converted for the speech model", ["format": detail])
         }

@@ -249,6 +249,15 @@ final class AudioServiceRenderTests: XCTestCase {
         XCTAssertFalse(audio.engineIsRunningForTesting)
     }
 
+    func test_anEngineThatNeverPlaysSuspendsAfterIdleDelay() async throws {
+        let audio = makeAudio(idleDelay: .milliseconds(50))
+        XCTAssertTrue(audio.engineIsRunningForTesting)
+
+        try await Task.sleep(for: .milliseconds(300))
+
+        XCTAssertFalse(audio.engineIsRunningForTesting)
+    }
+
     func test_resumeAfterIdleSuspend_playsAudio() async throws {
         let audio = makeAudio(idleDelay: .milliseconds(50))
         startStream(audio, pcm(seconds: 2, amplitude: 0.8))

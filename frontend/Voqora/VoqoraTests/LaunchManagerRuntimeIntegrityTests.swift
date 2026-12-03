@@ -720,4 +720,48 @@ final class LaunchManagerRuntimeIntegrityTests: XCTestCase {
             )
         }
     }
+
+    func test_aValidatedRuntimeSkipsTheHashOnTheNextLaunch() throws {
+        let store = InMemoryRuntimeValidationStore()
+        let runtime = try buildRuntime([("VoqoraServer", "bin", 0o755)])
+        try LaunchManager.verifyInstalledRuntime(at: runtime.serverURL, manifest: runtime.manifest, cache: RuntimeValidationCache(store: store))
+        XCTAssertNotNil(store.tag)
+
+        let nextLaunch = RuntimeValidationCache(store: store)
+        let fingerprint = try XCTUnwrap(LaunchManager.runtimeStateFingerprint(at: runtime.serverURL, manifest: runtime.manifest))
+        XCTAssertTrue(nextLaunch.isValid(fingerprint), "An untouched runtime must not be re-hashed at every launch")
+    }
+
+    func test_aPersistedVerdictDoesNotSurviveTamperingOrAForgedTag() throws {
+        let store = InMemoryRuntimeValidationStore()
+        let runtime = try buildRuntime([("VoqoraServer", "bin", 0o755)])
+        try LaunchManager.verifyInstalledRuntime(at: runtime.serverURL, manifest: runtime.manifest, cache: RuntimeValidationCache(store: store))
+
+        try Data("tampered".utf8).write(to: runtime.serverURL.appendingPathComponent("VoqoraServer"))
+        try assertIntegrityFailure(
+            LaunchManager.verifyInstalledRuntime(at: runtime.serverURL, manifest: runtime.manifest, cache: RuntimeValidationCache(store: store)),
+            "A rewritten executable must be re-hashed on the next launch"
+        )
+
+        let fingerprint = try XCTUnwrap(LaunchManager.runtimeStateFingerprint(at: runtime.serverURL, manifest: runtime.manifest))
+        store.tag = Data(SHA256.hash(data: Data(fingerprint.utf8)))
+        XCTAssertFalse(RuntimeValidationCache(store: store).isValid(fingerprint), "A tag written without the Keychain key must be rejected")
+    }
+}
+
+private final class InMemoryRuntimeValidationStore: RuntimeValidationStore, @unchecked Sendable {
+    let key = SymmetricKey(size: .bits256)
+    var tag: Data?
+
+    func signingKey() -> SymmetricKey? {
+        key
+    }
+
+    func loadTag() -> Data? {
+        tag
+    }
+
+    func saveTag(_ tag: Data?) {
+        self.tag = tag
+    }
 }

@@ -361,6 +361,17 @@ final class AudiobookService: NSObject, @unchecked Sendable {
 
     static let stalledReconnectThreshold = 3
 
+    nonisolated static func endsEventStream(_ event: [String: Any]) -> Bool {
+        switch event["type"] as? String {
+        case "done", "failed", "cancelled":
+            true
+        case "snapshot":
+            ["done", "failed", "cancelled", "ready"].contains(event["status"] as? String ?? "")
+        default:
+            false
+        }
+    }
+
     func subscribe(to id: String) -> AsyncStream<[String: Any]> {
         AsyncStream { continuation in
             let task = Task {
@@ -369,7 +380,11 @@ final class AudiobookService: NSObject, @unchecked Sendable {
                 while !Task.isCancelled {
                     guard var req = try? self.connection.request(
                         path: "audiobook/\(id)/events", timeout: 0
-                    ) else { break }
+                    ) else {
+                        attempt = min(attempt + 1, 4)
+                        try? await Task.sleep(nanoseconds: UInt64(pow(2.0, Double(attempt - 1)) * 1_000_000_000))
+                        continue
+                    }
                     req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
                     var sawTerminal = false
                     var bookGone = false
@@ -391,9 +406,7 @@ final class AudiobookService: NSObject, @unchecked Sendable {
                                 else { continue }
                                 consecutiveFailures = 0
                                 continuation.yield(obj)
-                                if let type = obj["type"] as? String,
-                                   type == "done" || type == "failed" || type == "cancelled"
-                                {
+                                if Self.endsEventStream(obj) {
                                     sawTerminal = true
                                     break
                                 }

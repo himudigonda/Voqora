@@ -247,7 +247,7 @@ final class DictationControllerTests: XCTestCase {
     }
 
     override func tearDown() {
-        defaults.removePersistentDomain(forName: suiteName)
+        defaults.discardTestSuite(suiteName)
         try? FileManager.default.removeItem(at: folder)
         controller = nil
         super.tearDown()

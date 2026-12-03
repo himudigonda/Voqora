@@ -1,9 +1,31 @@
 # Changelog
 
-## [Unreleased]
+## [2.1.7] - Internal build (unreleased) - 2026-12-03
 
 ### Fixed
 
+- Launch no longer re-hashes the 600 MB bundled runtime on every cold start;
+  a verified runtime is remembered with a keyed fingerprint that tampering
+  or a forged record invalidates.
+- Importing a book no longer stalls the engine: upload staging, fsync and
+  the library size check run off the event loop.
+- Assembling a finished audiobook copies audio off the event loop, checks
+  for room first, and leaves no partial file when the disk fills.
+- A podcast script request whose window was closed frees its generation
+  slot instead of holding it until the model answers.
+- The audio engine idles down after launch instead of staying active until
+  the first playback.
+- Audiobook progress stops reconnecting to a book that already finished,
+  and keeps retrying when the engine is briefly unreachable.
+- Saving a secret updates it in place instead of deleting it first.
+- Erasing all data while the library refreshes no longer brings books back.
+- The clipboard check for a copied passage runs only while the speech model
+  is not yet loaded.
+- An unreadable dictation history is kept aside instead of overwritten.
+- Parakeet recovers a pause segment it failed to decode in the final pass.
+- Apple dictation reports microphone audio it cannot convert instead of
+  recording silence.
+- Tests no longer leave a preferences file behind per run.
 - Dictation no longer ends sentences at thinking pauses. Apple's on-device
   recognizer puts a full stop and a capital at every pause ("we should.
   Probably move the launch"); stops after words that cannot end a sentence

@@ -2,9 +2,10 @@
 
 import asyncio
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.api.ai import ClientDisconnected, run_until_disconnect
 from app.api.audiobook import (
     _pending_audio_bytes,
     _render_cover_task,
@@ -240,6 +241,7 @@ def _require_affordable(
 @router.post("/podcast/script", response_model=ScriptResponse)
 async def write_podcast_script(
     req: ScriptRequest,
+    request: Request,
     credential: LLMCredential | None = Depends(llm_credential),
 ):
     """Write a multi-voice podcast script from text or a Library item."""
@@ -254,7 +256,12 @@ async def write_podcast_script(
         )
     async with _generation_slots:
         try:
-            generated = await PodcastGenerator.generate(credential, brief, source)
+            generated = await run_until_disconnect(
+                request, PodcastGenerator.generate(credential, brief, source), None
+            )
+        except ClientDisconnected:
+            log.info("podcast.client_disconnected")
+            return Response(status_code=499)
         except (LLMError, PodcastGenerationError) as error:
             raise _generation_http_error(error) from error
         except Exception as error:

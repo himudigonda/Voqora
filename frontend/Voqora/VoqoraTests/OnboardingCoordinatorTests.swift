@@ -13,13 +13,13 @@ final class OnboardingCoordinatorTests: XCTestCase {
     override func setUp() async throws {
         suiteName = "OnboardingCoordinatorTests.\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName)!
-        defaults.removePersistentDomain(forName: suiteName)
+        defaults.discardTestSuite(suiteName)
         defaults.removeObject(forKey: "hasOnboarded")
         defaults.set(99, forKey: "onboardingVersion")
     }
 
     override func tearDown() async throws {
-        defaults.removePersistentDomain(forName: suiteName)
+        defaults.discardTestSuite(suiteName)
         defaults = nil
     }
 

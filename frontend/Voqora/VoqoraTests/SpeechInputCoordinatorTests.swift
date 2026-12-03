@@ -124,7 +124,7 @@ final class SpeechInputCoordinatorTests: XCTestCase {
 
     override func tearDownWithError() throws {
         try? FileManager.default.removeItem(at: root)
-        defaults.removePersistentDomain(forName: suiteName)
+        defaults.discardTestSuite(suiteName)
         speaker = nil
         library = nil
         capturer = nil

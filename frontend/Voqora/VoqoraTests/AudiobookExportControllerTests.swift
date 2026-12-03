@@ -171,7 +171,7 @@ final class AudiobookExportControllerTests: XCTestCase {
     func test_bitrateSetting_defaultsAndClamps() throws {
         let suiteName = "VoqoraExportSettingsTests-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defer { defaults.discardTestSuite(suiteName) }
 
         XCTAssertEqual(AudiobookExportSettings.bitrateKbps(in: defaults), 64)
         defaults.set(96, forKey: AudiobookExportSettings.bitrateKey)
@@ -334,7 +334,7 @@ final class AudiobookExportControllerTests: XCTestCase {
     func test_mp3BitrateSetting_defaultsAndSnapsToAllowedValues() throws {
         let suiteName = "VoqoraMP3SettingsTests-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defer { defaults.discardTestSuite(suiteName) }
 
         XCTAssertEqual(AudiobookExportSettings.mp3BitrateKbps(in: defaults), 96)
         defaults.set(160, forKey: AudiobookExportSettings.mp3BitrateKey)

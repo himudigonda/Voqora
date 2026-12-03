@@ -256,9 +256,6 @@ def title_from_url(url: str) -> str:
     return _title_from_url(url) or _host_name(url) or "Untitled document"
 
 
-# ---------- parsing ----------
-
-
 def _codec(charset: str | None) -> str | None:
     if not charset:
         return None
@@ -317,9 +314,6 @@ def _no_content(paywall_hint: bool) -> ArticleError:
         ArticleFailure.NO_READABLE_CONTENT,
         "Voqora couldn't find readable article text on this page.",
     )
-
-
-# ---------- metadata ----------
 
 
 def _collapse(value: str | None, limit: int) -> str | None:
@@ -453,9 +447,6 @@ def _page_meta(root: lxml_html.HtmlElement, url: str) -> _PageMeta:
     )
 
 
-# ---------- boilerplate removal ----------
-
-
 def _tag(element: lxml_html.HtmlElement) -> str:
     return element.tag.lower() if isinstance(element.tag, str) else ""
 
@@ -512,9 +503,6 @@ def _strip_chrome(body: lxml_html.HtmlElement) -> None:
             pending.extend(child for child in element if isinstance(child.tag, str))
     for element in doomed:
         element.drop_tree()
-
-
-# ---------- main-content selection ----------
 
 
 def _text_length(element: lxml_html.HtmlElement) -> int:
@@ -610,9 +598,6 @@ def _drop_link_lists(node: lxml_html.HtmlElement) -> None:
     ]
     for element in doomed:
         element.drop_tree()
-
-
-# ---------- rendering ----------
 
 
 def _normalize_lines(value: str) -> str:
@@ -736,9 +721,6 @@ def _render(nodes: Iterable[lxml_html.HtmlElement]) -> list[_Block]:
         renderer.walk(node)
         renderer.flush()
     return renderer.blocks
-
-
-# ---------- assembly ----------
 
 
 def _without_title_heading(blocks: list[_Block], title: str) -> list[_Block]:

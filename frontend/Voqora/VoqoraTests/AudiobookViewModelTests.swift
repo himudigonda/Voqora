@@ -326,4 +326,50 @@ final class AudiobookViewModelTests: XCTestCase {
 
         XCTAssertEqual(vm.toast?.kind, .error)
     }
+
+    func test_aRefreshInFlightDuringDeleteAllDoesNotBringBooksBack() async {
+        LibraryStubURLProtocol.install { _ in .json(200, "{}") }
+        defer { LibraryStubURLProtocol.reset() }
+        let gate = ListGate()
+        let book = makeBook()
+        let vm = AudiobookViewModel(
+            service: LibraryStubURLProtocol.makeService(),
+            audio: AudioService(startingEngine: false),
+            providers: StudioFixtures.providers(connected: false),
+            listBooks: { await gate.wait(); return [book] }
+        )
+
+        let refresh = Task { await vm.refresh() }
+        await gate.waitUntilWaiting()
+        let deleted = await vm.deleteAllBooksForErasure()
+        gate.release()
+        await refresh.value
+
+        XCTAssertTrue(deleted)
+        XCTAssertTrue(vm.books.isEmpty, "A library listing taken before the erase must not repopulate it")
+    }
+}
+
+@MainActor
+private final class ListGate {
+    private var waiter: CheckedContinuation<Void, Never>?
+    private var waitingSignal: CheckedContinuation<Void, Never>?
+
+    func wait() async {
+        await withCheckedContinuation { continuation in
+            waiter = continuation
+            waitingSignal?.resume()
+            waitingSignal = nil
+        }
+    }
+
+    func waitUntilWaiting() async {
+        guard waiter == nil else { return }
+        await withCheckedContinuation { waitingSignal = $0 }
+    }
+
+    func release() {
+        waiter?.resume()
+        waiter = nil
+    }
 }

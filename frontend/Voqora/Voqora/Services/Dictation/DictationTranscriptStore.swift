@@ -16,6 +16,7 @@ final class DictationTranscriptStore: ObservableObject {
     @Published private(set) var persistenceError: String?
 
     private let storageURL: URL
+    private var savesBlocked = false
 
     private struct LossyTranscript: Decodable {
         let transcript: DictationTranscript?
@@ -74,6 +75,7 @@ final class DictationTranscriptStore: ObservableObject {
 
     func eraseAll() throws {
         transcripts.removeAll()
+        savesBlocked = false
         persistenceError = nil
         guard FileManager.default.fileExists(atPath: storageURL.path) else { return }
         try FileManager.default.removeItem(at: storageURL)
@@ -90,6 +92,10 @@ final class DictationTranscriptStore: ObservableObject {
     }
 
     private func save() {
+        guard !savesBlocked else {
+            persistenceError = "Saved dictation transcripts could not be loaded, so new ones are kept until Voqora quits instead of replacing them."
+            return
+        }
         do {
             let encoded = try JSONEncoder().encode(transcripts)
             try encoded.write(to: storageURL, options: .atomic)
@@ -100,18 +106,16 @@ final class DictationTranscriptStore: ObservableObject {
     }
 
     private func load() {
-        guard FileManager.default.fileExists(atPath: storageURL.path) else { return }
-        guard let data = try? Data(contentsOf: storageURL) else {
-            persistenceError = "Saved dictation transcripts could not be loaded. New dictation still works."
-            return
-        }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: storageURL.path, isDirectory: &isDirectory), !isDirectory.boolValue else { return }
         do {
+            let data = try Data(contentsOf: storageURL)
             let decoded = try JSONDecoder().decode([LossyTranscript].self, from: data).compactMap(\.transcript)
             transcripts = Array(decoded.prefix(Self.capacity))
         } catch {
             let backup = storageURL.deletingPathExtension()
                 .appendingPathExtension("unreadable-\(Int(Date().timeIntervalSince1970)).json")
-            try? FileManager.default.moveItem(at: storageURL, to: backup)
+            savesBlocked = (try? FileManager.default.moveItem(at: storageURL, to: backup)) == nil
             persistenceError = "Saved dictation transcripts could not be loaded. New dictation still works."
         }
     }

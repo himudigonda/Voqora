@@ -170,7 +170,7 @@ final class AudiobookPlaybackStateTests: XCTestCase {
         let previousLastPlayed = viewModel.lastPlayedBookID
         viewModel.lastPlayedBookID = "another-book"
         defer {
-            resumePoints.removePersistentDomain(forName: suiteName)
+            resumePoints.discardTestSuite(suiteName)
             viewModel.lastPlayedBookID = previousLastPlayed
         }
 

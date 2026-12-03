@@ -143,6 +143,7 @@ class AudioService: NSObject, ObservableObject {
         )
         do {
             try timedEngineCall("engine.start") { try engine.start() }
+            scheduleEngineIdleSuspend()
         } catch {
             VoqoraLog.error("AudioService", "Engine start error", ["failureCode": "engine_start_failed"])
         }

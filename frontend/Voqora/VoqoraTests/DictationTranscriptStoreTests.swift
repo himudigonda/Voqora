@@ -132,4 +132,19 @@ final class DictationTranscriptStoreTests: XCTestCase {
         XCTAssertEqual(store.transcripts.map(\.text), ["Old note"])
         XCTAssertNil(store.transcripts.first?.rawText)
     }
+
+    func test_anUnreadableHistoryIsKeptAsideInsteadOfOverwritten() throws {
+        _ = DictationTranscriptStore(storageURL: storageURL).add("Buy oat milk.", localeIdentifier: nil)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: storageURL.path)
+
+        let store = DictationTranscriptStore(storageURL: storageURL)
+        XCTAssertNotNil(store.persistenceError)
+        store.add("New note.", localeIdentifier: nil)
+
+        let kept = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.contains("unreadable") }
+        let backup = try XCTUnwrap(kept.first, "The unreadable history must be moved aside, not replaced")
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backup.path)
+        XCTAssertTrue(try String(contentsOf: backup, encoding: .utf8).contains("Buy oat milk."))
+    }
 }

@@ -55,7 +55,7 @@ final class LLMProviderStoreTests: XCTestCase {
     }
 
     override func tearDown() {
-        defaults.removePersistentDomain(forName: suiteName)
+        defaults.discardTestSuite(suiteName)
         super.tearDown()
     }
 

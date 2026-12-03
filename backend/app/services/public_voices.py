@@ -74,7 +74,6 @@ def resolve_voice(value: str) -> str | None:
     alias = OPENAI_VOICE_ALIASES.get(value.strip().lower())
     if alias is not None:
         return alias
-    # Built-in voices and saved blends, the same check /speak uses.
     if is_known_voice(value):
         spec = resolve_spec(value)
         if spec is not None and not EngineManager.is_installed(spec.engine):

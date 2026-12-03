@@ -59,11 +59,6 @@ router = APIRouter()
 log = get_logger(__name__)
 
 
-# ---------------------------------------------------------------------------
-# Models
-# ---------------------------------------------------------------------------
-
-
 class AudiobookEstimate(BaseModel):
     book_id: str
     title: str
@@ -80,11 +75,6 @@ class AudiobookEstimate(BaseModel):
     llm_model: str | None = None
     pricing_known: bool = True
     reads_images: bool | None = True
-    # Set when this exact file content already exists as another book.
-    # Uploads were previously silently duplicated with no dedupe check at
-    # all — this flags it so the client can warn instead of proceeding
-    # silently, without blocking a deliberate re-import (e.g. narrating the
-    # same document with a different voice).
     duplicate_of_book_id: str | None = None
     duplicate_of_title: str | None = None
     author: str | None = None
@@ -183,25 +173,15 @@ def _pending_audio_bytes(*, exclude: str | None) -> int:
     return pending
 
 
-# Configurable cost-cap threshold; warn (don't block) above this estimated USD.
 COST_WARNING_THRESHOLD_USD = 1.00
 _MAX_APPROVED_CAP_USD = 10_000.0
 
-# File types accepted at upload.
 _ALLOWED_EXTENSIONS = {"pdf", "txt", "docx", "md", "epub", "html", "htm"}
 
-# Per-page OCR character estimate used when sample chars are unavailable.
-_OCR_CHARS_PER_PAGE = 1500  # ~250 words × 6 chars/word
+_OCR_CHARS_PER_PAGE = 1500
 
-# book_id is always a uuid4.hex string (32 lowercase hex chars). Reject
-# anything else upfront — a malformed id never touches AudiobookStore which
-# would naively pass it to os.path.join, allowing path traversal in theory.
 _BOOK_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 
-# Audiobook synthesis ultimately reaches the same engines as /speak.
-# Keep its persisted snapshot within that public API's contract. A typo in
-# voice or an invalid speed must fail at upload time, rather than producing a
-# book full of fallback silence much later in the background pipeline.
 _MIN_TTS_SPEED = 0.5
 _MAX_TTS_SPEED = 2.0
 
@@ -291,15 +271,7 @@ def _require_book_engine_installed(meta: dict[str, Any]) -> None:
     _require_engine_installed(meta.get("engine") or "kokoro")
 
 
-# ---------------------------------------------------------------------------
-# Background tasks
-# ---------------------------------------------------------------------------
-
 # Hold every spawned bg task so it isn't GC'd before the event loop runs it.
-# asyncio.create_task() returns a Task whose only strong reference is the
-# scheduler's queue — pulled out as soon as the task yields. A naive
-# `asyncio.create_task(...)` with no stored ref can be cancelled mid-flight
-# if the GC fires at the wrong moment. See HARD-031.
 _bg_tasks: set[asyncio.Task] = set()
 
 
@@ -334,8 +306,6 @@ class _StagedSource(NamedTuple):
     title: str
     total: int
     content_hash: str
-    # Who wrote it, when the source says so outside the file itself (a web
-    # article's byline). Metadata the file declares (EPUB, HTML) wins.
     author: str | None = None
 
 
@@ -387,9 +357,6 @@ def _discard_staged(staged_path: str | None) -> None:
 
 
 async def _stage_upload(file: UploadFile, file_ext: str) -> tuple[str, int, str]:
-    # Stream straight to a private staging file. Keeping chunks in a list and
-    # joining them later made a nominal 100 MB document occupy multiple large
-    # process allocations while the speech model was also resident.
     max_bytes = settings.MAX_AUDIOBOOK_UPLOAD_MB * 1024 * 1024
     total = 0
     digest = hashlib.sha256()
@@ -397,7 +364,7 @@ async def _stage_upload(file: UploadFile, file_ext: str) -> tuple[str, int, str]
     try:
         with os.fdopen(descriptor, "wb") as staged:
             while True:
-                chunk = await file.read(1 << 20)  # 1 MiB
+                chunk = await file.read(1 << 20)
                 if not chunk:
                     break
                 total += len(chunk)
@@ -407,13 +374,17 @@ async def _stage_upload(file: UploadFile, file_ext: str) -> tuple[str, int, str]
                         detail=f"File exceeds {settings.MAX_AUDIOBOOK_UPLOAD_MB} MB limit.",
                     )
                 digest.update(chunk)
-                staged.write(chunk)
-            staged.flush()
-            os.fsync(staged.fileno())
+                await asyncio.to_thread(staged.write, chunk)
+            await asyncio.to_thread(_flush_to_disk, staged)
     except BaseException:
         _discard_staged(staged_path)
         raise
     return staged_path, total, digest.hexdigest()
+
+
+def _flush_to_disk(staged) -> None:
+    staged.flush()
+    os.fsync(staged.fileno())
 
 
 def _stage_bytes(content: bytes, file_ext: str) -> str:
@@ -421,8 +392,7 @@ def _stage_bytes(content: bytes, file_ext: str) -> str:
     try:
         with os.fdopen(descriptor, "wb") as staged:
             staged.write(content)
-            staged.flush()
-            os.fsync(staged.fileno())
+            _flush_to_disk(staged)
     except BaseException:
         _discard_staged(staged_path)
         raise
@@ -469,8 +439,6 @@ async def _import_staged(
 
         book_id = AudiobookStore.create_book(title)
         source_path = AudiobookStore.adopt_staged_source(book_id, staged_path, file_ext)
-        # Wrap everything after book creation so any unexpected failure cleans up
-        # the directory and never leaves an orphan row in the DB.
         loop = asyncio.get_running_loop()
 
         is_pdf = file_ext == "pdf"
@@ -491,10 +459,6 @@ async def _import_staged(
         except ImportLimitError:
             raise
         except Exception as exc:
-            # Not curated: the raw exception can be a library-internal
-            # message (parser jargon, occasionally an internal path
-            # fragment) with no useful action for the user. Log it for
-            # diagnostics; the client only ever needs to know what to do.
             log.warning(
                 "audiobook.upload_could_not_read_file",
                 extra={"book_id": book_id, "failure_code": "source_read_failed"},
@@ -504,7 +468,6 @@ async def _import_staged(
                 detail="Could not read this file. It may be corrupted or in an unsupported format.",
             ) from exc
 
-        # P9: reject zero-page / zero-content files early.
         if page_count == 0:
             raise HTTPException(
                 status_code=400,
@@ -541,7 +504,6 @@ async def _import_staged(
                 ),
             )
 
-        # Image-only PDFs → substitute per-page estimate; text files always have text.
         if is_image_only:
             sample_words = 250
             sample_chars = _OCR_CHARS_PER_PAGE
@@ -579,7 +541,8 @@ async def _import_staged(
                 detail="This book would exceed Voqora's 24-hour narration limit.",
             )
         try:
-            ensure_storage_capacity(
+            await asyncio.to_thread(
+                ensure_storage_capacity,
                 total,
                 estimate["audio_seconds"],
                 library_root=AudiobookStore.root_dir(),
@@ -587,11 +550,6 @@ async def _import_staged(
             )
         except ImportLimitError as exc:
             raise HTTPException(status_code=413, detail=str(exc)) from exc
-
-        # This is a transparent *optional* AI cleanup estimate. The cap is
-        # enforced only if the user explicitly enables cleanup at /start;
-        # local narration must never reject a document for a cloud cost it
-        # will not incur.
 
         meta = AudiobookStore.initial_meta(
             book_id=book_id,
@@ -614,8 +572,6 @@ async def _import_staged(
         meta.update(extra_meta or {})
         AudiobookStore.write_meta(book_id, meta)
 
-        # Render cover off the request path. Pulled out of an inline closure
-        # in the previous monolithic endpoints.py — see HARD-031.
         _spawn_bg(_render_cover_task(book_id, is_pdf))
 
         return AudiobookEstimate(
@@ -661,11 +617,6 @@ async def _import_staged(
         raise
 
 
-# ---------------------------------------------------------------------------
-# Routes
-# ---------------------------------------------------------------------------
-
-
 @router.post("/audiobook", response_model=AudiobookEstimate)
 async def upload_audiobook(
     file: UploadFile = File(...),
@@ -692,8 +643,6 @@ async def upload_audiobook(
             detail="Only PDF, EPUB, TXT, DOCX, MD, and HTML files are supported.",
         )
 
-    # Validate before allocating a book directory or buffering a potentially
-    # large upload. These fields are persisted settings, not client hints.
     synthesis = _validated_synthesis(
         voice, speed, engine, pause_scale, _validated_delivery_form(delivery)
     )
@@ -830,11 +779,8 @@ async def audiobook_events(book_id: str):
     async def stream():
         q = AudiobookService.subscribe(book_id)
         try:
-            # Emit current status immediately so the client doesn't need to poll first.
             meta = AudiobookStore.read_meta(book_id) or {}
             yield f"data: {json.dumps({'type': 'snapshot', **meta})}\n\n"
-            # If the book already reached a terminal state before this subscriber
-            # arrived, return immediately instead of waiting forever.
             if meta.get("status") in {"done", "failed", "cancelled", "ready"}:
                 return
             while True:
@@ -896,14 +842,12 @@ def get_audiobook_audio(
             headers={"Accept-Ranges": "bytes", "Content-Length": str(file_size)},
         )
 
-    # Parse `Range: bytes=START-END` (END optional) or `bytes=-N` (suffix form).
     try:
         units, _, rng = range_header.partition("=")
         if units.strip().lower() != "bytes":
             raise ValueError
         start_s, _, end_s = rng.partition("-")
         if not start_s and end_s:
-            # Suffix range: bytes=-N means last N bytes
             suffix_len = int(end_s)
             start = max(0, file_size - suffix_len)
             end = file_size - 1
@@ -920,7 +864,7 @@ def get_audiobook_audio(
             status_code=416, headers={"Content-Range": f"bytes */{file_size}"}
         )
 
-    chunk_size = 1 << 16  # 64 KB per yield
+    chunk_size = 1 << 16
 
     def iter_range():
         with open(path, "rb") as f:

@@ -3,28 +3,91 @@ import CryptoKit
 import Foundation
 import ServiceManagement
 
-private final nonisolated class RuntimeValidationCache: @unchecked Sendable {
-    static let shared = RuntimeValidationCache()
+nonisolated protocol RuntimeValidationStore: AnyObject, Sendable {
+    func signingKey() -> SymmetricKey?
+    func loadTag() -> Data?
+    func saveTag(_ tag: Data?)
+}
+
+final nonisolated class KeychainRuntimeValidationStore: RuntimeValidationStore, @unchecked Sendable {
+    private static let tagDefaultsKey = "runtimeValidationTag"
+    private let defaults: UserDefaults
+    private let lock = NSLock()
+    private var cachedKey: SymmetricKey?
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    func signingKey() -> SymmetricKey? {
+        lock.lock()
+        defer { lock.unlock() }
+        if let cachedKey {
+            return cachedKey
+        }
+        if let stored = KeychainService.get(.runtimeValidationKey).flatMap({ Data(base64Encoded: $0) }), stored.count == 32 {
+            cachedKey = SymmetricKey(data: stored)
+            return cachedKey
+        }
+        let fresh = SymmetricKey(size: .bits256)
+        let encoded = fresh.withUnsafeBytes { Data($0) }.base64EncodedString()
+        guard KeychainService.set(encoded, for: .runtimeValidationKey) else { return nil }
+        cachedKey = fresh
+        return fresh
+    }
+
+    func loadTag() -> Data? {
+        defaults.data(forKey: Self.tagDefaultsKey)
+    }
+
+    func saveTag(_ tag: Data?) {
+        if let tag {
+            defaults.set(tag, forKey: Self.tagDefaultsKey)
+        } else {
+            defaults.removeObject(forKey: Self.tagDefaultsKey)
+        }
+    }
+}
+
+final nonisolated class RuntimeValidationCache: @unchecked Sendable {
+    static let shared = RuntimeValidationCache(
+        store: RuntimeEnvironment.usesEphemeralSecrets ? nil : KeychainRuntimeValidationStore()
+    )
 
     private let lock = NSLock()
+    private let store: RuntimeValidationStore?
     private var validatedFingerprint: String?
+
+    init(store: RuntimeValidationStore?) {
+        self.store = store
+    }
 
     func isValid(_ fingerprint: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        return validatedFingerprint == fingerprint
+        if validatedFingerprint == fingerprint {
+            return true
+        }
+        guard let store, let tag = store.loadTag(), let key = store.signingKey(),
+              HMAC<SHA256>.isValidAuthenticationCode(tag, authenticating: Data(fingerprint.utf8), using: key)
+        else { return false }
+        validatedFingerprint = fingerprint
+        return true
     }
 
     func record(_ fingerprint: String) {
         lock.lock()
         defer { lock.unlock() }
         validatedFingerprint = fingerprint
+        guard let store, let key = store.signingKey() else { return }
+        store.saveTag(Data(HMAC<SHA256>.authenticationCode(for: Data(fingerprint.utf8), using: key)))
     }
 
     func invalidate() {
         lock.lock()
         defer { lock.unlock() }
         validatedFingerprint = nil
+        store?.saveTag(nil)
     }
 }
 
@@ -256,28 +319,30 @@ class LaunchManager: ObservableObject {
     nonisolated static func verifyInstalledRuntime(
         at serverURL: URL,
         manifest: RuntimeManifest,
-        fileManager: FileManager = .default
+        fileManager: FileManager = .default,
+        cache: RuntimeValidationCache = .shared
     ) throws {
         if let fingerprint = runtimeStateFingerprint(at: serverURL, manifest: manifest, fileManager: fileManager),
-           RuntimeValidationCache.shared.isValid(fingerprint)
+           cache.isValid(fingerprint)
         {
             return
         }
         try validateInstalledRuntime(at: serverURL, manifest: manifest, fileManager: fileManager)
-        recordValidatedRuntime(at: serverURL, manifest: manifest, fileManager: fileManager)
+        recordValidatedRuntime(at: serverURL, manifest: manifest, fileManager: fileManager, cache: cache)
     }
 
     nonisolated static func recordValidatedRuntime(
         at serverURL: URL,
         manifest: RuntimeManifest,
-        fileManager: FileManager = .default
+        fileManager: FileManager = .default,
+        cache: RuntimeValidationCache = .shared
     ) {
         guard let fingerprint = runtimeStateFingerprint(
             at: serverURL,
             manifest: manifest,
             fileManager: fileManager
         ) else { return }
-        RuntimeValidationCache.shared.record(fingerprint)
+        cache.record(fingerprint)
     }
 
     nonisolated static func invalidateRuntimeValidation() {

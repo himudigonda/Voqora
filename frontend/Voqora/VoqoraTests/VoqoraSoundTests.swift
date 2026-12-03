@@ -43,7 +43,7 @@ final class VoqoraSoundTests: XCTestCase {
     func test_soundsAreOnUnlessTurnedOff() throws {
         let suite = "VoqoraSoundTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        defer { defaults.discardTestSuite(suite) }
 
         XCTAssertTrue(DictationPreferences.playsSounds(in: defaults))
         defaults.set(false, forKey: DictationPreferences.playsSoundsKey)

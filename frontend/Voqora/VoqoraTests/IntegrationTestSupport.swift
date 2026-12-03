@@ -150,7 +150,7 @@ final class TestDefaults {
     }
 
     func tearDown() {
-        defaults.removePersistentDomain(forName: suiteName)
+        defaults.discardTestSuite(suiteName)
     }
 }
 

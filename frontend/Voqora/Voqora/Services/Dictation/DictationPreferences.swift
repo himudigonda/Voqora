@@ -17,7 +17,7 @@ nonisolated enum DictationInsertionMode: String, CaseIterable, Identifiable, Sen
 
     var detail: String {
         switch self {
-        case .paste: "Voqora pastes the transcript where your cursor is, then puts your clipboard back."
+        case .paste: "Voqora pastes the transcript where your cursor is, then puts your clipboard back. If nothing accepts the paste, the transcript stays on the clipboard."
         case .copy: "Voqora copies the transcript so you can paste it yourself."
         }
     }

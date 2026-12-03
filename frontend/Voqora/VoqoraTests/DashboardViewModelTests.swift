@@ -12,11 +12,11 @@ final class DashboardViewModelTests: XCTestCase {
     override func setUp() {
         super.setUp()
         testDefaults = UserDefaults(suiteName: testDefaultsSuite)!
-        testDefaults.removePersistentDomain(forName: testDefaultsSuite)
+        testDefaults.discardTestSuite(testDefaultsSuite)
     }
 
     override func tearDown() {
-        testDefaults.removePersistentDomain(forName: testDefaultsSuite)
+        testDefaults.discardTestSuite(testDefaultsSuite)
         testDefaults = nil
         super.tearDown()
     }
@@ -24,7 +24,7 @@ final class DashboardViewModelTests: XCTestCase {
     func test_voiceDefaultsMigration_resetsOldVersionAndUnknownVoicesButKeepsCatalogVoices() throws {
         let suiteName = "DashboardViewModelTests.voiceDefaultsMigration.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defer { defaults.discardTestSuite(suiteName) }
 
         defaults.set("zf_xiaoxiao", forKey: "selectedVoice")
         defaults.set("zf_xiaoxiao", forKey: "defaultBookVoice")

@@ -299,7 +299,12 @@ final class ParakeetRecognizerTests: XCTestCase {
         XCTAssertEqual(finalizedTexts(rest), [preview])
         XCTAssertFalse(rest.contains(.failed))
         XCTAssertEqual(rest.last, .ended)
-        XCTAssertEqual(transcriber.callCount, 3)
+        XCTAssertEqual(transcriber.callCount, 4)
+        XCTAssertTrue(rest.contains {
+            if case .replaced = $0 {
+                return true
+            }; return false
+        })
     }
 
     func test_twoFailuresInARowDoNotEndTheSession() async {

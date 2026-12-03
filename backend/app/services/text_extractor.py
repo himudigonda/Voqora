@@ -31,7 +31,6 @@ COVER_FONTS = (
     ("/System/Library/Fonts/Helvetica.ttc", 0),
 )
 
-# Target words per synthetic page. 400 words ≈ 2-3 minutes of audio.
 _WORDS_PER_PAGE = 400
 
 MARKUP_EXTENSIONS = frozenset({".epub", ".html", ".htm"})
@@ -47,17 +46,7 @@ def _load_markup_document(path: str, _mtime_ns: int, _size: int) -> MarkupDocume
 
 
 class TextExtractor:
-    # ---------- text reading ----------
 
-    # Validation is extension-only elsewhere (upload accepts any .txt/.md by
-    # name, no content sniffing) — a binary file renamed to .txt decoded
-    # silently under errors="replace" and sailed through every downstream
-    # check (page_count > 0, etc.) straight into a "successfully completed"
-    # audiobook narrating replacement-character noise. A real UTF-8 text
-    # file essentially never contains U+FFFD; a binary file force-decoded
-    # this way is overwhelmingly replacement characters. This threshold
-    # catches that case without false-positiving on a real document that
-    # happens to contain a handful of genuinely unencodable characters.
     _MAX_REPLACEMENT_CHAR_RATIO = 0.05
 
     @classmethod
@@ -109,7 +98,7 @@ class TextExtractor:
         (Gemini's table rule, or the local Markdown normalizer) recognizes
         them as tabular content instead of just losing the structure.
         """
-        from docx import Document  # python-docx
+        from docx import Document
         from docx.oxml.ns import qn
         from docx.table import Table
         from docx.text.paragraph import Paragraph
@@ -139,14 +128,7 @@ class TextExtractor:
                     blocks.append((block, ""))
         return blocks
 
-    # A fenced code block may legitimately contain blank lines, which the
-    # paragraph splitter would otherwise treat as block boundaries -- cutting
-    # the fence in half across two pages. Each page is then cleaned
-    # independently with no fence state carried between them, so page one's
-    # unterminated fence swallowed the rest of that page and page two's
-    # orphaned closing fence was misread as a new *opening* fence that
-    # swallowed all the prose after it. Both losses were silent: no error, no
-    # log, no failed_pages entry.
+    # A blank line inside a code fence must not end its block.
     _FENCE_RE = re.compile(r"^ {0,3}(?:```|~~~)")
 
     @classmethod
@@ -248,8 +230,6 @@ class TextExtractor:
         """Split text into ~_WORDS_PER_PAGE-word pages at paragraph boundaries."""
         pages, _ = cls._paginate(cls._paragraphs(text))
         return pages
-
-    # ---------- PDFExtractor-compatible interface ----------
 
     @classmethod
     def page_count(cls, source_path: str) -> int:
@@ -427,8 +407,6 @@ class TextExtractor:
             title = without_closer.rstrip()
         return (hashes, title) if title else None
 
-    # ---------- local (no-LLM) section detection ----------
-
     _HEADING_RE = re.compile(r"^ {0,3}#{1,6}\s+(.+)$", re.MULTILINE)
 
     @classmethod
@@ -453,10 +431,6 @@ class TextExtractor:
         for i, page_text in enumerate(pages, start=1):
             m = cls._HEADING_RE.search(page_text)
             if m:
-                # The captured heading is raw Markdown -- "# **Chapter _One_**"
-                # yielded a section title of literally "**Chapter _One_**" in
-                # the Sections tab. Titles are displayed text, so they get the
-                # same treatment as narrated text.
                 title = strip_markdown_for_narration(m.group(1)).strip()
                 if title:
                     starts.append((i, title))
@@ -483,8 +457,6 @@ class TextExtractor:
                 },
             )
         return sections
-
-    # ---------- cover ----------
 
     @classmethod
     def render_cover(cls, book_id: str) -> None:
@@ -632,8 +604,6 @@ class TextExtractor:
         if current:
             lines.append(current)
         return lines
-
-    # ---------- atomic helpers ----------
 
     @staticmethod
     def _atomic_write(path: str, text: str) -> None:

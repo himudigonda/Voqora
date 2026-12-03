@@ -586,7 +586,7 @@ async def test_client_disconnect_cancels_the_work(monkeypatch):
             raise
         return "done"
 
-    with pytest.raises(ai_api._ClientDisconnected):
+    with pytest.raises(ai_api.ClientDisconnected):
         await run_until_disconnect(_DisconnectingRequest(after=2), work(), 5.0)
     assert cancelled.is_set()
 

@@ -107,7 +107,7 @@ enum StudioFixtures {
     static func providers(connected: Bool) -> LLMProviderStore {
         let suite = "VoqoraStudioTests-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite) ?? .standard
-        defaults.removePersistentDomain(forName: suite)
+        defaults.discardTestSuite(suite)
         let store = LLMProviderStore(
             defaults: defaults,
             secrets: SecretStore(get: { _ in nil }, set: { _, _ in true }, delete: { _ in true }),

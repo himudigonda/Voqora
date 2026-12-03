@@ -37,9 +37,7 @@ class IPCAuthenticationMiddleware(BaseHTTPMiddleware):
 
     async def dispatch(self, request: Request, call_next):
         expected = settings.IPC_TOKEN
-        # A packaged backend without a launch token is a configuration error,
-        # not an unauthenticated development mode. Returning a generic status
-        # avoids leaking process/configuration details to a local attacker.
+        # An empty launch token fails closed; it is never a dev mode.
         if not expected:
             return PlainTextResponse("Local backend unavailable.", status_code=503)
 
@@ -109,7 +107,6 @@ class CorrelationMiddleware(BaseHTTPMiddleware):
             )
             raise
         duration_ms = round((time.perf_counter() - start) * 1000, 1)
-        # Skip noisy health pings.
         if request.url.path != "/health":
             log.info(
                 "http.request",

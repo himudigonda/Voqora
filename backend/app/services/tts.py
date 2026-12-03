@@ -26,11 +26,6 @@ from app.services.voices import VoiceSpec, builtin_spec, voice_spec
 
 log = get_logger(__name__)
 
-# Silence appended after a segment, keyed by its final character. Kokoro already
-# ends each utterance with ~0.15-0.18s of its own near-silence (measured), so
-# these are the *extra* gap: sentence ends total ~0.5s (a natural sentence
-# gap), while a clause break inside a long sentence totals only ~0.22s so it
-# reads as a breath rather than a stop.
 SEGMENT_PAUSE_SECONDS = {
     ".": 0.35,
     "!": 0.35,
@@ -43,8 +38,6 @@ SEGMENT_PAUSE_SECONDS = {
 }
 ELLIPSIS_PAUSE_SECONDS = 0.55
 DEFAULT_SEGMENT_PAUSE_SECONDS = 0.1
-# One- and two-word utterances ("Yes.", "Well, no.") get a proportionally
-# shorter gap; a full sentence gap after two words feels like a stall.
 _SHORT_SEGMENT_WORDS = 2
 _SHORT_SEGMENT_PAUSE_FACTOR = 0.7
 _CLOSERS = "\"'\u201d\u2019)]"
@@ -66,17 +59,11 @@ def segment_pause_seconds(segment: str) -> float:
 MIN_PAUSE_SCALE = 0.5
 MAX_PAUSE_SCALE = 2.0
 
-# Periods that almost never end a sentence. Each segment is synthesized on its
-# own, so a break after "Dr." spoke it with a full stop and split the transcript
-# line. Words that often do end one ("etc.", "Inc.", "p.m.", "U.S.", a lone
-# capital, years) are left out.
 _NO_BREAK_AFTER_RE = re.compile(
     r"^\(?\d{1,3}[.)]$|(?:^|\s)"
     r"(?:[Mm]rs?|[Mm]s|[Dd]r|[Pp]rof|[Ss]r|[Jj]r|[Ss]t|[Vv]s|[Cc]f|al|[Ff]ig|[Aa]pprox"
     r"|e\.g|i\.e)\.$"
 )
-# Reference abbreviations that are followed by a number ("Fig. 3", "pp. 12",
-# "No. 5"). Before a digit they never end a sentence.
 _REFERENCE_ABBR_RE = re.compile(
     r"(?:^|\s)(?:figs?|nos?|pp?|vols?|eqs?|secs?|ch|chap|art|para|pt|ex|ref|approx)\.$",
     re.IGNORECASE,
@@ -107,26 +94,7 @@ _SEGMENT_SENTENCE_END_RE = re.compile(
     r"[.!?\u3002\uff01\uff1f\u0964][\"'\u201d\u2019)\]]*$"
 )
 
-# espeak-ng stores the data directory handed to `espeak_Initialize()` in a
-# fixed 160-byte global (`char path_home[N_PATH_HOME]`). A longer path is NOT
-# reported as an error to the caller: espeak-ng silently discards it and falls
-# back through $ESPEAK_DATA_PATH, then $HOME/espeak-ng-data, then the
-# PATH_ESPEAK_DATA baked into the wheel at build time — which, for the
-# espeakng-loader wheels, is a GitHub Actions runner path that exists on no
-# user's machine. It then fails to read `phontab` and the deprecated
-# `espeak_Initialize()` entry point calls exit(1) directly, killing the whole
-# backend process below Python: no exception, no traceback, nothing for
-# `_load_engine_background`'s `except Exception` to catch.
-#
-# Our own data directory is
-#   <HOME>/Library/Application Support/com.himudigonda.Voqora/VoqoraServer
-#   /_internal/espeakng_loader/espeak-ng-data
-# whose fixed tail is already 105 bytes, so the whole thing fits only while the
-# user's home directory stays under ~47 bytes. That holds for an ordinary
-# /Users/<name> home and breaks for a network/mobile home, a relocated home, a
-# container path, or any test harness that points HOME at a temp directory.
-# Measured against the shipped libespeak-ng 1.52.0: 159 bytes initialises
-# cleanly, 160 bytes exits 1.
+# espeak-ng exits the process if its data path reaches 160 bytes.
 _ESPEAK_PATH_HOME_LIMIT = 159
 
 _espeak_short_data_path: str | None = None
@@ -162,8 +130,6 @@ def _resolve_espeak_data_path() -> str:
     if _espeak_short_data_path is not None:
         return _espeak_short_data_path
 
-    # The default temporary directory first (private to this user on macOS),
-    # then /tmp, in case TMPDIR is itself relocated somewhere long.
     for directory in (None, "/tmp"):
         holder = None
         try:
@@ -176,7 +142,6 @@ def _resolve_espeak_data_path() -> str:
             try:
                 shutil.copytree(real_path, mirror, copy_function=os.link)
             except (OSError, shutil.Error):
-                # Different filesystem, or a link limit: fall back to a copy.
                 shutil.rmtree(mirror, ignore_errors=True)
                 shutil.copytree(real_path, mirror)
         except (OSError, shutil.Error):
@@ -195,9 +160,6 @@ def _resolve_espeak_data_path() -> str:
         )
         return mirror
 
-    # Nothing shorter was available. Hand espeak-ng the real path anyway so the
-    # failure stays identical to what it would have been, and leave a breadcrumb
-    # explaining the exit(1) that is about to happen.
     log.error(
         "tts.espeak_data_path_too_long",
         extra={
@@ -209,10 +171,6 @@ def _resolve_espeak_data_path() -> str:
     return real_path
 
 
-# Module-level preemption lock: interactive /speak holds this; the audiobook
-# TTS phase awaits it between every page so a hotkey request fires within one
-# page-generation latency (≈350 ms) and the audiobook job pauses gracefully
-# until the interactive request finishes, then resumes the next page.
 interactive_tts_lock: asyncio.Lock = asyncio.Lock()
 
 
@@ -221,16 +179,11 @@ class TTSEngine:
     _model: Kokoro = None
     _executor = None
 
-    # Idle-unload state
     _is_initializing: bool = False
     _load_event: asyncio.Event = asyncio.Event()
     _last_request_time: float = 0.0
-    _IDLE_TIMEOUT: float = 300.0  # seconds of inactivity before unloading (5 min)
+    _IDLE_TIMEOUT: float = 300.0
 
-    # Lookahead cache: stores pre-computed first-segment audio keyed by
-    # (segment_text, voice, speed).  Populated by prewarm_with_lookahead()
-    # and consumed (popped) by generate() on the first segment.
-    # Uses LRU eviction: most recently hit entries stay, oldest unused are removed.
     _lookahead_cache: OrderedDict = OrderedDict()
     _MAX_CACHE_ENTRIES: int = 10
 
@@ -280,15 +233,7 @@ class TTSEngine:
     def _pause_seconds(segment: str, speed: float, pause_scale: float) -> float:
         return segment_pause_seconds(segment) * pause_scale / speed
 
-    # Kokoro's context window is 510 phonemes, and its own batcher only splits
-    # at punctuation. A longer run without any (a table of contents, a bullet
-    # list joined into one line, a number-heavy sentence after normalization)
-    # is truncated to the window and then indexes past the end of the voice
-    # style table, so the whole segment was lost. Keep a margin below it.
     _PHONEME_BUDGET = 470
-    # Below this many characters no digit-free English text reaches the
-    # budget, so the extra phonemization pass is skipped on the hot path.
-    # Digits are always measured: espeak expands a bare "1234567" ~10x.
     _PHONEME_CHECK_MIN_CHARS = 150
 
     @classmethod
@@ -347,10 +292,8 @@ class TTSEngine:
         if cls._model is not None:
             return
         if cls._is_initializing:
-            # Another coroutine is already loading — wait without polling.
             await cls._load_event.wait()
             return
-        # No await between this check and the flag set → atomic in asyncio.
         cls._is_initializing = True
         cls._load_event.clear()
         try:
@@ -376,9 +319,6 @@ class TTSEngine:
         log.info("tts.model_unload", extra={"idle_seconds": round(idle, 1)})
         cls._model = None
         if cls._executor is not None:
-            # Cancel any pending (not yet running) futures to clean up cleanly.
-            # wait=False prevents blocking on in-flight tasks; cancel_futures=True
-            # ensures pending tasks don't run after unload.
             cls._executor.shutdown(wait=False, cancel_futures=True)
             cls._executor = None
         cls._lookahead_cache.clear()
@@ -442,13 +382,10 @@ class TTSEngine:
         )
 
         if key in cls._lookahead_cache:
-            # Move to end to mark as recently used (LRU)
             cls._lookahead_cache.move_to_end(key)
             log.debug("tts.lookahead_cached", extra={"segment_chars": len(first_seg)})
             return
 
-        # Never log caller text. Prewarm receives clipboard/selection content
-        # and these logs are retained and can be exported for support.
         log.info("tts.lookahead_precompute", extra={"segment_chars": len(first_seg)})
         loop = asyncio.get_running_loop()
         try:
@@ -471,29 +408,21 @@ class TTSEngine:
         if audio is None:
             return
 
-        # Evict LRU (oldest unused) entry when at capacity
         if len(cls._lookahead_cache) >= cls._MAX_CACHE_ENTRIES:
-            cls._lookahead_cache.popitem(last=False)  # Remove least recently used
+            cls._lookahead_cache.popitem(last=False)
 
         cls._lookahead_cache[key] = audio
-        cls._lookahead_cache.move_to_end(key)  # Mark as most recently used
+        cls._lookahead_cache.move_to_end(key)
         log.info("tts.lookahead_stored", extra={"segment_chars": len(first_seg)})
 
     @classmethod
     def initialize(cls):
         """Loads the ONNX model with optimized session and warms up inference."""
-        # 1. Initialize the Executor lazily
         if cls._executor is None:
-            # A dedicated, single background thread for ALL Kokoro/espeak operations.
-            # This guarantees espeak-ng never runs concurrently and always stays on the
-            # exact same C-thread, eliminating cross-thread memory leaks and hallucinations.
             cls._executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
 
-        # 2. Initialize the Model with optimized ONNX session
         if cls._model is None:
             active_model_path = settings.ACTIVE_MODEL_PATH
-            # Do not retain an app-private filesystem path in diagnostics.
-            # The bundled model identity is already fixed by the sealed runtime.
             log.info("tts.model_load_start", extra={"model_source": "bundled"})
             try:
                 sess_options = ort.SessionOptions()
@@ -503,30 +432,17 @@ class TTSEngine:
                 sess_options.graph_optimization_level = (
                     ort.GraphOptimizationLevel.ORT_ENABLE_ALL
                 )
-                # 4 intra-op threads: good balance on Apple Silicon — near-min latency
-                # without the idle-CPU cost of spinning. (6 threads only saves ~27ms
-                # but spinning burns 600%+ idle CPU — wrong trade-off for a desktop app.)
                 sess_options.intra_op_num_threads = min(4, os.cpu_count() or 2)
-                # ORT's default is allow_spinning=1 (enabled) on standard PyPI wheels —
-                # leaving this unset does NOT avoid the busy-wait cost, it guarantees it.
-                # Measured on this exact onnxruntime build: ~14% CPU during inter-
-                # inference gaps when unset vs. ~0.4% when explicitly disabled (30x).
                 sess_options.add_session_config_entry(
                     "session.intra_op.allow_spinning", "0"
                 )
 
-                # CPU-only: CoreML partitions only 43% of Kokoro's nodes, and the
-                # data transfer overhead between CoreML and CPU makes it slower overall
                 session = ort.InferenceSession(
                     active_model_path,
                     sess_options,
                     providers=["CPUExecutionProvider"],
                 )
 
-                # Pin the espeak-ng data directory explicitly. kokoro-onnx would
-                # otherwise hand espeak-ng the bundled path verbatim, which
-                # exits the process when it overflows espeak-ng's 160-byte
-                # path buffer (see _resolve_espeak_data_path).
                 cls._model = Kokoro.from_session(
                     session,
                     settings.VOICES_PATH,
@@ -534,8 +450,6 @@ class TTSEngine:
                 )
                 log.info("tts.model_loaded_warming")
 
-                # Warm-up: first inference is 2-5x slower due to memory allocation
-                # and espeak-ng phonemizer initialization
                 cls._model.create("Hello.", "af_bella", 1.0, "en-us")
                 log.info("tts.ready")
             except Exception:
@@ -546,24 +460,8 @@ class TTSEngine:
                 )
                 raise
 
-        # Mark load time so idle_watcher doesn't immediately unload on reload.
         cls.touch()
 
-    # Segmenting for natural prosody.
-    #
-    # Every segment is synthesized as an independent utterance, so the voice
-    # restarts its intonation at each boundary. The old rule emitted a segment
-    # every ~5 words, which made the reader re-start its pitch contour mid
-    # sentence ("In the morning, | the sun rose | over the hills."). Segments are
-    # now whole sentences; only a sentence longer than _MAX_SEG_WORDS is split,
-    # and only at clause punctuation.
-    #
-    # The one exception is time-to-first-audio. For a long live request the
-    # first two segments ramp up in size (short first, longer second) so
-    # playback starts quickly and each next segment is generated while the
-    # previous one plays. The ramp only applies when the whole request is long,
-    # which also keeps this function stable on its own output: the audiobook
-    # pipeline feeds each (<= _MAX_SEG_WORDS) segment back through generate().
     _MAX_SEG_WORDS = 30
     _MAX_SEG_CHARS = 300
     _RAMP_WORDS = (5, 14)
@@ -575,7 +473,7 @@ class TTSEngine:
         if len(words) <= cls._MAX_SEG_WORDS and len(part) <= cls._MAX_SEG_CHARS:
             return [part]
         if len(words) < 2:
-            return [part]  # one giant token: _create_bounded splits it
+            return [part]
         chunks = max(
             -(-len(words) // cls._MAX_SEG_WORDS), -(-len(part) // cls._MAX_SEG_CHARS)
         )
@@ -595,7 +493,6 @@ class TTSEngine:
         if not raw_text:
             return []
 
-        # Split on punctuation to get natural sentence/clause boundaries
         raw_parts = [
             s.strip()
             for s in re.split(
@@ -617,7 +514,6 @@ class TTSEngine:
                 merged.append(part)
         raw_parts = [piece for part in merged for piece in cls._split_long_part(part)]
 
-        # Group clause parts into sentences.
         sentences: list[list[str]] = []
         current: list[str] = []
         for part in raw_parts:
@@ -638,7 +534,6 @@ class TTSEngine:
                 words = len(part.split())
                 ramp_idx = len(segments)
                 if use_ramp and ramp_idx < len(cls._RAMP_WORDS):
-                    # Ramp: close the segment as soon as it reaches its target.
                     cur.append(part)
                     cur_words += words
                     if cur_words >= cls._RAMP_WORDS[ramp_idx]:
@@ -693,7 +588,7 @@ class TTSEngine:
         loop = asyncio.get_running_loop()
 
         for i, seg_text in enumerate(segments):
-            cls.touch()  # Keep idle timer alive throughout multi-segment generation
+            cls.touch()
             seg_stripped = seg_text.strip()
             spoken, _ = rules.speakable(seg_stripped)
             if spoken is None:
@@ -701,7 +596,6 @@ class TTSEngine:
             spoken = normalize_for_speech(spoken, lang)
             audio = None
 
-            # Cache hit: first segment was pre-computed by prewarm_with_lookahead()
             if i == 0:
                 key = cls._lookahead_key(
                     seg_stripped, spec, speed, lang, rules.version, pause_scale
@@ -741,8 +635,6 @@ class TTSEngine:
                     failed_segments.append(seg_stripped)
                 continue
 
-            # Append inter-segment silence using pre-computed arrays
-            # Speed-scaled pause: divide duration by speed so pauses feel proportional
             silence = AudioService.get_silence(
                 cls._pause_seconds(seg_stripped, speed, pause_scale)
             )

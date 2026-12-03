@@ -11,12 +11,12 @@ final class IdentityServiceTests: XCTestCase {
         super.setUp()
         suiteName = "IdentityServiceTests.\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName)!
-        defaults.removePersistentDomain(forName: suiteName)
+        defaults.discardTestSuite(suiteName)
         service = IdentityService(defaults: defaults)
     }
 
     override func tearDown() {
-        defaults.removePersistentDomain(forName: suiteName)
+        defaults.discardTestSuite(suiteName)
         service = nil
         defaults = nil
         super.tearDown()

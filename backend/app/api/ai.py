@@ -216,7 +216,7 @@ _GATE_MESSAGES = {
 }
 
 
-class _ClientDisconnected(Exception):
+class ClientDisconnected(Exception):
     pass
 
 
@@ -230,7 +230,7 @@ async def _wait_for_disconnect(request: Request) -> None:
 
 
 async def run_until_disconnect(
-    request: Request, work: Awaitable[T], timeout_s: float
+    request: Request, work: Awaitable[T], timeout_s: float | None
 ) -> T:
     task = asyncio.ensure_future(work)
     watcher = asyncio.ensure_future(_wait_for_disconnect(request))
@@ -241,7 +241,7 @@ async def run_until_disconnect(
         if task in done:
             return task.result()
         if watcher in done:
-            raise _ClientDisconnected()
+            raise ClientDisconnected()
         raise _ToolTimedOut()
     finally:
         for pending in (task, watcher):
@@ -350,7 +350,7 @@ async def _execute(
     }
     try:
         result = await run_until_disconnect(request, work(session), timeout_s)
-    except _ClientDisconnected:
+    except ClientDisconnected:
         log.info("ai.client_disconnected", extra={**facts, "calls": session.calls})
         return Response(status_code=499)
     except _ToolTimedOut:

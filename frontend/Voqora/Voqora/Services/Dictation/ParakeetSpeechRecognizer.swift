@@ -312,6 +312,7 @@ final nonisolated class ParakeetSegmentPipeline: @unchecked Sendable {
     private var utteranceSegments = 0
     private var utteranceOverflow = false
     private var wholePassDone = false
+    private var segmentFailed = false
 
     init(transcriber: any ParakeetTranscribing, emit: @escaping Emit) {
         self.transcriber = transcriber
@@ -446,7 +447,7 @@ final nonisolated class ParakeetSegmentPipeline: @unchecked Sendable {
                 fail()
                 return .done
             }
-            if isFinishing, !wholePassDone, !utteranceOverflow, utteranceSegments >= 2 {
+            if isFinishing, !wholePassDone, !utteranceOverflow, utteranceSegments >= 2 || (segmentFailed && utteranceSegments >= 1) {
                 wholePassDone = true
                 isBusy = true
                 let samples = utterance
@@ -498,9 +499,10 @@ final nonisolated class ParakeetSegmentPipeline: @unchecked Sendable {
                 let seconds = "\(Double(samples.count) / Double(ParakeetSegmenter.sampleRate))"
                 VoqoraLog.warn("Parakeet", "Segment skipped after a failed retry", ["seconds": seconds, "error": "\(error)"])
                 DictationTrace.event("parakeet.segment_failed", ["seconds": seconds])
+                retainForWholePass(samples)
+                segmentFailed = true
                 if let preview, preview.openStart == openStart {
                     previewShown = false
-                    retainForWholePass(samples)
                     emit(.finalized(preview.text))
                 }
                 if consecutiveFailures >= Self.maximumConsecutiveFailures {

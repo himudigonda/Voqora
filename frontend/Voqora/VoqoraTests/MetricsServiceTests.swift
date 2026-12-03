@@ -93,7 +93,7 @@ final class MetricsServiceTests: XCTestCase {
     func test_analyticsDefaultsOffAndHonorsOptIn() throws {
         let suiteName = "MetricsServiceTests.analytics.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defer { defaults.discardTestSuite(suiteName) }
 
         XCTAssertFalse(MetricsService.userAllowsAnalytics(defaults))
         defaults.set(true, forKey: MetricsService.analyticsEnabledKey)
@@ -371,7 +371,7 @@ final class MetricsServiceTests: XCTestCase {
     func test_dailyUsageSendsOncePerDayForYesterdayOnlyWhenOptedIn() throws {
         let suiteName = "MetricsServiceTests.daily.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defer { defaults.discardTestSuite(suiteName) }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
         let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 10, day: 20, hour: 9)))

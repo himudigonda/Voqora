@@ -862,8 +862,19 @@ class DashboardViewModel: ObservableObject {
     }
 
     private func startPrewarmObservers() {
-        Timer.publish(every: 1.0, tolerance: 0.5, on: .main, in: .common)
-            .autoconnect()
+        $isBackendOnline
+            .combineLatest($isModelLoaded)
+            .map { online, loaded in online && !loaded }
+            .removeDuplicates()
+            .map { [weak self] needsPrewarm -> AnyPublisher<Date, Never> in
+                if needsPrewarm {
+                    self?.lastPasteboardChangeCount = NSPasteboard.general.changeCount
+                }
+                return needsPrewarm
+                    ? Timer.publish(every: 1.0, tolerance: 0.5, on: .main, in: .common).autoconnect().eraseToAnyPublisher()
+                    : Empty().eraseToAnyPublisher()
+            }
+            .switchToLatest()
             .sink { [weak self] _ in
                 guard let self else { return }
                 let pasteboard = NSPasteboard.general

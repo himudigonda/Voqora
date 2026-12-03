@@ -51,8 +51,6 @@ def _require_known_voice(value: str | None) -> str | None:
 
 
 class SpeakRequest(BaseModel):
-    # Keep one request bounded. Long documents belong in the audiobook flow,
-    # where progress, cancellation, and recovery are explicit.
     text: str = Field(min_length=1, max_length=MAX_SPEECH_CHARS)
     voice: str = Field(default=DEFAULT_VOICE, max_length=_MAX_VOICE_ID_CHARS)
     speed: float = Field(default=1.0, ge=MIN_ENGINE_SPEED, le=MAX_ENGINE_SPEED)
@@ -98,12 +96,6 @@ class SpeakRequest(BaseModel):
     @field_validator("text")
     @classmethod
     def require_meaningful_text(cls, value: str) -> str:
-        # Normalize at the API boundary, not in the client. The Swift app has
-        # its own lighter-weight strip, but the backend must not depend on a
-        # client having run it -- /speak is the one endpoint that takes
-        # arbitrary user text (a clipboard selection, often lifted straight out
-        # of a README) and hands it to the phonemizer. Without this, anything
-        # the client missed gets vocalized as "hash", "asterisk", "pipe".
         value = strip_markdown_for_narration(value.strip())
         if not value:
             raise ValueError("text must not be blank")
@@ -111,18 +103,12 @@ class SpeakRequest(BaseModel):
 
 
 class PrewarmRequest(BaseModel):
-    # Same bound as SpeakRequest.text — unbounded here would make this an
-    # easier DoS amplifier than /speak for the same cost.
     text: str | None = Field(default=None, max_length=MAX_SPEECH_CHARS)
 
     @field_validator("text")
     @classmethod
     def normalize_text(cls, value: str | None) -> str | None:
-        # Must match SpeakRequest's normalization exactly: the lookahead cache
-        # is keyed on the first *segment* of the text, so if prewarm cached a
-        # segment built from un-stripped text, the /speak that follows would
-        # compute a different key and miss the cache entirely -- silently
-        # wasting the warm-up this endpoint exists to provide.
+        # Normalize exactly as SpeakRequest, or the lookahead cache key misses.
         if value is None:
             return None
         return strip_markdown_for_narration(value)
@@ -236,8 +222,6 @@ async def prewarm(
 @router.post("/speak")
 async def speak(req: SpeakRequest):
     try:
-        # Hold the preemption lock so any in-flight audiobook TTS phase pauses
-        # at its next inter-page checkpoint until this stream finishes.
         samples = await open_speech_samples(
             req.text,
             req.voice,
@@ -260,8 +244,6 @@ async def speak(req: SpeakRequest):
             },
             exc_info=True,
         )
-        # Provider/model exception text can include local paths or request
-        # content. The client needs a stable recovery message, not internals.
         return Response(
             status_code=500,
             content="Speech generation failed. Check that the voice model is available and try again.",
@@ -290,7 +272,7 @@ def debug_state():
         import psutil
 
         rss_mb = round(psutil.Process(os.getpid()).memory_info().rss / 1024 / 1024, 1)
-    except Exception:  # psutil failure is non-fatal here
+    except Exception:
         rss_mb = None
 
     now = time.monotonic()

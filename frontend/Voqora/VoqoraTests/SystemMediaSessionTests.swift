@@ -17,7 +17,7 @@ final class SystemMediaSessionTests: XCTestCase {
     override func setUp() {
         super.setUp()
         defaults = UserDefaults(suiteName: suiteName)
-        defaults.removePersistentDomain(forName: suiteName)
+        defaults.discardTestSuite(suiteName)
         audio = AudioService(startingEngine: false)
         dashboard = DashboardViewModel(
             backend: BackendService(),
@@ -42,7 +42,7 @@ final class SystemMediaSessionTests: XCTestCase {
 
     override func tearDown() {
         UserDefaults.standard.removeObject(forKey: "bookPos_\(bookID)")
-        defaults.removePersistentDomain(forName: suiteName)
+        defaults.discardTestSuite(suiteName)
         session = nil
         commandCenter = nil
         infoCenter = nil

@@ -72,7 +72,7 @@ final class VoiceBlendStoreTests: XCTestCase {
     }
 
     override func tearDown() {
-        defaults.removePersistentDomain(forName: suiteName)
+        defaults.discardTestSuite(suiteName)
         defaults = nil
         super.tearDown()
     }
@@ -234,7 +234,7 @@ final class VoiceBlendStoreTests: XCTestCase {
     func test_voiceDefaultsMigrationKeepsBlendSelections() throws {
         let suite = "VoiceBlendStoreTests.migration.\(UUID().uuidString)"
         let migrationDefaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { migrationDefaults.removePersistentDomain(forName: suite) }
+        defer { migrationDefaults.discardTestSuite(suite) }
         migrationDefaults.set(7, forKey: "voiceDefaultsMigrationVersion")
         migrationDefaults.set(Self.firstID, forKey: "selectedVoice")
         migrationDefaults.set(Self.secondID, forKey: "defaultBookVoice")

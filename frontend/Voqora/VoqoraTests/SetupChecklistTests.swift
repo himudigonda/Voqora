@@ -62,7 +62,7 @@ final class SetupChecklistTests: XCTestCase {
     func test_analyticsDecidedReadsDefaultsKey() throws {
         let suite = "SetupChecklistTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        defer { defaults.discardTestSuite(suite) }
         XCTAssertFalse(SetupChecklist.analyticsDecided(defaults: defaults))
         defaults.set(false, forKey: MetricsService.analyticsEnabledKey)
         XCTAssertTrue(SetupChecklist.analyticsDecided(defaults: defaults))

@@ -7,16 +7,10 @@ import soundfile as sf
 
 from app.core.config import settings
 
-# Single source of truth for the audio sample rate. Imported once so the
-# WAV header constants below are stable for the process lifetime.
 _SR = settings.AUDIO_SAMPLE_RATE
-_BYTE_RATE = _SR * 2  # mono int16 → 2 bytes/sample
+_BYTE_RATE = _SR * 2
 
-# Pre-computed WAV header for an open-ended stream. A size of zero makes
-# AVFoundation reject the response as an empty file. `0xFFFFFFFF` is the
-# conventional unknown-length sentinel used by RIFF stream producers; parsers
-# consume the available PCM bytes while the Swift client keeps its low-latency
-# header-then-PCM path.
+# A zero RIFF size makes AVFoundation reject the stream; 0xFFFFFFFF marks unknown length.
 _STREAMING_RIFF_SIZE = 0xFFFFFFFF
 _WAV_HEADER = bytearray(44)
 struct.pack_into("<4sI4s", _WAV_HEADER, 0, b"RIFF", _STREAMING_RIFF_SIZE, b"WAVE")
@@ -26,14 +20,10 @@ struct.pack_into(
 struct.pack_into("<4sI", _WAV_HEADER, 36, b"data", _STREAMING_RIFF_SIZE)
 _WAV_HEADER_BYTES = bytes(_WAV_HEADER)
 
-# Pre-computed fade curves (avoid re-allocating on every call)
-_FADE_SAMPLES = int(0.05 * _SR)  # 1200 samples at 24kHz
+_FADE_SAMPLES = int(0.05 * _SR)
 _FADE_IN_CURVE = np.linspace(0.6, 1.0, _FADE_SAMPLES, dtype=np.float32)
 _FADE_OUT_CURVE = np.linspace(1.0, 0.6, _FADE_SAMPLES, dtype=np.float32)
 
-# Silence array cache keyed by (rounded duration, sample rate). Populated
-# lazily on first request, bounded to prevent unbounded growth from unusual
-# (speed-scaled) durations.
 _SILENCE_CACHE: dict[tuple[float, int], np.ndarray] = {}
 _SILENCE_CACHE_CAP = 64
 
@@ -66,7 +56,6 @@ class AudioService:
         if n == 0:
             return samples
 
-        # Operate on a copy to avoid mutating shared ONNX memory
         samples = samples.copy()
         fade_len = _FADE_SAMPLES
 

@@ -33,7 +33,6 @@ _CHARS_PER_TOKEN = 4
 _PROMPT_TOKENS = 1_200
 _MAX_REPAIR_PROBLEMS = 20
 _TARGET_TURN_CHARS = 1_200
-# Conversation needs more variety than cleanup or the reading tools.
 _TEMPERATURE = 0.7
 
 _LANGUAGE_NAMES = {language["code"]: language["name"] for language in LANGUAGES}

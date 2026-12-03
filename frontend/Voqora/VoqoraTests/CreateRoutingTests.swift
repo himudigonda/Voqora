@@ -9,11 +9,11 @@ final class CreateRoutingTests: XCTestCase {
     override func setUp() {
         super.setUp()
         defaults = UserDefaults(suiteName: suite)
-        defaults.removePersistentDomain(forName: suite)
+        defaults.discardTestSuite(suite)
     }
 
     override func tearDown() {
-        defaults.removePersistentDomain(forName: suite)
+        defaults.discardTestSuite(suite)
         defaults = nil
         super.tearDown()
     }

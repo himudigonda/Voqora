@@ -1320,6 +1320,7 @@ final class AudiobookViewModel: ObservableObject {
         processingState.removeAll()
         do {
             try await service.deleteAll()
+            refreshGeneration &+= 1
             books = []
             completionSummary = nil
             libraryPath = []

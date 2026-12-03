@@ -37,24 +37,8 @@ tests:
 import html
 import re
 
-# ---------------------------------------------------------------- block-level
-
 _CODE_FENCE_LINE_RE = re.compile(r"^ {0,3}(?:```|~~~)")
 
-# Anchored to something that actually looks like an HTML tag: "<", an optional
-# "/", then a letter. Crucially the body excludes newlines and further angle
-# brackets. The previous pattern was r"<[^>]+>", where [^>] also matches "\n",
-# so the span from the first "<" in a document to the next ">" *anywhere* —
-# across paragraphs — was deleted with no warning. That silently destroyed any
-# prose using inequalities or generic types:
-#   "If x < y then swap them. Otherwise if a > b, stop." -> "If x b, stop."
-#   "Use List<int> and Map<String, Value>."  -> "Use List and Map."
-# on the default (local-first) narration path.
-# Only *known* HTML element names are treated as tags. Matching any
-# letter-led name instead would delete generic-type syntax that happens to look
-# like one -- "List<int>" reads as a tag named "int" and vanished, while
-# "Map<String, Value>" survived only because of its comma. An allowlist makes
-# the two behave consistently and keeps the rule from inventing tags.
 _HTML_ELEMENTS = (
     "a|abbr|address|article|aside|audio|b|blockquote|body|br|button|canvas|"
     "caption|cite|code|col|colgroup|dd|del|details|div|dl|dt|em|embed|fieldset|"
@@ -69,9 +53,6 @@ _HTML_TAG_RE = re.compile(
 )
 _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 
-# A bare autolink has no label to speak, and reading a raw URL aloud is worse
-# than skipping it — narrators skip URLs. Dropped explicitly here rather than
-# as an accidental side effect of the HTML-tag rule.
 _AUTOLINK_RE = re.compile(r"<(?:https?://|mailto:)[^<>\s]*>")
 
 _IMAGE_RE = re.compile(r"!\[([^\[\]]*)\]\((?:[^()]|\([^()]*\))*\)")
@@ -81,28 +62,18 @@ _LINK_DEF_LINE_RE = re.compile(r"^ {0,3}\[[^\]^]+\]:\s*\S+.*$")
 _FOOTNOTE_DEF_LINE_RE = re.compile(r"^ {0,3}\[\^[^\]]+\]:\s*(.*)$")
 _FOOTNOTE_REF_RE = re.compile(r"\[\^[^\[\]]+\]")
 
-# Trailing "#"s are valid CommonMark ATX closing syntax. "\s*" (not "\s+")
-# after the opening run so "#NoSpaceHeading" — which a phonemizer would read
-# as "hash NoSpaceHeading" — is caught too.
 _HEADER_LINE_RE = re.compile(r"^ {0,3}#{1,6}\s*(.*?)\s*#*\s*$")
 _SETEXT_UNDERLINE_RE = re.compile(r"^ {0,3}(?:={2,}|-{2,})\s*$")
 
 _BLOCKQUOTE_LINE_RE = re.compile(r"^ {0,3}>+\s?")
 _HR_LINE_RE = re.compile(r"^ {0,3}(?:-{3,}|\*{3,}|_{3,}|={3,})\s*$")
 
-# A table separator row orphaned from its header — e.g. because split_pages cut
-# the table across a page boundary. Without this it narrates as "dash dash dash".
 _TABLE_RULE_LINE_RE = re.compile(r"^ {0,3}\|[\s:|-]*$|^ {0,3}[\s:-]*\|[\s:|-]*$")
 
-# Leading whitespace is unbounded (was "^ {0,3}") so nested list items are
-# recognized as items rather than left with a literal "-" to be spoken.
 _UNORDERED_ITEM_RE = re.compile(r"^\s*[-*+•◦▪‣⁃●○■□]\s+(.*)$")
 _ORDERED_ITEM_RE = re.compile(r"^\s*\d+[.)]\s+(.*)$")
 _TASK_BOX_RE = re.compile(r"^\[[ xX]\]\s*")
 
-# A line that is nothing but emphasis is a heading in all but name -- the
-# "**1. Term**" lead-in over a definition. Left inline it was soft-wrapped
-# into the sentence below it.
 _EMPHASIS_LINE_RE = re.compile(
     r"^ {0,3}(\*\*\*|___|\*\*|__|\*|_)(?=\S)((?:(?!\1).)+?)(?<=\S)\1\s*$"
 )
@@ -115,17 +86,9 @@ _BARE_URL_RE = re.compile(
 
 _SEP_CELL_RE = re.compile(r"^:?-{1,}:?$")
 
-# --------------------------------------------------------------- inline-level
 
 _BOLD_RE = re.compile(r"\*\*(.+?)\*\*|__(.+?)__")
 
-# Anchored so a delimiter must sit at a real word boundary and hug its content.
-# The previous pattern paired the first delimiter on a line with the nearest
-# later one anywhere on that line, corrupting ordinary text:
-#   "Call get_user_name and max_retry_count." -> "Call getusername and maxretrycount."
-#   "5 * 3 and 4 * 8"                         -> "5 3 and 4 8"   (operators gone)
-# The character classes exclude the delimiter itself so a match can never span
-# an intervening one.
 _ITALIC_RE = re.compile(
     r"(?<![*\w])\*(?!\s)([^*\n]+?)(?<!\s)\*(?![*\w])"
     r"|(?<![\w_])_(?!\s)([^_\n]+?)(?<!\s)_(?![\w_])"
@@ -133,22 +96,11 @@ _ITALIC_RE = re.compile(
 _STRIKE_RE = re.compile(r"~~(.+?)~~")
 _INLINE_CODE_RE = re.compile(r"`+([^`]*)`+")
 
-# Emphasis that wraps a soft line break. Run as a bounded final pass, after the
-# line-oriented work, because the line-level rules deliberately never match
-# across "\n". Bounded length so a pair of unrelated "**"s far apart in a
-# document can't swallow everything between them.
 _BOLD_MULTILINE_RE = re.compile(r"\*\*([^*]{1,300}?)\*\*", re.DOTALL)
 
 _ESCAPABLE = "\\`*_{}[]()#+-.!|~><"
 _ESCAPE_RE = re.compile(r"\\([" + re.escape(_ESCAPABLE) + r"])")
 _ESCAPE_SENTINELS = {c: chr(0xE000 + i) for i, c in enumerate(_ESCAPABLE)}
-# Escaped markup characters are dropped rather than restored. An author writing
-# "\\*not italic\\*" wants the asterisks seen, not obeyed -- but a narrator has no
-# way to "show" one, and the phonemizer would just say "asterisk". Restoring
-# them also broke idempotence: the restored "*" looked like real markup to a
-# second pass, and this function now runs as a final pass over text an earlier
-# stage may already have cleaned. Punctuation that reads naturally aloud is
-# still restored.
 _ESCAPE_DROPPED = set("`*_#~|")
 _UNESCAPE_SENTINELS = {
     v: ("" if k in _ESCAPE_DROPPED else k) for k, v in _ESCAPE_SENTINELS.items()
@@ -252,10 +204,6 @@ def _parse_table_block(lines: list[str], start: int) -> tuple[list[str] | None, 
         if cells:
             parts.append(", ".join(cells) + ".")
     parts.append("End of table.")
-    # One row per line. Newlines cost nothing in audio -- TTSEngine._split_segments
-    # flattens them before synthesis -- but a whole table joined into a single
-    # run-on line is unreadable in the transcript panel, which is where a reader
-    # follows along.
     return parts, i
 
 
@@ -283,8 +231,6 @@ def _parse_list_block(
         if item_re is _ORDERED_ITEM_RE and marker:
             return [f"{marker.group(1)} {items[0]}"], i
         return [items[0]], i
-    # One item per line. Joining every bullet into a single sentence is what made
-    # a five-item list render as one dense paragraph blob in the transcript.
     return [f"{_ordinal(n)}, {item}." for n, item in enumerate(items)], i
 
 
@@ -458,8 +404,6 @@ def strip_markdown_for_narration(text: str) -> str:
             i += 1
             continue
 
-        # Indented code, but only where it can't be a lazy continuation or a
-        # nested list item — both of which are legitimately indented prose.
         if (
             line.startswith(("    ", "\t"))
             and (not out or out[-1] == "")
@@ -494,7 +438,6 @@ def strip_markdown_for_narration(text: str) -> str:
                 _ensure_blank_separator(out, lines, i)
                 continue
 
-        # Setext heading: this line is the title, the next is its underline.
         if (
             i + 1 < n
             and _SETEXT_UNDERLINE_RE.match(lines[i + 1])
@@ -588,10 +531,7 @@ def strip_markdown_for_narration(text: str) -> str:
         i += 1
 
     result = "\n".join(_reflow(out))
-    # Emphasis that wrapped a soft line break, which the line-oriented rules
-    # above deliberately never match across.
     result = _BOLD_MULTILINE_RE.sub(r"\1", result)
-    # Any stray/malformed pipe that wasn't part of a recognized table.
     result = result.replace("|", " ")
     result = _restore_escapes(result)
     result = _BARE_URL_RE.sub(r"\1", result)
@@ -600,8 +540,6 @@ def strip_markdown_for_narration(text: str) -> str:
     result = re.sub(r"\n{3,}", "\n\n", result)
     return result.strip()
 
-
-# ----------------------------------------------------------- residual markup
 
 _RESIDUAL_CHECKS: list[tuple[str, re.Pattern]] = [
     ("heading", re.compile(r"^ {0,3}#{1,6}[^\S\n]", re.MULTILINE)),

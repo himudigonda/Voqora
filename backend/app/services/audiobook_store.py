@@ -42,9 +42,6 @@ def _now_iso() -> str:
 
 DEFAULT_KIND = "book"
 
-# Columns we hoist out of the JSON blob for indexed queries. Everything else
-# (sections, page_to_time, estimated, actual, phase_progress, failed_pages,
-# error) lives inside the JSON `meta` column for schema flexibility.
 _INDEXED_COLUMNS = (
     "book_id",
     "title",
@@ -61,13 +58,10 @@ _INDEXED_COLUMNS = (
 class AudiobookStore:
     """Filesystem layout + SQLite metadata."""
 
-    # Per-book locks so concurrent meta updates don't clobber each other.
     _meta_locks: dict[str, asyncio.Lock] = {}
     # Single connection guarded by a thread lock; SQLite serialises writes.
     _conn: sqlite3.Connection | None = None
     _conn_lock = threading.Lock()
-
-    # ---------- DB lifecycle ----------
 
     @classmethod
     def _connection(cls) -> sqlite3.Connection:
@@ -127,7 +121,7 @@ class AudiobookStore:
             finally:
                 damaged.close()
         except sqlite3.Error:
-            pass  # nothing readable; rows already salvaged are kept
+            pass
         stamp = time.strftime("%Y%m%d-%H%M%S")
         for suffix in ("", "-wal", "-shm"):
             path = db_path + suffix
@@ -204,7 +198,6 @@ class AudiobookStore:
         try:
             meta = json.loads(row["meta_json"])
         except (json.JSONDecodeError, KeyError):
-            # Fall back to indexed columns only.
             meta = {col: row[col] for col in _INDEXED_COLUMNS if col in row.keys()}
         meta.setdefault("kind", DEFAULT_KIND)
         return meta
@@ -230,8 +223,6 @@ class AudiobookStore:
             """,
             row,
         )
-
-    # ---------- paths (unchanged) ----------
 
     @classmethod
     def root_dir(cls) -> str:
@@ -303,12 +294,9 @@ class AudiobookStore:
     def page_timing_path(cls, book_id: str, n: int) -> str:
         return os.path.join(cls.book_dir(book_id), "audio_pages", f"{n:03d}.json")
 
-    # ---------- create ----------
-
     @classmethod
     def create_book(cls, title: str) -> str:
         """Allocate a fresh book_id and create the dir tree. No DB row yet."""
-        # Touch the connection to ensure schema is up before any write.
         cls._connection()
         book_id = uuid.uuid4().hex
         bdir = cls.book_dir(book_id)
@@ -327,8 +315,6 @@ class AudiobookStore:
         destination = cls.source_file_path(book_id, ext)
         os.replace(staged_path, destination)
         return destination
-
-    # ---------- meta (SQLite-backed) ----------
 
     @classmethod
     def _lock(cls, book_id: str) -> asyncio.Lock:
@@ -352,7 +338,7 @@ class AudiobookStore:
     @classmethod
     def write_meta(cls, book_id: str, meta: dict[str, Any]) -> None:
         """Atomic upsert. SQLite (WAL mode) handles concurrency."""
-        meta = dict(meta)  # shallow copy so caller mutations don't bleed
+        meta = dict(meta)
         meta["book_id"] = book_id
         conn = cls._connection()
         with cls._conn_lock:
@@ -425,13 +411,9 @@ class AudiobookStore:
             "engine": engine,
             "voice": voice,
             "speed": speed,
-            # Local narration is the default. A user can opt into Gemini
-            # cleanup/OCR for one book at a time before processing starts.
             "uses_gemini_cleanup": False,
             "error": None,
         }
-
-    # ---------- list / delete ----------
 
     @classmethod
     def list_books(cls) -> list[dict[str, Any]]:
@@ -470,8 +452,6 @@ class AudiobookStore:
             if isinstance(book_id, str) and cls.delete_book(book_id):
                 deleted += 1
         return deleted
-
-    # ---------- test helpers ----------
 
     @classmethod
     def _reset_for_tests(cls) -> None:

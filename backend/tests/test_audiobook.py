@@ -21,6 +21,7 @@ from app.services.audiobook_service import (
     SAMPLE_RATE,
     WAV_HEADER_SIZE,
     AudiobookCancelled,
+    AudiobookLimitError,
     AudiobookService,
     PageSegmentsFailed,
     _wav_header,
@@ -383,6 +384,48 @@ async def test_concat_phase_builds_correct_wav_and_page_to_time():
     assert abs(new_meta["total_audio_seconds"] - 1.75) < 0.001
     assert actual["pages"] == 3
     assert actual["audio_seconds"] == new_meta["total_audio_seconds"]
+
+
+@pytest.mark.asyncio
+async def test_a_concat_that_fails_midway_leaves_no_partial_file(monkeypatch):
+    bid = AudiobookStore.create_book("Test.pdf")
+    meta = AudiobookStore.initial_meta(
+        bid, "Test.pdf", 2, "kokoro", "af_bella", 1.0, {"cost_usd": 0.0}
+    )
+    AudiobookStore.write_meta(bid, meta)
+    _write_pcm_wav(AudiobookStore.page_audio_path(bid, 1), 24000)
+    _write_pcm_wav(AudiobookStore.page_audio_path(bid, 2), 24000)
+
+    def disk_full(*_args, **_kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr("app.services.audiobook_service.shutil.copyfileobj", disk_full)
+    with pytest.raises(OSError):
+        await AudiobookService._phase_concat(bid, AudiobookStore.read_meta(bid))
+
+    final = AudiobookStore.audio_path(bid)
+    assert not os.path.exists(final + ".tmp")
+    assert not os.path.exists(final)
+
+
+@pytest.mark.asyncio
+async def test_a_concat_without_room_for_the_book_is_refused(monkeypatch):
+    bid = AudiobookStore.create_book("Test.pdf")
+    meta = AudiobookStore.initial_meta(
+        bid, "Test.pdf", 1, "kokoro", "af_bella", 1.0, {"cost_usd": 0.0}
+    )
+    AudiobookStore.write_meta(bid, meta)
+    _write_pcm_wav(AudiobookStore.page_audio_path(bid, 1), 24000)
+    monkeypatch.setattr(
+        "app.services.audiobook_service.shutil.disk_usage",
+        lambda _path: shutil._ntuple_diskusage(1, 1, 0),
+    )
+
+    with pytest.raises(AudiobookLimitError) as raised:
+        await AudiobookService._phase_concat(bid, AudiobookStore.read_meta(bid))
+
+    assert raised.value.code == "storage_full"
+    assert not os.path.exists(AudiobookStore.audio_path(bid) + ".tmp")
 
 
 @pytest.mark.asyncio
@@ -3811,3 +3854,43 @@ async def test_rerun_of_an_imported_text_book_keeps_its_original_pages(monkeypat
 
     assert AudiobookStore.read_meta(bid)["page_count"] == 1
     assert not os.path.exists(AudiobookStore.page_raw_path(bid, 2))
+
+
+def test_library_size_walk_runs_off_the_event_loop(monkeypatch):
+    import asyncio
+
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.services import import_limits as _import_limits
+    from app.services import pdf_extractor as _pe
+
+    monkeypatch.setattr(_pe.PDFExtractor, "page_count", classmethod(lambda cls, p: 3))
+    monkeypatch.setattr(
+        _pe.PDFExtractor, "is_image_only", classmethod(lambda cls, p: False)
+    )
+    monkeypatch.setattr(
+        _pe.PDFExtractor, "sample_word_count", classmethod(lambda cls, p: 50)
+    )
+    monkeypatch.setattr(
+        _pe.PDFExtractor, "sample_char_count", classmethod(lambda cls, p: 250)
+    )
+
+    walked_on_loop = []
+    real_walk = _import_limits.os.walk
+
+    def recording_walk(root):
+        try:
+            asyncio.get_running_loop()
+            walked_on_loop.append(True)
+        except RuntimeError:
+            walked_on_loop.append(False)
+        return real_walk(root)
+
+    monkeypatch.setattr(_import_limits.os, "walk", recording_walk)
+
+    client = TestClient(app)
+    files = {"file": ("test.pdf", b"%PDF-1.4\n" + b"x" * 200, "application/pdf")}
+    client.post("/audiobook", files=files)
+
+    assert walked_on_loop == [False]
