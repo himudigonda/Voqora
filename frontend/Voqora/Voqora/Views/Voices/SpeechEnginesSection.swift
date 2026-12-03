@@ -18,7 +18,14 @@ struct SpeechEnginesSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.section) {
-            if store.engines.isEmpty {
+            if store.engines.isEmpty, vm.isBackendOnline, case let .failed(message) = store.state {
+                EmptyStateView(
+                    symbol: "exclamationmark.triangle",
+                    title: "Speech engines could not load",
+                    message: message,
+                    action: EmptyStateAction(title: "Try Again") { Task { await store.refresh() } }
+                )
+            } else if store.engines.isEmpty {
                 EmptyStateView(
                     symbol: "cpu",
                     title: vm.isBackendOnline ? "Loading speech engines" : "Speech engines are not ready",

@@ -232,4 +232,17 @@ final class SpeechEngineStoreTests: XCTestCase {
 
         XCTAssertEqual(store.engine(id: "supertonic")?.downloading, true)
     }
+
+    func test_pollingBacksOffWhileTheBackendIsUnreachable() async throws {
+        let (store, fake) = makeStore()
+        await store.install("supertonic")
+        fake.listError = URLError(.cannotConnectToHost)
+
+        try await Task.sleep(for: .milliseconds(300))
+        store.stopPolling()
+        await store.waitForPolling()
+
+        XCTAssertLessThan(fake.listCalls, 20)
+        XCTAssertGreaterThan(fake.listCalls, 2)
+    }
 }

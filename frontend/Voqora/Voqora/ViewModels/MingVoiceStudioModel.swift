@@ -84,7 +84,7 @@ final class MingVoiceStudioModel: NSObject, ObservableObject, AVAudioPlayerDeleg
     @Published var designDraft = MingDesignDraft()
     @Published var cloneDraft = MingCloneDraft()
     @Published private(set) var work: Work?
-    @Published private(set) var deletingID: String?
+    @Published private(set) var deletingIDs: Set<String> = []
     @Published private(set) var loadingSampleID: String?
     @Published private(set) var playingID: String?
     @Published private(set) var errorMessage: String?
@@ -200,10 +200,9 @@ final class MingVoiceStudioModel: NSObject, ObservableObject, AVAudioPlayerDeleg
     }
 
     func delete(_ voice: SpeechEngineVoice) async {
-        guard deletingID == nil else { return }
+        guard deletingIDs.insert(voice.id).inserted else { return }
         errorMessage = nil
-        deletingID = voice.id
-        defer { deletingID = nil }
+        defer { deletingIDs.remove(voice.id) }
         if playingID == voice.id || loadingSampleID == voice.id {
             stopSample()
         }

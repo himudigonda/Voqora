@@ -173,6 +173,26 @@ final class MingVoiceStudioTests: XCTestCase {
         model.clearResult()
         XCTAssertNil(model.lastCreated)
     }
+
+    func test_aSecondDeleteWhileTheFirstIsInFlightStillRuns() async throws {
+        let suiteName = "MingStudioDelete-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.discardTestSuite(suiteName) }
+        let service = GatedMingService()
+        let store = SpeechEngineStore(service: IdleEngineService(), directory: EngineVoiceDirectory(defaults: defaults))
+        let model = MingVoiceStudioModel(service: service, engines: store)
+        let first = SpeechEngineVoice(id: "ming:custom:a", name: "A", gender: "", custom: true)
+        let second = SpeechEngineVoice(id: "ming:custom:b", name: "B", gender: "", custom: true)
+
+        let pending = Task { await model.delete(first) }
+        await service.waitUntilStarted()
+        await model.delete(second)
+        service.release()
+        await pending.value
+
+        XCTAssertEqual(service.deletedIDs, ["ming:custom:a", "ming:custom:b"])
+        XCTAssertTrue(model.deletingIDs.isEmpty)
+    }
 }
 
 @MainActor
@@ -207,7 +227,16 @@ private final class GatedMingService: MingVoiceServing {
         throw CancellationError()
     }
 
-    func delete(id _: String) async throws {}
+    private(set) var deletedIDs: [String] = []
+
+    func delete(id: String) async throws {
+        deletedIDs.append(id)
+        guard deletedIDs.count == 1 else { return }
+        hasStarted = true
+        started?.resume()
+        started = nil
+        await withCheckedContinuation { gate = $0 }
+    }
 
     func sample(id _: String) async throws -> Data {
         Data()

@@ -102,6 +102,34 @@ final class MetricsServiceTests: XCTestCase {
         XCTAssertFalse(MetricsService.userAllowsAnalytics(defaults))
     }
 
+    func test_theTelemetryKillSwitchOverridesAnOptIn() throws {
+        let suiteName = "MetricsServiceTests.killSwitch.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.discardTestSuite(suiteName) }
+        defaults.set(true, forKey: MetricsService.analyticsEnabledKey)
+
+        XCTAssertTrue(MetricsService.userAllowsAnalytics(defaults, environment: [:]))
+        XCTAssertFalse(MetricsService.userAllowsAnalytics(defaults, environment: ["VOQORA_DISABLE_TELEMETRY": "1"]))
+    }
+
+    @MainActor
+    func test_theFlushTimerRunsOnlyWhileAnalyticsIsAllowed() throws {
+        let suiteName = "MetricsServiceTests.driver.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.discardTestSuite(suiteName) }
+        let driver = MetricsFlushDriver()
+        defer { driver.stop() }
+
+        driver.observe(defaults)
+        XCTAssertFalse(driver.isRunning)
+
+        defaults.set(true, forKey: MetricsService.analyticsEnabledKey)
+        XCTAssertTrue(driver.isRunning)
+
+        defaults.set(false, forKey: MetricsService.analyticsEnabledKey)
+        XCTAssertFalse(driver.isRunning)
+    }
+
     func test_flushBackoffGrowsAndCaps() {
         XCTAssertEqual(MetricsService.backoffSeconds(afterFailures: 0), 0)
         XCTAssertEqual(MetricsService.backoffSeconds(afterFailures: 1), 30)

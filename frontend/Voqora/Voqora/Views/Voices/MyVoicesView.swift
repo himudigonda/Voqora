@@ -108,7 +108,7 @@ struct MyVoicesView: View {
                                 item: item,
                                 isPlaying: isPlaying(item),
                                 isLoading: mingStudio.loadingSampleID == item.id,
-                                isDeleting: mingStudio.deletingID == item.id,
+                                isDeleting: mingStudio.deletingIDs.contains(item.id),
                                 togglePlay: { togglePlay(item) },
                                 edit: { sheet = .blend(item.blend) },
                                 delete: { pendingDeletion = item }

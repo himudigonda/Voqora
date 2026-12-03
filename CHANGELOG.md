@@ -1,5 +1,28 @@
 # Changelog
 
+## [2.1.9] - Internal build (unreleased) - 2026-12-03
+
+### Fixed
+
+- `VOQORA_DISABLE_TELEMETRY=1` now stops every analytics upload, not only the
+  launch event and the flush timer.
+- The analytics flush timer runs only while Share Usage Analytics is on, so
+  the app no longer wakes every 30 seconds for people who never opted in.
+- Erase Local Data no longer leaves analytics silently off until relaunch
+  while the toggle still reads on.
+- Closing or removing a provider while its connection check runs no longer
+  saves the key afterwards and brings the provider back.
+- Find Models reports why it found nothing instead of keeping the previous
+  server's model list.
+- Settings > Engines shows a load failure with Try Again instead of a
+  loading placeholder that never ends.
+- Engine download progress backs off while the engine is unreachable instead
+  of retrying every second.
+- Saving more than 100 scripts no longer deletes the oldest script.
+- Deleting a second custom voice while the first deletion runs no longer
+  drops the second request.
+- `/v1/audio/speech` rejects `instructions` longer than 4,096 characters.
+
 ## [2.1.8] - Internal build (unreleased) - 2026-12-03
 
 ### Fixed

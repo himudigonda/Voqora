@@ -14,6 +14,7 @@ final class SpeechEngineStore: ObservableObject {
     private let pollInterval: Duration
     private let directory: EngineVoiceDirectory
     private var pollTask: Task<Void, Never>?
+    static let maxPollInterval: Duration = .seconds(30)
 
     init(
         service: (any SpeechEngineServing)? = nil,
@@ -50,15 +51,18 @@ final class SpeechEngineStore: ObservableObject {
         return SpeechEngineCatalog.resolve(voice: voice, in: engines)
     }
 
-    func refresh() async {
+    @discardableResult
+    func refresh() async -> Bool {
         do {
             try await apply(service.list())
             state = .loaded
+            return true
         } catch {
             VoqoraLog.warn("SpeechEngineStore", "Speech engines failed to load", ["status": BackendAPIError.logLabel(for: error)])
             if state != .loaded {
                 state = .failed(error.localizedDescription)
             }
+            return false
         }
     }
 
@@ -95,16 +99,15 @@ final class SpeechEngineStore: ObservableObject {
     private func beginPollingIfNeeded() {
         guard pollTask == nil, engines.contains(where: \.downloading) else { return }
         pollTask = Task { [weak self] in
-            while let self, !Task.isCancelled, await pollOnce() {
-                try? await Task.sleep(for: pollInterval)
+            var delay = self?.pollInterval ?? .seconds(1)
+            while let self, !Task.isCancelled {
+                let reached = await refresh()
+                guard engines.contains(where: \.downloading) else { break }
+                delay = reached ? pollInterval : min(delay * 2, Self.maxPollInterval)
+                try? await Task.sleep(for: delay)
             }
             self?.pollTask = nil
         }
-    }
-
-    private func pollOnce() async -> Bool {
-        await refresh()
-        return engines.contains(where: \.downloading)
     }
 
     private func apply(_ latest: [SpeechEngine]) {

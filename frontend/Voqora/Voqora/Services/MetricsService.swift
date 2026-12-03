@@ -13,18 +13,21 @@ actor MetricsService {
     nonisolated static let lastDailyUsageKey = "metrics_daily_usage_last_day"
 
     private var userID: String?
-    private var enabled: Bool
     private var outbox: [Event] = []
     private var isFlushing = false
     private var consecutiveFailures = 0
     private var nextFlushAllowed = Date.distantPast
 
-    nonisolated static func userAllowsAnalytics(_ defaults: UserDefaults = .standard) -> Bool {
-        defaults.object(forKey: analyticsEnabledKey) as? Bool ?? false
+    nonisolated static func userAllowsAnalytics(
+        _ defaults: UserDefaults = .standard,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> Bool {
+        guard !RuntimeEnvironment.disablesTelemetry(in: environment) else { return false }
+        return defaults.object(forKey: analyticsEnabledKey) as? Bool ?? false
     }
 
     private var isActive: Bool {
-        enabled && Self.userAllowsAnalytics()
+        Self.userAllowsAnalytics()
     }
 
     nonisolated(unsafe) static let isoFormatter: ISO8601DateFormatter = {
@@ -35,12 +38,10 @@ actor MetricsService {
 
     private init() {
         userID = UserDefaults.standard.string(forKey: "anonymousUserID")
-        enabled = true
         outbox = Self.loadOutbox()
     }
 
     func eraseLocalData() {
-        enabled = false
         userID = nil
         outbox.removeAll()
         UserDefaults.standard.removeObject(forKey: outboxKey)
@@ -390,10 +391,37 @@ actor MetricsService {
 final class MetricsFlushDriver {
     static let shared = MetricsFlushDriver()
     private var timer: Timer?
+    private var observer: NSObjectProtocol?
 
-    private init() {}
+    var isRunning: Bool {
+        timer != nil
+    }
 
-    func start() {
+    init() {}
+
+    func observe(_ defaults: UserDefaults = .standard) {
+        guard observer == nil else { return }
+        update(allowed: MetricsService.userAllowsAnalytics(defaults))
+        observer = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification,
+            object: defaults,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.update(allowed: MetricsService.userAllowsAnalytics(defaults))
+            }
+        }
+    }
+
+    func update(allowed: Bool) {
+        if allowed {
+            start()
+        } else {
+            stop()
+        }
+    }
+
+    private func start() {
         guard timer == nil else { return }
         timer = Timer.scheduledTimer(
             withTimeInterval: MetricsService.flushIntervalSeconds,

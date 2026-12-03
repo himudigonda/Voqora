@@ -20,6 +20,7 @@ struct ProviderConnectForm: View {
     @State private var errorMessage: String?
     @State private var useForAudiobooks = false
     @State private var confirmingRemoval = false
+    @State private var checkTask: Task<Void, Never>?
 
     private var isEditing: Bool {
         providers.isConnected(provider)
@@ -46,6 +47,7 @@ struct ProviderConnectForm: View {
             }
         }
         .onAppear(perform: prefill)
+        .onDisappear { checkTask?.cancel() }
     }
 
     private var connectSheet: some View {
@@ -55,7 +57,7 @@ struct ProviderConnectForm: View {
             primaryTitle: checking ? "Checking…" : (isEditing ? "Save" : "Connect"),
             isPrimaryEnabled: canSubmit,
             width: 560,
-            onPrimary: { Task { await check(saving: true) } },
+            onPrimary: { startCheck(saving: true) },
             onClose: onClose
         ) {
             VStack(alignment: .leading, spacing: Theme.Space.card) {
@@ -137,7 +139,7 @@ struct ProviderConnectForm: View {
                             }
                         }
                     } else if provider.acceptsServerURL {
-                        Button("Find Models") { Task { await check(saving: false) } }
+                        Button("Find Models") { startCheck(saving: false) }
                             .buttonStyle(.voqoraTonal)
                             .disabled(checking)
                     }
@@ -183,6 +185,7 @@ struct ProviderConnectForm: View {
                         .buttonStyle(.voqoraText)
                         .keyboardShortcut(.defaultAction)
                     Button("Remove") {
+                        checkTask?.cancel()
                         providers.remove(provider)
                         onFinished()
                     }
@@ -225,8 +228,13 @@ struct ProviderConnectForm: View {
         serverURL = settings.serverURL
         useForAudiobooks = providers.activeProvider == nil && othersConnected
         if provider.isLocal {
-            Task { await check(saving: false) }
+            startCheck(saving: false)
         }
+    }
+
+    private func startCheck(saving: Bool) {
+        checkTask?.cancel()
+        checkTask = Task { await check(saving: saving) }
     }
 
     private func check(saving: Bool) async {
@@ -234,6 +242,7 @@ struct ProviderConnectForm: View {
         errorMessage = nil
         defer { checking = false }
         let result = await providers.verify(draft)
+        guard !Task.isCancelled else { return }
         if !result.models.isEmpty {
             models = result.models
         }
@@ -246,7 +255,12 @@ struct ProviderConnectForm: View {
             }
             return
         }
-        guard saving else { return }
+        guard saving else {
+            if result.models.isEmpty, let error = result.error {
+                errorMessage = error
+            }
+            return
+        }
         guard result.verified else {
             errorMessage = result.error ?? "Voqora could not connect to \(provider.displayName)."
             return

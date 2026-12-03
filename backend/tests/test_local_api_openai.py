@@ -360,3 +360,14 @@ def test_speech_pause_length_defaults_and_is_bounded(
     assert engine.call_args.kwargs["pause_scale"] == 1.0
     response = client.post("/v1/audio/speech", json=_speech(pause_scale=3))
     assert response.status_code == 400
+
+
+def test_overlong_instructions_are_rejected_before_generation(
+    client: TestClient, engine
+) -> None:
+    response = client.post(
+        "/v1/audio/speech", json=_speech(instructions="calm " * 1000)
+    )
+
+    assert response.status_code == 400
+    engine.assert_not_called()

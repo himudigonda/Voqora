@@ -45,6 +45,7 @@ log = get_logger("voqora.local_api")
 SPEECH_MODELS = ("kokoro", "tts-1", "tts-1-hd")
 _MODEL_CREATED = 1735689600
 MAX_OPENAI_INPUT_CHARS = 4096
+MAX_INSTRUCTIONS_CHARS = 4096
 
 
 @dataclass(frozen=True)
@@ -69,7 +70,7 @@ class SpeechRequest(BaseModel):
     response_format: str = Field(default="wav", min_length=1, max_length=16)
     speed: float = Field(default=1.0, ge=0.25, le=4.0)
     pause_scale: float = Field(default=1.0, ge=MIN_PAUSE_SCALE, le=MAX_PAUSE_SCALE)
-    instructions: str | None = None
+    instructions: str | None = Field(default=None, max_length=MAX_INSTRUCTIONS_CHARS)
     delivery: Delivery | None = None
 
     @property

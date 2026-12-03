@@ -34,6 +34,20 @@ final class StudioDraftStoreTests: XCTestCase {
         XCTAssertNil(reloaded.persistenceError)
     }
 
+    func test_savingMoreThanAHundredScriptsKeepsEveryOne() {
+        let store = StudioDraftStore(storageURL: url)
+        let oldest = PodcastDraft(script: StudioFixtures.script(), updatedAt: Date(timeIntervalSince1970: 0))
+        XCTAssertTrue(store.save(oldest))
+
+        for index in 1 ... 100 {
+            store.save(PodcastDraft(script: StudioFixtures.script(), updatedAt: Date(timeIntervalSince1970: Double(index))))
+        }
+
+        let reloaded = StudioDraftStore(storageURL: url)
+        XCTAssertEqual(reloaded.drafts.count, 101)
+        XCTAssertNotNil(reloaded.draft(withID: oldest.id))
+    }
+
     func test_savingAgainReplacesTheDraft() {
         let store = StudioDraftStore(storageURL: url)
         var draft = PodcastDraft(script: StudioFixtures.script())

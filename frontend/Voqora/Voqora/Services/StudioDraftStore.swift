@@ -22,7 +22,6 @@ nonisolated struct PodcastDraft: Codable, Identifiable, Hashable, Sendable {
 }
 
 final class StudioDraftStore: ObservableObject {
-    static let capacity = 100
     nonisolated static let writeDelayNanoseconds: UInt64 = 600_000_000
     private static let schemaVersion = 1
 
@@ -112,7 +111,7 @@ final class StudioDraftStore: ObservableObject {
         var updated = drafts.filter { $0.id != draft.id }
         updated.insert(draft, at: 0)
         updated.sort { $0.updatedAt > $1.updatedAt }
-        drafts = Array(updated.prefix(Self.capacity))
+        drafts = updated
     }
 
     private func cancelPendingWrite() {

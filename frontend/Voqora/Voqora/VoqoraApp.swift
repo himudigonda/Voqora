@@ -177,11 +177,9 @@ struct VoqoraApp: App {
             UsageStatsStore.shared.importHistoryIfNeeded(historyInstance.history)
             UsageStatsStore.shared.recordLaunch()
 
-            if !RuntimeEnvironment.disablesTelemetry {
-                MetricsService.shared.trackLaunch()
-                Task { @MainActor in
-                    MetricsFlushDriver.shared.start()
-                }
+            MetricsService.shared.trackLaunch()
+            Task { @MainActor in
+                MetricsFlushDriver.shared.observe()
             }
             Task { await identityInstance.retryPendingRemoval() }
             Task { await identityInstance.retryPendingSubmission() }
