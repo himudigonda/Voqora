@@ -49,10 +49,8 @@ machine is intentionally reserved for a faster build.
 
 ## Current validation baseline
 
-The current local baseline is 416 backend tests and 303 Swift tests. The Swift
-receipt came from one serial host with four Xcode build jobs, after the
-first-use, backend-lifecycle, updater, audiobook-layout, and telemetry
-regressions were added. Re-run only the smallest relevant command while
+The baseline at 2.1.7 is 2,787 backend tests and 1,642 Swift tests, the Swift
+run on one serial host with four Xcode build jobs. Re-run only the smallest relevant command while
 iterating; run the full release candidate matrix once at the release gate.
 Documentation, packaging, or automation edits that change user-facing
 distribution behavior still need their specific artifact or script verification,

@@ -5,10 +5,11 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 import numpy as np
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field, field_validator
 
+from app.api.ai import ClientDisconnected, run_until_disconnect
 from app.api.public_errors import error_response
 from app.core.logging import get_logger
 from app.services.audio import AudioService
@@ -154,14 +155,15 @@ def list_voices() -> dict[str, Any]:
 
 
 @router.post("/v1/audio/speech")
-async def create_speech(req: SpeechRequest) -> Response:
+async def create_speech(req: SpeechRequest, request: Request) -> Response:
     """OpenAI-compatible speech as 24 kHz mono 16-bit audio.
 
     The audio is generated in full before it is returned, so a slow client
     never holds the interactive speech lock while it reads.
     """
     audio_format = AUDIO_FORMATS[req.response_format]
-    try:
+
+    async def render() -> bytes:
         samples = await open_speech_samples(
             req.input,
             req.voice,
@@ -170,9 +172,15 @@ async def create_speech(req: SpeechRequest) -> Response:
             delivery=req.effective_delivery,
         )
         try:
-            body = b"".join([part async for part in audio_format.encode(samples)])
+            return b"".join([part async for part in audio_format.encode(samples)])
         finally:
             await samples.aclose()
+
+    try:
+        body = await run_until_disconnect(request, render(), None)
+    except ClientDisconnected:
+        log.info("local_api.speech_client_disconnected")
+        return Response(status_code=499)
     except EngineNotInstalledError as error:
         return error_response(409, str(error))
     except Exception:

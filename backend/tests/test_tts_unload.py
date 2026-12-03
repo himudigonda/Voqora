@@ -322,3 +322,11 @@ def test_no_pipe_character_in_any_segment():
 def test_no_segment_ends_on_a_pipe(text):
     segments = TTSEngine._split_segments(text)
     assert not any(s.endswith("|") for s in segments), segments
+
+
+def test_long_text_of_lowercase_sentences_splits_in_linear_time() -> None:
+    text = "word of the day. " * 3000
+    started = time.perf_counter()
+    segments = TTSEngine._split_segments(text)
+    assert time.perf_counter() - started < 0.5
+    assert segments

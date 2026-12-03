@@ -27,6 +27,7 @@ enum VoiceSync {
 struct IdentityDraft: Equatable {
     static let purposeNote = "Optional. Used only to reply to your feedback."
     static let partialNameMessage = "Add a name too, or clear the email to skip."
+    static let partialEmailMessage = "Add an email too, or clear the name to skip."
 
     var name = ""
     var email = ""
@@ -53,7 +54,7 @@ struct IdentityDraft: Equatable {
             return .invalid(trimmedName.isEmpty ? Self.partialNameMessage : IdentityService.IdentityError.invalidName.errorDescription ?? "")
         }
         guard IdentityService.looksLikeEmail(trimmedEmail) else {
-            return .invalid(IdentityService.IdentityError.invalidEmail.errorDescription ?? "")
+            return .invalid(trimmedEmail.isEmpty ? Self.partialEmailMessage : IdentityService.IdentityError.invalidEmail.errorDescription ?? "")
         }
         return .valid
     }

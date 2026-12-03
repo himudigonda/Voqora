@@ -247,11 +247,44 @@ async def test_speech_is_generated_before_the_client_reads(engine) -> None:
 
     from app.api.openai_compat import SpeechRequest, create_speech
 
-    response = await create_speech(SpeechRequest(**_speech(response_format="pcm")))
+    response = await create_speech(
+        SpeechRequest(**_speech(response_format="pcm")), _ConnectedRequest()
+    )
     assert not isinstance(response, StreamingResponse)
     assert not interactive_tts_lock.locked()
     assert len(response.body) == SAMPLES * 4
     assert response.headers["content-length"] == str(SAMPLES * 4)
+
+
+class _ConnectedRequest:
+    async def receive(self):
+        await asyncio.Event().wait()
+
+
+@pytest.mark.asyncio
+async def test_a_disconnected_client_releases_the_speech_lock(monkeypatch) -> None:
+    from app.api import openai_compat
+    from app.api.openai_compat import SpeechRequest, create_speech
+
+    started = asyncio.Event()
+
+    async def never_finishes(*args, **kwargs):
+        async with interactive_tts_lock:
+            started.set()
+            await asyncio.Event().wait()
+
+    monkeypatch.setattr(openai_compat, "open_speech_samples", never_finishes)
+
+    class DisconnectingRequest:
+        async def receive(self):
+            await started.wait()
+            return {"type": "http.disconnect"}
+
+    response = await asyncio.wait_for(
+        create_speech(SpeechRequest(**_speech()), DisconnectingRequest()), 2.0
+    )
+    assert response.status_code == 499
+    assert not interactive_tts_lock.locked()
 
 
 def test_engine_load_failure_is_500_without_internals(client: TestClient) -> None:

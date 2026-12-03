@@ -1,5 +1,30 @@
 # Changelog
 
+## [2.1.8] - Internal build (unreleased) - 2026-12-03
+
+### Fixed
+
+- Long text whose sentences continue in lowercase no longer stalls the
+  engine while it is split (3.5 s to 10 ms for 50,000 characters).
+- Removing a voice engine deletes its files off the event loop, so health
+  checks keep answering and the app does not restart the engine mid-removal.
+- The OpenAI-compatible speech endpoint stops generating when the client
+  disconnects, freeing the voice for the next request.
+- Disconnecting Audiobookshelf while a connection test runs no longer
+  brings the server address back.
+- Start at Login reflects approval granted in System Settings when you
+  return, instead of staying off until relaunch.
+- Asking for Screen Recording access registers Voqora with macOS first, so
+  it appears in System Settings to switch on.
+- A name without an email now asks for the email instead of reporting an
+  invalid address.
+
+### Changed
+
+- The README lists all default shortcuts, the testing guide states the
+  current suite sizes, and the benchmark script writes to the working
+  directory or `VOQORA_BENCHMARK_DIR`.
+
 ## [2.1.7] - Internal build (unreleased) - 2026-12-03
 
 ### Fixed

@@ -20,7 +20,7 @@ final class SharedSettingsSectionsTests: XCTestCase {
     func test_identityValidationRejectsPartialInput() {
         let nameOnly = IdentityDraft(name: "Ada", email: "")
         XCTAssertFalse(nameOnly.allowsContinue)
-        XCTAssertNotNil(nameOnly.errorMessage)
+        XCTAssertEqual(nameOnly.errorMessage, IdentityDraft.partialEmailMessage)
         let emailOnly = IdentityDraft(name: "", email: "ada@example.com")
         XCTAssertEqual(emailOnly.errorMessage, IdentityDraft.partialNameMessage)
         XCTAssertFalse(IdentityDraft(name: "Ada", email: "not-an-email").allowsContinue)

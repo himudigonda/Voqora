@@ -90,6 +90,7 @@ final class PermissionsService: ObservableObject {
 
     private let authorizer: any DictationAuthorizing
     private let screenRecordingProbe: () -> Bool
+    private let screenRecordingRequest: () -> Bool
     private let openURL: (URL) -> Void
     private var isRequestingNotifications = false
     private var pollTask: Task<Void, Never>?
@@ -98,10 +99,12 @@ final class PermissionsService: ObservableObject {
     init(
         authorizer: (any DictationAuthorizing)? = nil,
         screenRecordingProbe: @escaping () -> Bool = { CGPreflightScreenCaptureAccess() },
+        screenRecordingRequest: @escaping () -> Bool = { CGRequestScreenCaptureAccess() },
         openURL: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) }
     ) {
         self.authorizer = authorizer ?? SystemDictationAuthorizer()
         self.screenRecordingProbe = screenRecordingProbe
+        self.screenRecordingRequest = screenRecordingRequest
         self.openURL = openURL
         refreshAccessibility()
         refreshDeviceAccess()
@@ -180,7 +183,10 @@ final class PermissionsService: ObservableObject {
         case .notifications:
             await requestNotifications()
         case .screenRecording:
-            if state(for: kind) != .granted {
+            guard state(for: kind) != .granted else { return }
+            if screenRecordingRequest() {
+                refreshDeviceAccess()
+            } else {
                 openSettings(for: kind)
             }
         case .microphone:

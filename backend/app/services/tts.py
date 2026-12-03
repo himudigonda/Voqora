@@ -69,6 +69,7 @@ _REFERENCE_ABBR_RE = re.compile(
     re.IGNORECASE,
 )
 _ELLIPSIS_END_RE = re.compile(r"(?:\.\.\.|\u2026)[\"'\u201d\u2019)\]]*$")
+_ABBREVIATION_WINDOW = 32
 
 
 def _continues_sentence(previous: str, following: str) -> bool:
@@ -80,14 +81,15 @@ def _continues_sentence(previous: str, following: str) -> bool:
     so a lowercase next word means the period belonged to an abbreviation
     ("5 p.m. tomorrow", "Apple Inc. announced"). An ellipsis keeps its pause.
     """
-    if _NO_BREAK_AFTER_RE.search(previous):
+    tail = max(0, len(previous) - _ABBREVIATION_WINDOW)
+    if _NO_BREAK_AFTER_RE.search(previous, tail):
         return True
-    if not previous.endswith(".") or _ELLIPSIS_END_RE.search(previous):
+    if not previous.endswith(".") or _ELLIPSIS_END_RE.search(previous, tail):
         return False
     first = following[:1]
     if first.islower():
         return True
-    return first.isdigit() and bool(_REFERENCE_ABBR_RE.search(previous))
+    return first.isdigit() and bool(_REFERENCE_ABBR_RE.search(previous, tail))
 
 
 _SEGMENT_SENTENCE_END_RE = re.compile(

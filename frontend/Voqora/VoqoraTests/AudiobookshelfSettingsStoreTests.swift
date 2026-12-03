@@ -6,9 +6,11 @@ import XCTest
 private final class FakeShelfClient: AudiobookshelfServing {
     var result: Result<[AudiobookshelfLibrary], Error> = .success([])
     private(set) var requests: [(server: URL, token: String)] = []
+    var beforeReply: (() async -> Void)?
 
     func libraries(server: URL, token: String) async throws -> [AudiobookshelfLibrary] {
         requests.append((server, token))
+        await beforeReply?()
         return try result.get()
     }
 
@@ -63,6 +65,21 @@ final class AudiobookshelfSettingsStoreTests: XCTestCase {
         let server = try XCTUnwrap(URL(string: "https://abs.example.com"))
         XCTAssertEqual(store.destination, AudiobookshelfDestination(server: server, token: "token-123", libraryID: "lib1", folderID: "f1"))
         XCTAssertEqual(testDefaults.defaults.string(forKey: AudiobookshelfSettingsStore.serverKey), "https://abs.example.com")
+    }
+
+    func test_disconnectingDuringATestDoesNotBringTheServerBack() async {
+        client.result = .success([books])
+        let store = makeStore()
+        store.serverText = "https://abs.example.com"
+        store.saveToken("token")
+        client.beforeReply = { store.disconnect() }
+
+        await store.testConnection()
+
+        XCTAssertEqual(store.connection, .idle)
+        XCTAssertTrue(store.libraries.isEmpty)
+        XCTAssertNil(testDefaults.defaults.string(forKey: AudiobookshelfSettingsStore.serverKey))
+        XCTAssertNil(testDefaults.defaults.string(forKey: AudiobookshelfSettingsStore.libraryIDKey))
     }
 
     func test_settingsSurviveARelaunch() async {

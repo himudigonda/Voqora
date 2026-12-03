@@ -164,6 +164,7 @@ final class AudiobookshelfSettingsStore: ObservableObject {
     }
 
     func disconnect() {
+        testGeneration &+= 1
         _ = secrets.delete(.audiobookshelfToken)
         token = ""
         tokenServer = nil

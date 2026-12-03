@@ -4,6 +4,7 @@ Split out of the former `endpoints.py` monolith in HARD-031. The audiobook
 surface lives in `app/api/audiobook.py`.
 """
 
+import asyncio
 import os
 import time
 
@@ -178,7 +179,7 @@ async def install_engine(engine_id: str):
 @router.delete("/engine/{engine_id}")
 async def uninstall_engine(engine_id: str):
     try:
-        return EngineManager.uninstall(engine_id)
+        return await asyncio.to_thread(EngineManager.uninstall, engine_id)
     except UnknownEngineError:
         raise HTTPException(status_code=404, detail=f"Unknown engine: {engine_id}")
     except EngineBusyError as error:

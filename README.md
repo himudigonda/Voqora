@@ -82,8 +82,12 @@ a screen.
 | Play / pause | `Command + Shift + /` |
 | Stop | `Command + Shift + ,` |
 | Export the latest clip | `Command + Shift + M` |
+| Speak text on screen | `Command + Shift + 8` |
+| Start / finish dictation | `Command + Shift + 9` |
 
-All four are remappable in Settings -> Shortcuts.
+All are remappable in Settings -> Shortcuts, which also offers unassigned
+shortcuts for speaking the clipboard, pasting the last dictation and
+summarizing a selection.
 
 ## How it works
 

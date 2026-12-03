@@ -23,7 +23,13 @@ struct GeneralSettingsPage: View {
             updatesSection
             setupSection
         }
-        .task { await permissions.refreshAll() }
+        .task {
+            launchManager.refreshLoginItemStatus()
+            await permissions.refreshAll()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            launchManager.refreshLoginItemStatus()
+        }
     }
 
     private var presenceSection: some View {

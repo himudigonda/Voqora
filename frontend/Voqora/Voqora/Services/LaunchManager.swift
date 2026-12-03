@@ -494,6 +494,15 @@ class LaunchManager: ObservableObject {
         }
     }
 
+    func refreshLoginItemStatus() {
+        let status = SMAppService.mainApp.status
+        launchAtLoginIssue = Self.loginItemIssue(for: status)
+        let isEnabled = status == .enabled
+        if isLaunchAtLoginEnabled != isEnabled {
+            isLaunchAtLoginEnabled = isEnabled
+        }
+    }
+
     nonisolated static func loginItemIssue(for status: SMAppService.Status) -> String? {
         status == .requiresApproval ? "Allow Voqora in System Settings → General → Login Items." : nil
     }

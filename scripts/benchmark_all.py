@@ -33,6 +33,7 @@ import requests
 
 BASE_URL = os.environ.get("VOQORA_BACKEND_URL", "").rstrip("/")
 IPC_TOKEN = os.environ.get("VOQORA_IPC_TOKEN", "")
+OUTPUT_DIR = os.environ.get("VOQORA_BENCHMARK_DIR", os.getcwd())
 SESSION = requests.Session()
 if IPC_TOKEN:
     SESSION.headers.update({"X-Voqora-IPC-Token": IPC_TOKEN})
@@ -681,7 +682,7 @@ def main():
     print("\n\nGenerating report...")
     md = generate_markdown(all_results, system_info)
 
-    out_path = "/Users/himudigonda/Desktop/benchmarks.md"
+    out_path = os.path.join(OUTPUT_DIR, "benchmarks.md")
     with open(out_path, "w") as f:
         f.write(md)
 
@@ -690,7 +691,7 @@ def main():
     print(f"   Total results collected:   {len(all_results)}")
 
     # Also dump raw JSON for analysis
-    json_path = "/Users/himudigonda/Desktop/benchmarks_raw.json"
+    json_path = os.path.join(OUTPUT_DIR, "benchmarks_raw.json")
     raw = []
     for r in all_results:
         for run in r.runs:

@@ -88,6 +88,25 @@ final class PermissionsServiceTests: XCTestCase {
         XCTAssertEqual(svc.state(for: .screenRecording), .granted)
     }
 
+    func test_screenRecordingAsksMacOSBeforeOpeningSettings() async {
+        var asked = 0
+        var opened: [URL] = []
+        let svc = PermissionsService(
+            authorizer: PermissionsStubAuthorizer(),
+            screenRecordingProbe: { false },
+            screenRecordingRequest: {
+                asked += 1
+                return false
+            },
+            openURL: { opened.append($0) }
+        )
+
+        await svc.request(.screenRecording)
+
+        XCTAssertEqual(asked, 1)
+        XCTAssertEqual(opened.count, 1)
+    }
+
     func test_deniedKindOpensSettingsInsteadOfRequesting() async {
         let authorizer = PermissionsStubAuthorizer(microphone: .denied, speech: .denied)
         var opened: [URL] = []
