@@ -9,6 +9,8 @@ final class StudioFakePodcastService: PodcastServing {
     var storedScript: Result<PodcastScript, Error> = .failure(PodcastServiceError.notFound("Podcast not found."))
     var blends: [PodcastVoiceBlend] = []
     var holdsScript = false
+    var holdsRender = false
+    var holdsStoredScript = false
     private(set) var writeRequests: [PodcastScriptRequest] = []
     private(set) var credentials: [LLMCredential] = []
     private(set) var renderedScripts: [PodcastScript] = []
@@ -26,11 +28,19 @@ final class StudioFakePodcastService: PodcastServing {
 
     func render(_ script: PodcastScript) async throws -> PodcastRenderReceipt {
         renderedScripts.append(script)
+        while holdsRender {
+            try Task.checkCancellation()
+            try await Task.sleep(nanoseconds: 2_000_000)
+        }
         return try renderResult.get()
     }
 
     func script(forPodcast bookID: String) async throws -> PodcastScript {
         requestedScriptIDs.append(bookID)
+        while holdsStoredScript {
+            try Task.checkCancellation()
+            try await Task.sleep(nanoseconds: 2_000_000)
+        }
         return try storedScript.get()
     }
 
@@ -38,8 +48,10 @@ final class StudioFakePodcastService: PodcastServing {
         blends
     }
 
+    var previewData = Data()
+
     func previewAudio(text _: String, voice _: String) async throws -> Data {
-        Data()
+        previewData
     }
 }
 

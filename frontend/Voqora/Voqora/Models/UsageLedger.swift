@@ -97,7 +97,7 @@ nonisolated struct DayUsage: Codable, Equatable {
     }
 
     var audiobookHours: [Double] {
-        // Days recorded before listeningHours existed only hold merged hours, so the unattributed remainder is split by time share.
+        // Pre-listeningHours days hold only merged hours, so their remainder is split by time share.
         let share = legacyAudiobookShare
         return (0 ..< 24).map { listeningHours[$0] + max(0, hours[$0] - listeningHours[$0]) * share }
     }

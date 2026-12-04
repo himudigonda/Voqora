@@ -210,8 +210,7 @@ final class AudioServiceRenderTests: XCTestCase {
         let before = try await audio.renderForTesting(seconds: 0.5)
         audio.pause()
 
-        // AirPods connect while paused; the engine drops its queued buffers and
-        // the backend keeps streaming the rest of the sentence meanwhile.
+        // A device change while paused drops queued engine buffers; streamed chunks must still play.
         audio.simulateConfigurationChangeForTesting(dropsScheduledBuffers: true)
         audio.playChunk(pcm(seconds: 1, amplitude: 0.8), volume: audio.volume)
         audio.finishStream()

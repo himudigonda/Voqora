@@ -117,6 +117,28 @@ final class InboxStoreTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("items.json").path))
     }
 
+    func test_anIndexThatCannotBeReadIsNeverOverwrittenAndRetryMergesIt() throws {
+        let writer = InboxStore(directory: folder)
+        let saved = try InboxFixtures.addedItem(to: writer, url: "https://example.com/saved")
+        let index = folder.appendingPathComponent("items.json")
+        let original = try Data(contentsOf: index)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: index.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: index.path) }
+
+        let store = InboxStore(directory: folder)
+        let added = try InboxFixtures.addedItem(to: store, url: "https://example.com/new")
+        store.retryPersistence()
+
+        XCTAssertEqual(store.persistenceError, InboxStore.Message.loadFailed)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: index.path)
+        XCTAssertEqual(try Data(contentsOf: index), original)
+
+        store.retryPersistence()
+
+        XCTAssertNil(store.persistenceError)
+        XCTAssertEqual(Set(InboxStore(directory: folder).items.map(\.id)), [saved.id, added.id])
+    }
+
     func test_cleanedCollapsesWhitespaceAndLimitsLength() {
         XCTAssertEqual(InboxStore.cleaned("  a \n b  ", limit: 10), "a b")
         XCTAssertEqual(InboxStore.cleaned("abcdef", limit: 3), "abc")

@@ -2,7 +2,7 @@ import AppKit
 import AVFoundation
 import Combine
 
-/// A completion handler must not take a strong reference: dropping the last one on AVFoundation's queue deallocates the engine there, which traps.
+/// Completion handlers must hold the service weakly; freeing the engine on AVFoundation's queue traps.
 private final nonisolated class AudioServiceReference: @unchecked Sendable {
     weak var service: AudioService?
 
@@ -72,10 +72,7 @@ class AudioService: NSObject, ObservableObject {
     private var scheduledBufferCount = 0
     private var streamScheduledEndFrame: AVAudioFramePosition = 0
     private var nodePrimed = false
-    /// Set when the output device changed while paused: the engine dropped every
-    /// buffer it had queued, so playback must be rebuilt from `lastAudioData` at
-    /// the paused position. Unlike `nodePrimed`, newly streamed chunks must not
-    /// clear it; only `reposition` does.
+    /// Set when the output changed while paused and queued buffers were dropped; only `reposition` clears it.
     private var needsReposition = false
     // AVAudioPlayerNode.stop() resets its sample clock; pause() does not.
     private var timelineOrigin: TimeInterval = 0
@@ -444,8 +441,7 @@ class AudioService: NSObject, ObservableObject {
         lastAudioData.append(chunk)
         duration = max(estimatedDuration, Double(lastAudioData.count / 2) / format.sampleRate)
 
-        // While a reposition is pending the chunk is kept in `lastAudioData` only;
-        // `reposition` schedules everything from the paused position at once.
+        // While a reposition is pending, chunks stay in `lastAudioData`; `reposition` schedules them all.
         guard !isDragging, !needsReposition, let buffer = dataToBuffer(Data(chunk)) else { return }
         if fadeTimer != nil {
         } else if abs(playerNode.volume - volume) > 0.02 {
@@ -751,11 +747,14 @@ class AudioService: NSObject, ObservableObject {
         return Double(lastAudioData.count / 2) / format.sampleRate
     }
 
-    func exportToDesktop() throws -> URL {
+    func exportToDesktop() async throws -> URL {
         let desktop = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0]
         let timestamp = Int(Date().timeIntervalSince1970)
+        let pcmData = lastAudioData
         do {
-            let exportedURL = try Self.writeWAV(pcmData: lastAudioData, to: desktop, timestamp: timestamp)
+            let exportedURL = try await Task.detached(priority: .userInitiated) {
+                try Self.writeWAV(pcmData: pcmData, to: desktop, timestamp: timestamp)
+            }.value
             MetricsService.shared.trackExport(audioSeconds: renderedAudioSeconds)
             UsageStatsStore.shared.recordExport()
             return exportedURL
@@ -766,7 +765,7 @@ class AudioService: NSObject, ObservableObject {
         }
     }
 
-    static func writeWAV(
+    nonisolated static func writeWAV(
         pcmData: Data,
         to directory: URL,
         timestamp: Int,
@@ -791,14 +790,17 @@ class AudioService: NSObject, ObservableObject {
 
         let exportURL = uniqueWAVExportURL(in: directory, timestamp: timestamp, fileManager: fileManager)
         do {
-            try (header + pcmData).write(to: exportURL, options: .atomic)
+            var file = Data(capacity: headerSize + pcmData.count)
+            file.append(header)
+            file.append(pcmData)
+            try file.write(to: exportURL, options: .atomic)
         } catch {
             throw ExportError.couldNotSave
         }
         return exportURL
     }
 
-    private static func uniqueWAVExportURL(in directory: URL, timestamp: Int, fileManager: FileManager) -> URL {
+    private nonisolated static func uniqueWAVExportURL(in directory: URL, timestamp: Int, fileManager: FileManager) -> URL {
         let stem = "Voqora_\(timestamp)"
         var suffix = 1
         var url = directory.appendingPathComponent("\(stem).wav")

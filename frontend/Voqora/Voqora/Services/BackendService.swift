@@ -233,8 +233,7 @@ final class BackendService: NSObject, @unchecked Sendable {
                 let elapsedMs = Int(Date().timeIntervalSince(started) * 1000)
                 VoqoraLog.info("BackendService", "Runtime integrity verified", ["verifyMs": "\(elapsedMs)"])
             }
-            // stop() may have run while the runtime was being verified; launching
-            // now would start a process nothing tracks or terminates.
+            // stop() can run during runtime verification; launching then would leak an untracked process.
             let stillWanted = stateQueue.sync { self.process === p }
             guard stillWanted else {
                 VoqoraLog.info("BackendService", "Launch abandoned: stopped during verification")

@@ -79,7 +79,7 @@ final class VoiceBlendPreviewer: NSObject, ObservableObject, AVAudioPlayerDelega
             let newPlayer = try makePlayer(data)
             newPlayer.delegate = self
             newPlayer.prepareToPlay()
-            guard newPlayer.play() else { throw BackendAPIError.invalidResponse }
+            guard newPlayer.play() else { throw PlaybackDidNotStart() }
             player = newPlayer
             phase = .playing
         } catch {

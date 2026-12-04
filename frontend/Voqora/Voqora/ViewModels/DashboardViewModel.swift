@@ -706,11 +706,13 @@ class DashboardViewModel: ObservableObject {
 
     func exportLastClip() {
         guard audio.canExportLastClip else { return }
-        do {
-            let url = try audio.exportToDesktop()
-            showActionFeedback("Saved \(url.lastPathComponent) to Desktop")
-        } catch {
-            showTransientError(error.localizedDescription)
+        Task {
+            do {
+                let url = try await audio.exportToDesktop()
+                showActionFeedback("Saved \(url.lastPathComponent) to Desktop")
+            } catch {
+                showTransientError(error.localizedDescription)
+            }
         }
     }
 
@@ -741,9 +743,7 @@ class DashboardViewModel: ObservableObject {
         actionFeedback = nil
     }
 
-    /// Offline polls stay fast through a normal cold start (~20 s), then back
-    /// off: a backend that can never start (extraction failed, binary missing)
-    /// otherwise woke the app twice a second forever.
+    /// Offline polls stay at 0.5 s for 40 failures (a ~20 s cold start), then double up to a 30 s cap.
     static let offlineFastPollFailures = 40
 
     static func heartbeatDelay(isOnline: Bool, isBackgrounded: Bool, consecutiveFailures: Int = 0) -> UInt64 {

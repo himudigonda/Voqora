@@ -18,8 +18,11 @@ enum RuntimeEnvironment {
         isRunningTests || ProcessInfo.processInfo.environment["VOQORA_SNAPSHOT_DIR"] != nil
     }
 
+    nonisolated static let testDefaultsSuite = "com.himudigonda.Voqora.tests.host"
+
     nonisolated static func testDefaults() -> UserDefaults {
-        let suite = "com.himudigonda.Voqora.tests.\(ProcessInfo.processInfo.processIdentifier)"
-        return UserDefaults(suiteName: suite)!
+        let defaults = UserDefaults(suiteName: testDefaultsSuite)!
+        defaults.removePersistentDomain(forName: testDefaultsSuite)
+        return defaults
     }
 }

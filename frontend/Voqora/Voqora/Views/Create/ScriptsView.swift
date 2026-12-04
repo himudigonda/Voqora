@@ -116,11 +116,10 @@ struct ScriptsView: View {
                         systemImage: "waveform",
                         trailing: {
                             HStack(spacing: 8) {
-                                Button(studio.openingBookID == book.bookID ? "Opening…" : "Edit Script") {
+                                Button(studio.openingBookID == book.bookID ? "Cancel Opening" : "Edit Script") {
                                     studio.openRenderedPodcast(bookID: book.bookID)
                                 }
                                 .buttonStyle(.voqoraTonal)
-                                .disabled(studio.openingBookID != nil)
                                 Menu {
                                     Button("Show in Library") { vm.showLibrary() }
                                 } label: {

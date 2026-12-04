@@ -152,8 +152,7 @@ struct VoqoraApp: App {
         }
 
         if !runningTests {
-            // The dashboard window may never appear (login item, hidden Dock), so the
-            // backend starts here; the window's own idempotent bootstrap stays harmless.
+            // The dashboard window may never appear (login item, hidden Dock); start the backend here.
             Task { @MainActor [launchInstance, vmInstance] in
                 await launchInstance.prepare()
                 if launchInstance.isReady {

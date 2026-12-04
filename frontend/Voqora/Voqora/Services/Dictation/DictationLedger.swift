@@ -1,8 +1,7 @@
 import Foundation
 
 nonisolated struct DictationLedger: Equatable, Sendable {
-    /// Strictly append-only: live insertion pastes deltas of this string into another app,
-    /// so nothing already in it may ever be rewritten.
+    /// Append-only: live insertion pastes deltas into another app, so committed text is never rewritten.
     private(set) var committed = ""
     private(set) var volatile = ""
     private(set) var uncoveredTail = ""

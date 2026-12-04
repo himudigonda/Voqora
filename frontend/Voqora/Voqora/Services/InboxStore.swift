@@ -33,6 +33,7 @@ final class InboxStore: ObservableObject {
 
     private let directory: URL
     private let fileManager: FileManager
+    private var unreadIndexOnDisk = false
 
     private var indexURL: URL {
         directory.appendingPathComponent(Self.indexFileName)
@@ -129,6 +130,13 @@ final class InboxStore: ObservableObject {
     }
 
     func retryPersistence() {
+        if unreadIndexOnDisk, let data = try? Data(contentsOf: indexURL),
+           let saved = try? JSONDecoder().decode([LossyItem].self, from: data).compactMap(\.item)
+        {
+            unreadIndexOnDisk = false
+            let known = Set(items.map(\.id))
+            items = Array((items + saved.filter { !known.contains($0.id) }).sorted { $0.addedAt > $1.addedAt }.prefix(Self.capacity))
+        }
         saveIndex()
     }
 
@@ -169,6 +177,11 @@ final class InboxStore: ObservableObject {
     }
 
     private func saveIndex() {
+        guard !unreadIndexOnDisk || !fileManager.fileExists(atPath: indexURL.path) else {
+            persistenceError = Message.loadFailed
+            return
+        }
+        unreadIndexOnDisk = false
         do {
             try prepareDirectories()
             try JSONEncoder().encode(items).write(to: indexURL, options: .atomic)
@@ -199,6 +212,7 @@ final class InboxStore: ObservableObject {
             return
         }
         guard let data = try? Data(contentsOf: indexURL) else {
+            unreadIndexOnDisk = true
             persistenceError = Message.loadFailed
             return
         }
@@ -211,7 +225,7 @@ final class InboxStore: ObservableObject {
         } catch {
             let backup = indexURL.deletingPathExtension()
                 .appendingPathExtension("unreadable-\(Int(Date().timeIntervalSince1970)).json")
-            try? fileManager.moveItem(at: indexURL, to: backup)
+            unreadIndexOnDisk = (try? fileManager.moveItem(at: indexURL, to: backup)) == nil
             persistenceError = Message.loadFailed
             VoqoraLog.warn("InboxStore", "Inbox index was unreadable and was set aside", ["failureCode": "inbox_index_unreadable"])
         }

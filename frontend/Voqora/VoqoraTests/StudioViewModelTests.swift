@@ -215,6 +215,45 @@ final class StudioViewModelTests: XCTestCase {
         XCTAssertEqual(studio.drafts.drafts.first?.basedOnBookID, "book-7")
     }
 
+    func test_reopeningAScriptWhileItRendersKeepsTheRenderAndDoesNotRenderTwice() async throws {
+        service.holdsRender = true
+        service.renderResult = .success(StudioFixtures.receipt())
+        let studio = makeStudio()
+        let draft = PodcastDraft(script: StudioFixtures.script())
+        studio.open(draft)
+        let editor = try XCTUnwrap(studio.editor)
+        let render = Task { await editor.render() }
+        await StudioFixtures.waitUntil { editor.renderState == .rendering }
+
+        studio.closeEditor()
+        studio.open(draft)
+        let reopened = try XCTUnwrap(studio.editor)
+        await reopened.render()
+
+        XCTAssertTrue(reopened === editor)
+        XCTAssertEqual(reopened.renderState, .rendering)
+        XCTAssertEqual(service.renderedScripts.count, 1)
+        service.holdsRender = false
+        await render.value
+        XCTAssertEqual(service.renderedScripts.count, 1)
+    }
+
+    func test_editScriptCanBeCancelledAndAnotherOpened() async throws {
+        service.holdsStoredScript = true
+        service.storedScript = .success(StudioFixtures.script(turns: 3))
+        let studio = makeStudio(tab: TabKey.createScripts)
+
+        studio.openRenderedPodcast(bookID: "book-7")
+        studio.openRenderedPodcast(bookID: "book-7")
+        XCTAssertNil(studio.openingBookID)
+        studio.openRenderedPodcast(bookID: "book-8")
+        XCTAssertEqual(studio.openingBookID, "book-8")
+        service.holdsStoredScript = false
+        await StudioFixtures.waitUntil { studio.openingBookID == nil }
+
+        XCTAssertEqual(try XCTUnwrap(studio.editor).basedOnBookID, "book-8")
+    }
+
     func test_openingAMissingPodcastShowsNotice() async {
         let studio = makeStudio()
 

@@ -327,6 +327,49 @@ final class AudiobookViewModelTests: XCTestCase {
         XCTAssertEqual(vm.toast?.kind, .error)
     }
 
+    func test_aFinishedBookLeavesItsProcessingRingWhenTheStreamSaysDone() async {
+        LibraryStubURLProtocol.install { _ in .json(200, "{}") }
+        defer { LibraryStubURLProtocol.reset() }
+        let done = makeBook(id: "book-done", status: "done")
+        let (stream, continuation) = AsyncStream<[String: Any]>.makeStream()
+        let vm = AudiobookViewModel(
+            service: LibraryStubURLProtocol.makeService(),
+            audio: AudioService(startingEngine: false),
+            providers: StudioFixtures.providers(connected: false),
+            subscribeToEvents: { _ in stream },
+            listBooks: { [done] }
+        )
+        vm.subscribe(to: "book-done")
+        vm.applyStatus(bookID: "book-done", status: "tts", pageDone: 10, pageTotal: 10, error: nil)
+
+        continuation.yield(["type": "done"])
+        await waitUntil { vm.processingState["book-done"] == .ready }
+
+        XCTAssertEqual(vm.processingState["book-done"], .ready)
+        continuation.finish()
+    }
+
+    func test_aPollCancelledByLeavingTheLibraryShowsNoError() async {
+        let gate = ListGate()
+        let vm = AudiobookViewModel(
+            audio: AudioService(startingEngine: false),
+            providers: StudioFixtures.providers(connected: false),
+            listBooks: {
+                await gate.wait()
+                throw URLError(.cancelled)
+            }
+        )
+
+        vm.startPolling()
+        await gate.waitUntilWaiting()
+        vm.stopPolling()
+        gate.release()
+        try? await Task.sleep(nanoseconds: 50_000_000)
+
+        XCTAssertNil(vm.toast)
+        XCTAssertFalse(vm.loadFailed)
+    }
+
     func test_aRefreshInFlightDuringDeleteAllDoesNotBringBooksBack() async {
         LibraryStubURLProtocol.install { _ in .json(200, "{}") }
         defer { LibraryStubURLProtocol.reset() }

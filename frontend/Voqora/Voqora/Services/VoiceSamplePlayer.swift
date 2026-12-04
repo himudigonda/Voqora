@@ -24,7 +24,7 @@ final class VoiceSamplePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate
             newPlayer.enableRate = true
             newPlayer.rate = Float(min(2.0, max(0.5, speed)))
             newPlayer.prepareToPlay()
-            newPlayer.play()
+            guard newPlayer.play() else { throw PlaybackDidNotStart() }
             player = newPlayer
             playingVoice = voice
         } catch {
@@ -44,5 +44,11 @@ final class VoiceSamplePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate
             self.player = nil
             self.playingVoice = nil
         }
+    }
+}
+
+nonisolated struct PlaybackDidNotStart: LocalizedError {
+    var errorDescription: String? {
+        "Voqora couldn't start playback."
     }
 }

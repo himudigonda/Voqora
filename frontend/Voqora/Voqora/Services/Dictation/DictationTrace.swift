@@ -151,8 +151,7 @@ final nonisolated class DictationTraceWriter: @unchecked Sendable {
         mirror?(name, includesText ? Self.countingText(in: fields) : recorded)
     }
 
-    /// Fields that can hold dictated words. Matched broadly: a release-build
-    /// trace must never write what the user said unless text capture is on.
+    /// Matched broadly; release traces must never log dictated words unless text capture is on.
     static func carriesUserText(_ key: String) -> Bool {
         let key = key.lowercased()
         return ["text", "partial", "transcript", "utterance", "hypothesis"].contains { key.contains($0) }

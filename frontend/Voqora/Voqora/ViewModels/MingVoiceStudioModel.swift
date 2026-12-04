@@ -263,7 +263,7 @@ final class MingVoiceStudioModel: NSObject, ObservableObject, AVAudioPlayerDeleg
         let newPlayer = try AVAudioPlayer(data: data)
         newPlayer.delegate = self
         newPlayer.prepareToPlay()
-        newPlayer.play()
+        guard newPlayer.play() else { throw PlaybackDidNotStart() }
         player = newPlayer
         playingID = id
     }

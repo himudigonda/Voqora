@@ -24,6 +24,8 @@ final class StudioViewModel: ObservableObject {
     let providers: LLMProviderStore
     private let service: PodcastServing
     private let library: StudioLibraryHooks
+    private var openingTask: Task<Void, Never>?
+    private var renderingEditors: [UUID: PodcastScriptEditor] = [:]
 
     init(
         providers: LLMProviderStore,
@@ -87,7 +89,8 @@ final class StudioViewModel: ObservableObject {
         }
         previewer.stop()
         closeEditorSaving()
-        let editor = PodcastScriptEditor(draft: draft, store: drafts, service: service, library: library)
+        renderingEditors = renderingEditors.filter { $0.value.renderState == .rendering }
+        let editor = renderingEditors.removeValue(forKey: draft.id) ?? PodcastScriptEditor(draft: draft, store: drafts, service: service, library: library)
         if drafts.draft(withID: draft.id) == nil {
             editor.save()
         }
@@ -98,18 +101,27 @@ final class StudioViewModel: ObservableObject {
     }
 
     func openRenderedPodcast(bookID: String) {
-        guard openingBookID == nil else { return }
+        let wasOpening = openingBookID
+        cancelOpening()
+        guard wasOpening != bookID else { return }
         notice = nil
         openingBookID = bookID
-        Task { [weak self] in
+        openingTask = Task { [weak self] in
             await self?.loadRenderedScript(bookID: bookID)
         }
+    }
+
+    func cancelOpening() {
+        openingTask?.cancel()
+        openingTask = nil
+        openingBookID = nil
     }
 
     func deleteDraft(_ id: UUID) {
         if editor?.id == id {
             editor = nil
         }
+        renderingEditors[id] = nil
         drafts.delete(id)
     }
 
@@ -125,6 +137,7 @@ final class StudioViewModel: ObservableObject {
 
     func eraseAllDrafts() throws {
         editor = nil
+        renderingEditors.removeAll()
         try drafts.eraseAll()
     }
 
@@ -161,6 +174,9 @@ final class StudioViewModel: ObservableObject {
         if let editor, editor.hasUnsavedChanges {
             editor.save()
         }
+        if let editor, editor.renderState == .rendering {
+            renderingEditors[editor.id] = editor
+        }
         editor = nil
     }
 
@@ -173,15 +189,20 @@ final class StudioViewModel: ObservableObject {
     }
 
     private func loadRenderedScript(bookID: String) async {
-        defer { openingBookID = nil }
         do {
             let script = try await service.script(forPodcast: bookID)
+            guard !Task.isCancelled, openingBookID == bookID else { return }
+            openingBookID = nil
+            openingTask = nil
             let draft = PodcastDraft(script: script, basedOnBookID: bookID)
             open(draft, ifStillOn: TabKey.createScripts)
             if editor?.id == draft.id {
                 editor?.notice = "Editing a copy. Rendering makes a new podcast and keeps the original."
             }
         } catch {
+            guard !Task.isCancelled, openingBookID == bookID else { return }
+            openingBookID = nil
+            openingTask = nil
             VoqoraLog.warn("Studio", "Podcast script unavailable", ["bookID": bookID, "failureCode": PodcastServiceError.logLabel(for: error)])
             notice = error.localizedDescription
         }

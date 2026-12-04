@@ -148,7 +148,6 @@ enum TextProcessor {
 
     private static let digitWords = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
 
-    /// "253" -> "two hundred fifty-three"; huge digit runs fall back to digit-by-digit.
     private static func wordsFromDigits(_ digits: String) -> String {
         if digits.count <= 15, let n = Int(digits) {
             return words(n)
@@ -160,7 +159,6 @@ enum TextProcessor {
         let irregular = ["one": "first", "two": "second", "three": "third", "five": "fifth",
                          "eight": "eighth", "nine": "ninth", "twelve": "twelfth"]
         let base = words(n)
-        // Only the last word (after a space or hyphen) takes the ordinal form.
         let idx = base.lastIndex(where: { $0 == " " || $0 == "-" }).map { base.index(after: $0) } ?? base.startIndex
         let head = String(base[..<idx])
         var last = String(base[idx...])
@@ -174,7 +172,6 @@ enum TextProcessor {
         return head + last
     }
 
-    /// 1100...2099 read as a year ("nineteen ninety-nine", "twenty twenty-four").
     private static func yearWords(_ y: Int) -> String? {
         guard (1100 ... 2099).contains(y) else { return nil }
         let hi = y / 100, lo = y % 100
@@ -205,7 +202,6 @@ enum TextProcessor {
     ]
 
     private static func normalizeNumbers(_ text: String) -> String {
-        // Version strings like 1.2.3 stay with their own rule.
         var result = text
         if let regex = try? NSRegularExpression(pattern: "\\bv?(\\d+(?:\\.\\d+){2,})\\b") {
             for match in regex.matches(in: result, range: NSRange(result.startIndex..., in: result)).reversed() {

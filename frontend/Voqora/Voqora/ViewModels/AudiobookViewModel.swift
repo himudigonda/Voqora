@@ -254,7 +254,7 @@ final class AudiobookViewModel: ObservableObject {
                 }
             }
         } catch {
-            guard generation == refreshGeneration else { return }
+            guard generation == refreshGeneration, !Task.isCancelled, !error.isCancellation else { return }
             showToast("Could not load library: \(error.localizedDescription)", kind: .error)
             hasLoadedOnce = true
             loadFailed = true
@@ -852,6 +852,9 @@ final class AudiobookViewModel: ObservableObject {
                     let generation = beginCompletionFetch()
                     await refresh()
                     let book = await fetchDetailWithFallback(bookID: bookID)
+                    if let status = (book ?? books.first { $0.bookID == bookID })?.displayStatus {
+                        processingState[bookID] = status
+                    }
                     if let book {
                         applyCompletion(book, generation: generation)
                     }

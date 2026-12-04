@@ -748,9 +748,7 @@ final class DictationController: ObservableObject {
 
     private func finishLiveInsertion(_ text: String) async -> DictationInsertionOutcome {
         guard let current = live else { return .copied }
-        // Text already pasted into the target can't be taken back. If the final transcript no
-        // longer extends it, pasting the whole transcript again would duplicate it in the
-        // user's document, so hand the full text over on the clipboard instead.
+        // Pasted text can't be recalled, so a diverged final transcript is copied, not pasted again.
         guard text.hasPrefix(current.deliveredText) else {
             VoqoraLog.info("Dictation", "Final transcript diverged from live-pasted text; copying instead of re-pasting")
             _ = await dependencies.inserter.insert(text.trimmingCharacters(in: .whitespacesAndNewlines), mode: .copy)

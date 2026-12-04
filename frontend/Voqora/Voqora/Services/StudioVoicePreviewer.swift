@@ -8,11 +8,13 @@ final class StudioVoicePreviewer: NSObject, ObservableObject, AVAudioPlayerDeleg
     @Published private(set) var errorMessage: String?
 
     private let service: PodcastServing
+    private let makePlayer: (Data) throws -> AVAudioPlayer
     private var player: AVAudioPlayer?
     private var loadTask: Task<Void, Never>?
 
-    init(service: PodcastServing) {
+    init(service: PodcastServing, makePlayer: @escaping (Data) throws -> AVAudioPlayer = { try AVAudioPlayer(data: $0) }) {
         self.service = service
+        self.makePlayer = makePlayer
         super.init()
     }
 
@@ -39,7 +41,7 @@ final class StudioVoicePreviewer: NSObject, ObservableObject, AVAudioPlayerDeleg
                 let data = try await service.previewAudio(text: sentence, voice: voice)
                 guard !Task.isCancelled, loadingVoice == voice else { return }
                 loadingVoice = nil
-                start(voice: voice) { try AVAudioPlayer(data: data) }
+                start(voice: voice) { try self.makePlayer(data) }
             } catch is CancellationError {
                 return
             } catch {
@@ -65,7 +67,7 @@ final class StudioVoicePreviewer: NSObject, ObservableObject, AVAudioPlayerDeleg
             let newPlayer = try makePlayer()
             newPlayer.delegate = self
             newPlayer.prepareToPlay()
-            newPlayer.play()
+            guard newPlayer.play() else { throw PlaybackDidNotStart() }
             player = newPlayer
             playingVoice = voice
         } catch {

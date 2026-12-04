@@ -8,8 +8,7 @@ nonisolated struct ParakeetSegment: Equatable, Sendable {
     var speechFrames = 0
 }
 
-/// Short, quiet segments make the model say a stock word ("Okay.", "Yeah.") over a breath, a click
-/// or room tone. A segment with barely any speech in it that comes back as only such a word is dropped.
+/// Parakeet emits stock words for near-silent segments; a lone stock word with little speech is dropped.
 nonisolated enum ParakeetStrayFilter {
     static let maximumStraySpeechFrames = 10
     static let stockWords: Set<String> = [

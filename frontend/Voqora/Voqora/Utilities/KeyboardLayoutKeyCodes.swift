@@ -1,13 +1,7 @@
 import Carbon.HIToolbox
 import CoreGraphics
 
-/// Virtual keycodes for ⌘-shortcuts in the user's current keyboard layout.
-///
-/// Synthesized shortcuts used the ANSI keycodes (0x09 for V, 0x08 for C). Apps
-/// match ⌘-shortcuts by the character the layout produces with ⌘ held, so on
-/// Dvorak keycode 0x09 is ⌘K and on Workman it is ⌘C: Voqora's paste ran
-/// some other command and the transcript never arrived. "Dvorak – QWERTY ⌘"
-/// layouts remap only while ⌘ is held, which the ⌘-modified lookup handles.
+/// Synthesized ⌘-shortcuts need the layout's keycode: ANSI 0x09 is ⌘K on Dvorak and ⌘C on Workman.
 enum KeyboardLayoutKeyCodes {
     static let ansiV: CGKeyCode = 0x09
     static let ansiC: CGKeyCode = 0x08
@@ -20,7 +14,6 @@ enum KeyboardLayoutKeyCodes {
         commandKeyCode(for: "c") ?? ansiC
     }
 
-    /// The keycode that types `character` while ⌘ is held, or nil if no key does.
     static func commandKeyCode(for character: Character) -> CGKeyCode? {
         let target = String(character).lowercased()
         return withCurrentLayout { layout in
@@ -30,7 +23,6 @@ enum KeyboardLayoutKeyCodes {
         } ?? nil
     }
 
-    /// The character `keyCode` produces with ⌘ held in the current layout.
     static func commandCharacter(for keyCode: CGKeyCode) -> String? {
         withCurrentLayout { layout in
             translate(layout, keyCode: keyCode)
@@ -38,8 +30,7 @@ enum KeyboardLayoutKeyCodes {
     }
 
     private static func withCurrentLayout<T>(_ body: (UnsafePointer<UCKeyboardLayout>) -> T) -> T? {
-        // Input methods (Japanese, Chinese) have no Unicode layout data of their
-        // own; the ASCII-capable layout is what their ⌘-shortcuts resolve through.
+        // Input methods have no Unicode layout data; their ⌘-shortcuts resolve through the ASCII layout.
         let sources = [TISCopyCurrentKeyboardLayoutInputSource(), TISCopyCurrentASCIICapableKeyboardLayoutInputSource()]
         for candidate in sources {
             guard let source = candidate?.takeRetainedValue(),
