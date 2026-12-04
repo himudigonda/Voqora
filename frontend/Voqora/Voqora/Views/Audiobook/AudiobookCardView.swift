@@ -63,92 +63,8 @@ struct AudiobookCardView: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilitySummary)
         .accessibilityAddTraits(.isButton)
-        .contextMenu {
-            if let reason = status.failureReason {
-                Button {} label: {
-                    Label(reason, systemImage: "exclamationmark.triangle")
-                }
-                .disabled(true)
-            }
-            if let name = book.cleanedWithName {
-                Button {} label: {
-                    Label("Cleaned with \(name)", systemImage: "sparkles")
-                }
-                .disabled(true)
-            }
-            if status.failureReason != nil || book.cleanedWithName != nil {
-                Divider()
-            }
-            if status.isProcessing {
-                Button { bookVM.cancel(book) } label: {
-                    Label("Cancel Processing", systemImage: "xmark.circle")
-                }
-                Divider()
-            }
-            if case .failed = status {
-                if let provider = book.providerToFix {
-                    Button { bookVM.fixProvider(for: book) } label: {
-                        Label("Fix \(provider.displayName)…", systemImage: "key")
-                    }
-                }
-                Button { bookVM.retry(book) } label: {
-                    Label("Retry", systemImage: "arrow.clockwise")
-                }
-                Divider()
-            }
-            if case .cancelled = status {
-                Button { bookVM.retry(book) } label: {
-                    Label("Restart", systemImage: "arrow.clockwise")
-                }
-                Divider()
-            }
-            if case .needsKey = status {
-                Button { bookVM.resumeNeedsKey(book) } label: {
-                    Label("Resume", systemImage: "play.fill")
-                }
-                Divider()
-            }
-            if case .needsCostApproval = status {
-                Button { showCostApproval = true } label: {
-                    Label("Review cost choice", systemImage: "dollarsign.circle")
-                }
-                Divider()
-            }
-            if status.isReady, !book.failedPages.isEmpty {
-                Button { bookVM.retry(book) } label: {
-                    Label("Retry \(book.failedPages.count) \(book.failedPages.count == 1 ? "Page" : "Pages")", systemImage: "arrow.clockwise")
-                }
-                Divider()
-            }
-            if status.isReady {
-                Menu {
-                    AudiobookExportMenuItems(exports: bookVM.exports, book: book)
-                } label: {
-                    Label("Export", systemImage: "square.and.arrow.up")
-                }
-                Divider()
-            }
-            if book.isPodcast {
-                Button {
-                    studio.openRenderedPodcast(bookID: book.bookID)
-                    vm.selectedTab = TabKey.createScripts
-                } label: {
-                    Label("Edit Script", systemImage: "pencil")
-                }
-                Divider()
-            } else if status.isReady {
-                Button {
-                    studio.startNewPodcast(source: .book(book.bookID))
-                    vm.selectedTab = TabKey.createPodcast
-                } label: {
-                    Label("Make a Podcast…", systemImage: "waveform.and.mic")
-                }
-                Divider()
-            }
-            Button(role: .destructive) { showDeleteConfirmation = true } label: {
-                Label("Delete", systemImage: "trash")
-            }
-        }
+        .contextMenu { cardMenu }
+        .accessibilityActions { cardMenu }
         .confirmationDialog(
             "Delete \"\(prettyTitle)\"?",
             isPresented: $showDeleteConfirmation,
@@ -372,6 +288,94 @@ struct AudiobookCardView: View {
     private var incompleteLabel: String {
         let count = book.failedPages.count
         return "\(count) \(count == 1 ? "page needs" : "pages need") a retry"
+    }
+
+    @ViewBuilder
+    private var cardMenu: some View {
+        if let reason = status.failureReason {
+            Button {} label: {
+                Label(reason, systemImage: "exclamationmark.triangle")
+            }
+            .disabled(true)
+        }
+        if let name = book.cleanedWithName {
+            Button {} label: {
+                Label("Cleaned with \(name)", systemImage: "sparkles")
+            }
+            .disabled(true)
+        }
+        if status.failureReason != nil || book.cleanedWithName != nil {
+            Divider()
+        }
+        if status.isProcessing {
+            Button { bookVM.cancel(book) } label: {
+                Label("Cancel Processing", systemImage: "xmark.circle")
+            }
+            Divider()
+        }
+        if case .failed = status {
+            if let provider = book.providerToFix {
+                Button { bookVM.fixProvider(for: book) } label: {
+                    Label("Fix \(provider.displayName)…", systemImage: "key")
+                }
+            }
+            Button { bookVM.retry(book) } label: {
+                Label("Retry", systemImage: "arrow.clockwise")
+            }
+            Divider()
+        }
+        if case .cancelled = status {
+            Button { bookVM.retry(book) } label: {
+                Label("Restart", systemImage: "arrow.clockwise")
+            }
+            Divider()
+        }
+        if case .needsKey = status {
+            Button { bookVM.resumeNeedsKey(book) } label: {
+                Label("Resume", systemImage: "play.fill")
+            }
+            Divider()
+        }
+        if case .needsCostApproval = status {
+            Button { showCostApproval = true } label: {
+                Label("Review cost choice", systemImage: "dollarsign.circle")
+            }
+            Divider()
+        }
+        if status.isReady, !book.failedPages.isEmpty {
+            Button { bookVM.retry(book) } label: {
+                Label("Retry \(book.failedPages.count) \(book.failedPages.count == 1 ? "Page" : "Pages")", systemImage: "arrow.clockwise")
+            }
+            Divider()
+        }
+        if status.isReady {
+            Menu {
+                AudiobookExportMenuItems(exports: bookVM.exports, book: book)
+            } label: {
+                Label("Export", systemImage: "square.and.arrow.up")
+            }
+            Divider()
+        }
+        if book.isPodcast {
+            Button {
+                studio.openRenderedPodcast(bookID: book.bookID)
+                vm.selectedTab = TabKey.createScripts
+            } label: {
+                Label("Edit Script", systemImage: "pencil")
+            }
+            Divider()
+        } else if status.isReady {
+            Button {
+                studio.startNewPodcast(source: .book(book.bookID))
+                vm.selectedTab = TabKey.createPodcast
+            } label: {
+                Label("Make a Podcast…", systemImage: "waveform.and.mic")
+            }
+            Divider()
+        }
+        Button(role: .destructive) { showDeleteConfirmation = true } label: {
+            Label("Delete", systemImage: "trash")
+        }
     }
 
     private var accessibilitySummary: String {

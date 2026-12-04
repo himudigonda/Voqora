@@ -54,7 +54,6 @@ struct ReadingControlBar: View {
                 NSApp.keyWindow?.toggleFullScreen(nil)
             }
             ReadingBarButton(systemName: "xmark", label: "Close Reading Mode", action: onClose)
-                .keyboardShortcut(.cancelAction)
         }
         .padding(.horizontal, Theme.Space.item)
         .padding(.vertical, Theme.Space.unit + 2)

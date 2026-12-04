@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.1.10] - Internal build (unreleased) - 2026-12-03
+
+### Fixed
+
+- Reopening a podcast script while it renders no longer renders a duplicate
+- Edit Script on a rendered podcast can be cancelled instead of locking the list
+- Regenerating right after Cancel no longer gets "already writing" (429)
+- Voice previews report an error when playback does not start
+- An Inbox index that cannot be read is never overwritten; Try Again merges it back
+- A finished audiobook leaves its progress ring immediately
+- Leaving the Library mid-refresh no longer shows a false load error
+- Opening another book while one is still loading now opens it
+- Escape closes the Reading settings popover, not the whole Reading window
+- Citations no longer jump to an earlier short line that the quote happens to contain
+- An interrupted scrub no longer freezes transcript following
+- Audiobook card actions are reachable with VoiceOver
+- WAV export no longer blocks the main thread
+
 ## [2.1.9] - Internal build (unreleased) - 2026-12-03
 
 ### Fixed

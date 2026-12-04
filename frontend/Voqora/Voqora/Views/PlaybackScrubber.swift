@@ -70,12 +70,11 @@ struct PlaybackScrubber: View {
                             onScrub(next * duration)
                         }
                         .onEnded { value in
-                            guard duration > 0 else { return }
-                            let target = min(availableFraction, max(0, value.location.x / width)) * duration
                             audio.isDragging = false
-                            onCommit(target)
                             onScrub(nil)
                             dragFraction = nil
+                            guard duration > 0 else { return }
+                            onCommit(min(availableFraction, max(0, value.location.x / width)) * duration)
                         }
                 )
                 .onDisappear {

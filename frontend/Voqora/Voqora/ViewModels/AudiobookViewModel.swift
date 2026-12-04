@@ -953,7 +953,7 @@ final class AudiobookViewModel: ObservableObject {
     }
 
     func play(_ book: Audiobook) {
-        guard !isLoadingAudio else { return }
+        guard !isLoadingAudio || pendingPlaybackBookID != book.bookID else { return }
 
         if nowPlaying?.bookID == book.bookID {
             if audio.playbackCompleted {

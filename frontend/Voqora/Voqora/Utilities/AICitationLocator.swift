@@ -15,7 +15,7 @@ nonisolated enum AICitationLocator {
             let text = normalized(line.text)
             guard !text.isEmpty else { return false }
             let paddedText = " \(text) "
-            return paddedText.contains(probe) || paddedQuote.contains(paddedText)
+            return paddedText.contains(probe) || (text.split(separator: " ").count >= 4 && paddedQuote.contains(paddedText))
         }) {
             return match
         }
