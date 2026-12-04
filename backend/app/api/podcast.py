@@ -45,6 +45,7 @@ log = get_logger(__name__)
 _LANGUAGE_CODES = frozenset(language["code"] for language in LANGUAGES)
 _MAX_CONCURRENT_GENERATIONS = 2
 _generation_slots = asyncio.Semaphore(_MAX_CONCURRENT_GENERATIONS)
+_SLOT_WAIT_S = 3.0
 _HOST_COUNTS: dict[str, frozenset[int]] = {
     "deep_dive": frozenset({1, 2}),
     "brief": frozenset({1, 2}),
@@ -249,12 +250,14 @@ async def write_podcast_script(
     source, truncated = await _source_text(req.source)
     brief = req.brief()
     _require_affordable(credential, brief, len(source))
-    if _generation_slots.locked():
+    try:
+        await asyncio.wait_for(_generation_slots.acquire(), _SLOT_WAIT_S)
+    except TimeoutError:
         raise HTTPException(
             status_code=429,
             detail="Voqora is already writing podcast scripts. Try again shortly.",
-        )
-    async with _generation_slots:
+        ) from None
+    try:
         try:
             generated = await run_until_disconnect(
                 request, PodcastGenerator.generate(credential, brief, source), None
@@ -275,6 +278,8 @@ async def write_podcast_script(
             raise HTTPException(
                 status_code=500, detail="Script writing failed. Please try again."
             ) from error
+    finally:
+        _generation_slots.release()
     return ScriptResponse(
         script=generated.script,
         used_notes=generated.used_notes,

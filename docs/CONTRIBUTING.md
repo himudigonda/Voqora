@@ -31,6 +31,22 @@ checksums. Those assets are intentionally ignored by Git.
 | DMG, backend packaging, or shipping | `scripts/` and `docs/release.md` |
 | Public claims | `README.md`, `CHANGELOG.md`, and relevant docs together |
 
+## Developer scripts
+
+These run by hand and are not part of `make verify` or the release flow.
+
+| Script | Use |
+| --- | --- |
+| `scripts/benchmark_all.py` | Kokoro latency and real-time factor across voices, speeds, and text lengths |
+| `scripts/benchmark_api.sh` | Five timed `/speak` requests against a running backend |
+| `scripts/benchmark_stream.py` | Time to the first streamed audio chunk from `/speak` |
+| `backend/benchmarks/micro_profiler.py` | Times each phase inside one Kokoro generation |
+| `scripts/gen_voice_samples.py` | Regenerates the bundled voice preview WAVs from the Kokoro model |
+| `scripts/local_resign_dmg.sh` | Re-signs a local DMG with a self-signed certificate on a Mac with no Apple identity |
+
+The API scripts need `VOQORA_BACKEND_URL` and `VOQORA_IPC_TOKEN` from a
+development backend. Python scripts run from `backend/` with `uv run python`.
+
 ## Before a pull request
 
 1. Explain the user-visible outcome in the pull request.

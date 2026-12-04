@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
@@ -816,6 +817,7 @@ def test_script_endpoint_maps_failures_without_leaking(error, status, fragment):
 async def test_script_endpoint_limits_concurrent_generations(monkeypatch):
     slots = asyncio.Semaphore(1)
     monkeypatch.setattr(podcast_api, "_generation_slots", slots)
+    monkeypatch.setattr(podcast_api, "_SLOT_WAIT_S", 0.05)
     await slots.acquire()
     try:
         response = await asyncio.to_thread(
@@ -854,4 +856,30 @@ async def test_a_disconnected_client_frees_its_generation_slot(monkeypatch):
         2.0,
     )
     assert response.status_code == 499
+    assert not slots.locked()
+
+
+@pytest.mark.asyncio
+async def test_a_slot_freed_moments_later_serves_the_next_request(monkeypatch):
+    slots = asyncio.Semaphore(1)
+    monkeypatch.setattr(podcast_api, "_generation_slots", slots)
+    monkeypatch.setattr(podcast_api, "_script_credential", lambda credential: object())
+    monkeypatch.setattr(podcast_api, "_require_affordable", lambda *args: None)
+
+    async def generation_fails(*args):
+        raise PodcastGenerationError("bad script")
+
+    monkeypatch.setattr(PodcastGenerator, "generate", generation_fails)
+
+    class ConnectedRequest:
+        async def receive(self):
+            await asyncio.Event().wait()
+
+    await slots.acquire()
+    asyncio.get_running_loop().call_later(0.1, slots.release)
+    with pytest.raises(HTTPException) as raised:
+        await podcast_api.write_podcast_script(
+            podcast_api.ScriptRequest(**_request()), ConnectedRequest(), None
+        )
+    assert raised.value.status_code == 502
     assert not slots.locked()
