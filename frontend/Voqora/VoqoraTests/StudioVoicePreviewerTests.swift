@@ -32,3 +32,48 @@ final class StudioVoicePreviewerTests: XCTestCase {
         XCTAssertEqual(previewer.errorMessage, "Voqora couldn't play this voice preview.")
     }
 }
+
+@MainActor
+final class VoicePreviewDeliveryTests: XCTestCase {
+    func test_aBundledVoiceWithCustomDeliveryIsSynthesizedAtThatDelivery() async {
+        let service = StudioFakePodcastService()
+        let previewer = StudioVoicePreviewer(service: service) { try SilentPlayer(data: $0) }
+        let delivery = VoicePreviewDelivery(speed: 1.95, pauseScale: 1.4)
+
+        previewer.play(voice: "af_bella", sentence: "Hello", delivery: delivery)
+        await StudioFixtures.waitUntil { !service.previewRequests.isEmpty }
+
+        XCTAssertEqual(service.previewRequests.map(\.voice), ["af_bella"])
+        XCTAssertEqual(service.previewRequests.first?.delivery, delivery)
+    }
+
+    func test_aBundledVoiceAtStandardDeliveryPlaysTheShippedSample() {
+        let service = StudioFakePodcastService()
+        let previewer = StudioVoicePreviewer(service: service)
+
+        previewer.play(voice: "af_bella", sentence: "Hello", delivery: VoicePreviewDelivery(speed: 1.0, pauseScale: 1.0))
+
+        XCTAssertNil(previewer.loadingVoice)
+        XCTAssertEqual(previewer.playingVoice, "af_bella")
+        previewer.stop()
+    }
+
+    func test_thePreviewRequestSendsSpeedAndPauseScaleOnlyWhenGiven() throws {
+        let withDelivery = try JSONSerialization.jsonObject(with: JSONEncoder().encode(
+            PodcastSpeechPreviewRequest(text: "Hi", voice: "af_bella", delivery: VoicePreviewDelivery(speed: 1.95, pauseScale: 1.4))
+        )) as? [String: Any]
+        XCTAssertEqual(withDelivery?["speed"] as? Double, 1.95)
+        XCTAssertEqual(withDelivery?["pause_scale"] as? Double, 1.4)
+
+        let plain = try JSONSerialization.jsonObject(with: JSONEncoder().encode(
+            PodcastSpeechPreviewRequest(text: "Hi", voice: "af_bella")
+        )) as? [String: Any]
+        XCTAssertEqual(Set(plain?.keys ?? [:].keys), ["text", "voice"])
+    }
+
+    func test_deliveryClampsToTheRangesTheBackendAccepts() {
+        let delivery = VoicePreviewDelivery(speed: 3.0, pauseScale: 0.1)
+        XCTAssertEqual(delivery.speed, 2.0)
+        XCTAssertEqual(delivery.pauseScale, PauseScale.minimum)
+    }
+}

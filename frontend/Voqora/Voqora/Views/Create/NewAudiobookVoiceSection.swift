@@ -12,7 +12,11 @@ struct NewAudiobookVoiceSection: View {
 
     var body: some View {
         FormSection(step: 2, title: "Voice", supporting: "How this audiobook sounds.") {
-            VoicePickerCard(title: "Narration voice", voiceID: $form.voice)
+            VoicePickerCard(
+                title: "Narration voice",
+                voiceID: $form.voice,
+                delivery: VoicePreviewDelivery(speed: form.speed, pauseScale: form.pauseScale)
+            )
             SettingsSliderRow(
                 title: "Narration speed",
                 value: $form.speed,

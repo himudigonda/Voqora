@@ -95,7 +95,11 @@ struct SpeakingVoiceSections: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.section) {
             SettingsSection(title: "Voice", footer: SharedSettingsCopy.voiceFooter) {
-                SettingsVoiceCardRow(title: SharedSettingsCopy.speakingVoiceLabel, voiceID: $vm.selectedVoice)
+                SettingsVoiceCardRow(
+                    title: SharedSettingsCopy.speakingVoiceLabel,
+                    voiceID: $vm.selectedVoice,
+                    delivery: VoicePreviewDelivery(speed: vm.speechSpeed, pauseScale: vm.speechPauseScale)
+                )
                 SettingsSwitchRow(
                     title: SharedSettingsCopy.autoDetectTitle,
                     detail: SharedSettingsCopy.autoDetectDetail,
@@ -160,7 +164,11 @@ struct AudiobookDefaultsSections: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.section) {
             SettingsSection(title: "Narration", footer: SharedSettingsCopy.narrationFooter) {
-                SettingsVoiceCardRow(title: SharedSettingsCopy.narrationVoiceLabel, voiceID: $bookVM.defaultBookVoice)
+                SettingsVoiceCardRow(
+                    title: SharedSettingsCopy.narrationVoiceLabel,
+                    voiceID: $bookVM.defaultBookVoice,
+                    delivery: VoicePreviewDelivery(speed: bookVM.defaultBookSpeed, pauseScale: bookVM.defaultBookPauseScale)
+                )
                 if bookVM.defaultBookVoice != vm.selectedVoice {
                     SettingsButtonRow(
                         title: "Match your speaking voice",

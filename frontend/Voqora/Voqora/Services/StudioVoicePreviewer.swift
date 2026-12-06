@@ -18,19 +18,19 @@ final class StudioVoicePreviewer: NSObject, ObservableObject, AVAudioPlayerDeleg
         super.init()
     }
 
-    func toggle(voice: String, sentence: String) {
+    func toggle(voice: String, sentence: String, delivery: VoicePreviewDelivery? = nil) {
         if playingVoice == voice || loadingVoice == voice {
             stop()
             return
         }
-        play(voice: voice, sentence: sentence)
+        play(voice: voice, sentence: sentence, delivery: delivery)
     }
 
-    func play(voice: String, sentence: String) {
+    func play(voice: String, sentence: String, delivery: VoicePreviewDelivery? = nil) {
         stop()
         errorMessage = nil
         guard !voice.isEmpty else { return }
-        if StudioVoiceCatalog.isBundledSample(voice), let url = Bundle.main.url(forResource: voice, withExtension: "wav") {
+        if delivery?.isStandard ?? true, StudioVoiceCatalog.isBundledSample(voice), let url = Bundle.main.url(forResource: voice, withExtension: "wav") {
             start(voice: voice) { try AVAudioPlayer(contentsOf: url) }
             return
         }
@@ -38,7 +38,7 @@ final class StudioVoicePreviewer: NSObject, ObservableObject, AVAudioPlayerDeleg
         loadTask = Task { [weak self] in
             guard let self else { return }
             do {
-                let data = try await service.previewAudio(text: sentence, voice: voice)
+                let data = try await service.previewAudio(text: sentence, voice: voice, delivery: delivery)
                 guard !Task.isCancelled, loadingVoice == voice else { return }
                 loadingVoice = nil
                 start(voice: voice) { try self.makePlayer(data) }

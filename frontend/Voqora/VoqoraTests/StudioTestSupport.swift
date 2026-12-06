@@ -49,9 +49,11 @@ final class StudioFakePodcastService: PodcastServing {
     }
 
     var previewData = Data()
+    private(set) var previewRequests: [(voice: String, delivery: VoicePreviewDelivery?)] = []
 
-    func previewAudio(text _: String, voice _: String) async throws -> Data {
-        previewData
+    func previewAudio(text _: String, voice: String, delivery: VoicePreviewDelivery?) async throws -> Data {
+        previewRequests.append((voice, delivery))
+        return previewData
     }
 }
 

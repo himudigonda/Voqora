@@ -306,7 +306,37 @@ nonisolated struct PodcastVoiceBlendList: Decodable, Sendable {
     let blends: [PodcastVoiceBlend]
 }
 
+nonisolated struct VoicePreviewDelivery: Equatable, Sendable {
+    static let speedRange: ClosedRange<Double> = 0.5 ... 2.0
+
+    let speed: Double
+    let pauseScale: Double
+
+    init(speed: Double, pauseScale: Double) {
+        self.speed = speed.isFinite ? min(Self.speedRange.upperBound, max(Self.speedRange.lowerBound, speed)) : 1.0
+        self.pauseScale = PauseScale.clamped(pauseScale)
+    }
+
+    var isStandard: Bool {
+        speed == 1.0 && pauseScale == PauseScale.standard
+    }
+}
+
 nonisolated struct PodcastSpeechPreviewRequest: Encodable, Sendable {
     let text: String
     let voice: String
+    var speed: Double?
+    var pauseScale: Double?
+
+    init(text: String, voice: String, delivery: VoicePreviewDelivery? = nil) {
+        self.text = text
+        self.voice = voice
+        speed = delivery?.speed
+        pauseScale = delivery?.pauseScale
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case text, voice, speed
+        case pauseScale = "pause_scale"
+    }
 }

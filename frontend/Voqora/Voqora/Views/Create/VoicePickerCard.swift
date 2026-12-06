@@ -32,6 +32,7 @@ struct VoicePickerCard: View {
     @Binding var voiceID: String
     var scope: VoicePickerScope
     var style: Style
+    var delivery: VoicePreviewDelivery?
 
     @EnvironmentObject var vm: DashboardViewModel
     @Environment(\.voqoraTheme) private var theme
@@ -39,11 +40,12 @@ struct VoicePickerCard: View {
     @StateObject private var previewer = StudioVoicePreviewer(service: PodcastService())
     @State private var isChoosing = false
 
-    init(title: String, voiceID: Binding<String>, scope: VoicePickerScope = .everything, style: Style = .inline) {
+    init(title: String, voiceID: Binding<String>, scope: VoicePickerScope = .everything, style: Style = .inline, delivery: VoicePreviewDelivery? = nil) {
         self.title = title
         _voiceID = voiceID
         self.scope = scope
         self.style = style
+        self.delivery = delivery
     }
 
     private var descriptor: VoicePickerDescriptor {
@@ -90,6 +92,7 @@ struct VoicePickerCard: View {
                             selection: $voiceID,
                             scope: scope,
                             previewer: previewer,
+                            delivery: delivery,
                             dismiss: { isChoosing = false }
                         )
                         .environmentObject(vm)
@@ -112,11 +115,12 @@ struct VoicePickerCard: View {
         }
         .onDisappear { previewer.stop() }
         .onChange(of: voiceID) { _, _ in previewer.stop() }
+        .onChange(of: delivery) { _, _ in previewer.stop() }
     }
 
     private var sampleButton: some View {
         Button {
-            previewer.toggle(voice: voiceID, sentence: DashboardViewModel.sampleSentence(forVoice: voiceID))
+            previewer.toggle(voice: voiceID, sentence: DashboardViewModel.sampleSentence(forVoice: voiceID), delivery: delivery)
         } label: {
             if isLoading {
                 ProgressView().controlSize(.small)
@@ -135,6 +139,7 @@ private struct VoiceBrowserPopover: View {
     @Binding var selection: String
     let scope: VoicePickerScope
     @ObservedObject var previewer: StudioVoicePreviewer
+    let delivery: VoicePreviewDelivery?
     let dismiss: () -> Void
 
     @EnvironmentObject var vm: DashboardViewModel
@@ -222,7 +227,7 @@ private struct VoiceBrowserPopover: View {
             }
             .buttonStyle(.plain)
             Button {
-                previewer.toggle(voice: entry.id, sentence: DashboardViewModel.sampleSentence(forVoice: entry.id))
+                previewer.toggle(voice: entry.id, sentence: DashboardViewModel.sampleSentence(forVoice: entry.id), delivery: delivery)
             } label: {
                 if previewer.loadingVoice == entry.id {
                     ProgressView().controlSize(.small)

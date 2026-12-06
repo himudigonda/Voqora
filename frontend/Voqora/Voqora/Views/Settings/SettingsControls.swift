@@ -119,11 +119,12 @@ struct SettingsValueRow<Control: View>: View {
 struct SettingsVoiceCardRow: View {
     let title: String
     @Binding var voiceID: String
+    var delivery: VoicePreviewDelivery?
 
     @Environment(\.voqoraTheme) private var theme
 
     var body: some View {
-        VoicePickerCard(title: title, voiceID: $voiceID)
+        VoicePickerCard(title: title, voiceID: $voiceID, delivery: delivery)
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(theme.surfaceContainer, in: RoundedRectangle(cornerRadius: Theme.Shape.md, style: .continuous))

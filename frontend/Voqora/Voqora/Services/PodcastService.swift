@@ -96,7 +96,7 @@ protocol PodcastServing: AnyObject {
     func render(_ script: PodcastScript) async throws -> PodcastRenderReceipt
     func script(forPodcast bookID: String) async throws -> PodcastScript
     func voiceBlends() async throws -> [PodcastVoiceBlend]
-    func previewAudio(text: String, voice: String) async throws -> Data
+    func previewAudio(text: String, voice: String, delivery: VoicePreviewDelivery?) async throws -> Data
 }
 
 final class PodcastService: PodcastServing {
@@ -140,11 +140,11 @@ final class PodcastService: PodcastServing {
         return try await decode(PodcastVoiceBlendList.self, from: perform(request)).blends
     }
 
-    func previewAudio(text: String, voice: String) async throws -> Data {
+    func previewAudio(text: String, voice: String, delivery: VoicePreviewDelivery?) async throws -> Data {
         var request = try jsonRequest(
             path: "speak",
             method: "POST",
-            body: PodcastSpeechPreviewRequest(text: text, voice: voice),
+            body: PodcastSpeechPreviewRequest(text: text, voice: voice, delivery: delivery),
             timeout: Self.previewTimeout
         )
         request.setValue("audio/wav", forHTTPHeaderField: "Accept")
