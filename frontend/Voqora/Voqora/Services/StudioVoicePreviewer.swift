@@ -8,12 +8,18 @@ final class StudioVoicePreviewer: NSObject, ObservableObject, AVAudioPlayerDeleg
     @Published private(set) var errorMessage: String?
 
     private let service: PodcastServing
+    private let mingSamples: MingVoiceServing?
     private let makePlayer: (Data) throws -> AVAudioPlayer
     private var player: AVAudioPlayer?
     private var loadTask: Task<Void, Never>?
 
-    init(service: PodcastServing, makePlayer: @escaping (Data) throws -> AVAudioPlayer = { try AVAudioPlayer(data: $0) }) {
+    init(
+        service: PodcastServing,
+        mingSamples: MingVoiceServing? = nil,
+        makePlayer: @escaping (Data) throws -> AVAudioPlayer = { try AVAudioPlayer(data: $0) }
+    ) {
         self.service = service
+        self.mingSamples = mingSamples
         self.makePlayer = makePlayer
         super.init()
     }
@@ -34,11 +40,16 @@ final class StudioVoicePreviewer: NSObject, ObservableObject, AVAudioPlayerDeleg
             start(voice: voice) { try AVAudioPlayer(contentsOf: url) }
             return
         }
+        let fetch: () async throws -> Data = if delivery?.isStandard ?? true, SpeechEngineID.isMingVoice(voice), let mingSamples {
+            { try await mingSamples.sample(id: voice) }
+        } else {
+            { [service] in try await service.previewAudio(text: sentence, voice: voice, delivery: delivery) }
+        }
         loadingVoice = voice
         loadTask = Task { [weak self] in
             guard let self else { return }
             do {
-                let data = try await service.previewAudio(text: sentence, voice: voice, delivery: delivery)
+                let data = try await fetch()
                 guard !Task.isCancelled, loadingVoice == voice else { return }
                 loadingVoice = nil
                 start(voice: voice) { try self.makePlayer(data) }

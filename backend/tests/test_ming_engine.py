@@ -23,7 +23,12 @@ from app.services.ming_engine import (
 from app.services.ming_installer import MingInstaller
 from app.services.pronunciation import EMPTY_RULES, pronunciations
 from app.services.tts import segment_pause_seconds
-from app.services.voices import is_known_voice, is_kokoro_voice, resolve_voice
+from app.services.voices import (
+    is_known_voice,
+    is_kokoro_voice,
+    ming_spec,
+    resolve_voice,
+)
 
 VOICE = "ming:US_James"
 SPEECH_SAMPLES_24K = round(0.1 * 24000)
@@ -905,3 +910,17 @@ async def test_other_engines_ignore_delivery():
             )
         ]
     assert "delivery" not in seen
+
+
+@pytest.mark.asyncio
+async def test_a_cached_builtin_reference_is_served_without_starting_the_worker(worker):
+    first = await MingEngine.prepare_reference(ming_spec(VOICE))
+    MingEngine.unload()
+    assert not MingEngine.is_loaded()
+
+    second = await MingEngine.prepare_reference(ming_spec(VOICE))
+
+    assert second.wav_path == first.wav_path
+    assert not MingEngine.is_loaded()
+    references = [r for r in worker_requests(worker) if r["op"] == "ip_reference"]
+    assert len(references) == 1

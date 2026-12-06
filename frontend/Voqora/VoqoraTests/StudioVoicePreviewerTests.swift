@@ -77,3 +77,51 @@ final class VoicePreviewDeliveryTests: XCTestCase {
         XCTAssertEqual(delivery.pauseScale, PauseScale.minimum)
     }
 }
+
+private final class SampleRecordingMingService: MingVoiceServing {
+    var sampleData = Data()
+    private(set) var sampledIDs: [String] = []
+
+    func design(_: MingVoiceDesignRequest) async throws -> SpeechEngineVoice {
+        throw CancellationError()
+    }
+
+    func clone(_: MingVoiceCloneRequest) async throws -> SpeechEngineVoice {
+        throw CancellationError()
+    }
+
+    func delete(id _: String) async throws {}
+
+    func sample(id: String) async throws -> Data {
+        sampledIDs.append(id)
+        return sampleData
+    }
+}
+
+@MainActor
+final class MingVoicePreviewTests: XCTestCase {
+    func test_aMingVoiceAtStandardDeliveryPlaysItsCachedSampleInsteadOfRendering() async {
+        let service = StudioFakePodcastService()
+        let ming = SampleRecordingMingService()
+        let previewer = StudioVoicePreviewer(service: service, mingSamples: ming) { try SilentPlayer(data: $0) }
+
+        previewer.play(voice: "ming:US_Emma", sentence: "Hello")
+        await StudioFixtures.waitUntil { !ming.sampledIDs.isEmpty }
+
+        XCTAssertEqual(ming.sampledIDs, ["ming:US_Emma"])
+        XCTAssertTrue(service.previewRequests.isEmpty)
+    }
+
+    func test_aMingVoiceWithCustomDeliveryIsRenderedAtThatDelivery() async {
+        let service = StudioFakePodcastService()
+        let ming = SampleRecordingMingService()
+        let previewer = StudioVoicePreviewer(service: service, mingSamples: ming) { try SilentPlayer(data: $0) }
+        let delivery = VoicePreviewDelivery(speed: 1.4, pauseScale: 1.4)
+
+        previewer.play(voice: "ming:US_Emma", sentence: "Hello", delivery: delivery)
+        await StudioFixtures.waitUntil { !service.previewRequests.isEmpty }
+
+        XCTAssertTrue(ming.sampledIDs.isEmpty)
+        XCTAssertEqual(service.previewRequests.first?.delivery, delivery)
+    }
+}

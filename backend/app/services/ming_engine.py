@@ -533,7 +533,22 @@ class MingEngine:
         return truncate_runaway(audio, limit_seconds)
 
     @classmethod
+    def cached_builtin_reference(cls, voice_id: str) -> Reference | None:
+        if ming_voices.get(voice_id) is not None:
+            return None
+        record = roster_record(voice_id)
+        if record is None:
+            return None
+        wav_path, text_path = cls._builtin_reference_paths(invocation_name(record))
+        if not (wav_path.is_file() and text_path.is_file()):
+            return None
+        return Reference(wav_path, text_path.read_text(encoding="utf-8"))
+
+    @classmethod
     async def prepare_reference(cls, spec: VoiceSpec) -> Reference:
+        cached = cls.cached_builtin_reference(spec.id)
+        if cached is not None:
+            return cached
         cls._active_generations += 1
         try:
             await cls.ensure_loaded()

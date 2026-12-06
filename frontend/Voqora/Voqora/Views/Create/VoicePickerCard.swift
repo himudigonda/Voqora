@@ -37,7 +37,7 @@ struct VoicePickerCard: View {
     @EnvironmentObject var vm: DashboardViewModel
     @Environment(\.voqoraTheme) private var theme
     @ObservedObject private var blendStore = VoiceBlendStore.shared
-    @StateObject private var previewer = StudioVoicePreviewer(service: PodcastService())
+    @StateObject private var previewer = StudioVoicePreviewer(service: PodcastService(), mingSamples: MingVoiceService())
     @State private var isChoosing = false
 
     init(title: String, voiceID: Binding<String>, scope: VoicePickerScope = .everything, style: Style = .inline, delivery: VoicePreviewDelivery? = nil) {
@@ -227,7 +227,11 @@ private struct VoiceBrowserPopover: View {
             }
             .buttonStyle(.plain)
             Button {
-                previewer.toggle(voice: entry.id, sentence: DashboardViewModel.sampleSentence(forVoice: entry.id), delivery: delivery)
+                previewer.toggle(
+                    voice: entry.id,
+                    sentence: DashboardViewModel.sampleSentence(forVoice: entry.id),
+                    delivery: SpeechEngineID.isMingVoice(entry.id) ? nil : delivery
+                )
             } label: {
                 if previewer.loadingVoice == entry.id {
                     ProgressView().controlSize(.small)
