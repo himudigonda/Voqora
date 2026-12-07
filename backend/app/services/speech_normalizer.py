@@ -329,19 +329,29 @@ def _time_sub(m: re.Match) -> str:
     h, mi = int(hh), int(mm)
     if mi > 59 or (ss and int(ss) > 59) or (h > 24 and not ss):
         return m.group(0)
-    if ss:
+    if ss and not ap:
         parts = [(h, "hour"), (mi, "minute"), (int(ss), "second")]
         said = [
             f"{int_to_words(v)} {unit}{'' if v == 1 else 's'}" for v, unit in parts if v
         ]
         return ", ".join(said) if said else "zero seconds"
-    suffix = f" {ap.upper()} M{_kept_stop(m)}" if ap else ""
     if ap and not (1 <= h <= 12):
         return m.group(0)
+    suffix = f" {ap.upper()} M{_kept_stop(m)}" if ap else ""
+    seconds = int(ss) if ss else 0
+    tail = (
+        f" and {int_to_words(seconds)} second{'' if seconds == 1 else 's'}"
+        if seconds
+        else ""
+    )
     if mi == 0:
-        return f"{int_to_words(h)} o'clock" if not ap else f"{int_to_words(h)}{suffix}"
+        return (
+            f"{int_to_words(h)} o'clock"
+            if not ap
+            else f"{int_to_words(h)}{tail}{suffix}"
+        )
     minutes = f"oh {int_to_words(mi)}" if mi < 10 else int_to_words(mi)
-    return f"{int_to_words(h)} {minutes}{suffix}"
+    return f"{int_to_words(h)} {minutes}{tail}{suffix}"
 
 
 _AMPM_RE = re.compile(r"(?<![\w.])(\d{1,2})\s?([AaPp])\.?[Mm]\.?(?![A-Za-z])")
@@ -698,7 +708,10 @@ _ROMAN_ORDINAL_RE = re.compile(
 
 
 def _roman_cardinal_sub(m: re.Match) -> str:
-    return f"{m.group(1)} {int_to_words(_roman_to_int(m.group(2)))}"
+    numeral = m.group(2)
+    if numeral in {"C", "D", "L", "M"}:
+        return m.group(0)
+    return f"{m.group(1)} {int_to_words(_roman_to_int(numeral))}"
 
 
 def _roman_ordinal_sub(m: re.Match) -> str:
@@ -829,6 +842,11 @@ _PREFIX_CURRENCY_WORDS = {
     "SGD": ("Singapore dollar", "Singapore dollars"),
 }
 _NO_MINOR_UNIT = {"JPY", "KRW"}
+_MINOR_UNIT_WORDS = {
+    "GBP": ("penny", "pence"),
+    "INR": ("paisa", "paise"),
+    "RS": ("paisa", "paise"),
+}
 
 
 def _prefix_currency_sub(m: re.Match) -> str:
@@ -840,7 +858,8 @@ def _prefix_currency_sub(m: re.Match) -> str:
     )
     if m.group(3) and int(m.group(3).ljust(2, "0")) > 0 and code not in _NO_MINOR_UNIT:
         cents = int(m.group(3).ljust(2, "0"))
-        out += f" and {int_to_words(cents)} cent{'' if cents == 1 else 's'}"
+        cent1, centn = _MINOR_UNIT_WORDS.get(code, ("cent", "cents"))
+        out += f" and {int_to_words(cents)} {cent1 if cents == 1 else centn}"
     return out
 
 
@@ -1086,8 +1105,10 @@ def _normalize_once(text: str) -> str:
     t = _IPV4_RE.sub(_ipv4_sub, t)
     t = _VERSION_RE.sub(_version_sub, t)
     t = _V_VERSION_RE.sub(
-        lambda m: "version "
-        + " point ".join(_digits_to_words(x) for x in m.group(1).split(".")),
+        lambda m: (
+            "version "
+            + " point ".join(_digits_to_words(x) for x in m.group(1).split("."))
+        ),
         t,
     )
     t = _DECIMAL_RE.sub(_decimal_sub, t)

@@ -112,7 +112,7 @@ class PrewarmRequest(BaseModel):
         # Normalize exactly as SpeakRequest, or the lookahead cache key misses.
         if value is None:
             return None
-        return strip_markdown_for_narration(value)
+        return strip_markdown_for_narration(value.strip())
 
     voice: str | None = Field(default=None, max_length=_MAX_VOICE_ID_CHARS)
     speed: float | None = Field(default=None, ge=MIN_ENGINE_SPEED, le=MAX_ENGINE_SPEED)

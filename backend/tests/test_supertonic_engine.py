@@ -14,7 +14,7 @@ from supertonic_fakes import FakeSupertonic, mark_installed
 from app.main import app
 from app.services import supertonic_catalog as catalog
 from app.services import supertonic_engine
-from app.services.engine_errors import EngineNotInstalledError
+from app.services.engine_errors import EngineNotInstalledError, EngineWorkerError
 from app.services.pronunciation import pronunciations
 from app.services.supertonic_engine import SupertonicEngine, clamp_speed, resample
 from app.services.supertonic_installer import SupertonicInstaller
@@ -242,6 +242,32 @@ async def test_engine_is_busy_while_loading(monkeypatch):
     release.set()
     await task
     assert not SupertonicEngine.is_busy()
+
+
+@pytest.mark.asyncio
+async def test_waiter_on_a_failed_cold_load_raises_instead_of_returning(monkeypatch):
+    monkeypatch.setattr(SupertonicEngine, "_model", None)
+    monkeypatch.setattr(SupertonicEngine, "_is_initializing", True)
+    monkeypatch.setattr(SupertonicEngine, "_load_event", asyncio.Event())
+    waiter = asyncio.create_task(SupertonicEngine.ensure_loaded())
+    await asyncio.sleep(0)
+    monkeypatch.setattr(SupertonicEngine, "_is_initializing", False)
+    SupertonicEngine._load_event.set()
+    with pytest.raises(EngineWorkerError, match="Supertonic failed to load"):
+        await waiter
+
+
+@pytest.mark.asyncio
+async def test_waiter_on_a_successful_cold_load_returns(monkeypatch):
+    monkeypatch.setattr(SupertonicEngine, "_model", None)
+    monkeypatch.setattr(SupertonicEngine, "_is_initializing", True)
+    monkeypatch.setattr(SupertonicEngine, "_load_event", asyncio.Event())
+    waiter = asyncio.create_task(SupertonicEngine.ensure_loaded())
+    await asyncio.sleep(0)
+    monkeypatch.setattr(SupertonicEngine, "_model", FakeSupertonic())
+    monkeypatch.setattr(SupertonicEngine, "_is_initializing", False)
+    SupertonicEngine._load_event.set()
+    await waiter
 
 
 @pytest.mark.asyncio

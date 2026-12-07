@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import tempfile
 
+import pytest
 from docx import Document
 
 from app.services.text_extractor import _WORDS_PER_PAGE, TextExtractor
@@ -91,6 +92,38 @@ def test_txt_and_md_read_verbatim():
             with open(path, "w", encoding="utf-8") as f:
                 f.write(content)
             assert TextExtractor.read_text(path) == content
+
+
+def test_cp1252_text_is_decoded_not_replaced(tmp_path):
+    path = tmp_path / "legacy.txt"
+    path.write_bytes(b"Caf\xe9 r\xe9sum\xe9\n" * 50)
+    assert TextExtractor.read_text(str(path)) == "Café résumé\n" * 50
+
+
+def test_utf8_bom_is_not_kept_in_the_text(tmp_path):
+    path = tmp_path / "bom.txt"
+    path.write_bytes("\ufeffHello café".encode("utf-8"))
+    assert TextExtractor.read_text(str(path)) == "Hello café"
+
+
+def test_utf16_bom_text_is_decoded(tmp_path):
+    path = tmp_path / "wide.txt"
+    path.write_bytes("Hello café".encode("utf-16"))
+    assert TextExtractor.read_text(str(path)) == "Hello café"
+
+
+def test_legacy_markdown_headings_keep_their_characters(tmp_path):
+    path = tmp_path / "legacy.md"
+    path.write_bytes(b"# Caf\xe9\n\nBody text.")
+    headings = TextExtractor.read_outline(str(path))
+    assert [heading["title"] for heading in headings] == ["Café"]
+
+
+def test_file_with_nul_bytes_is_rejected_as_binary(tmp_path):
+    path = tmp_path / "blob.txt"
+    path.write_bytes(b"\x00\x01\x02" * 100 + b"hello")
+    with pytest.raises(ValueError, match="doesn't look like readable text"):
+        TextExtractor.read_text(str(path))
 
 
 def test_text_cover_renders_title_and_first_page_on_paper(monkeypatch, tmp_path):

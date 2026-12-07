@@ -11,13 +11,16 @@ Three groups of invariants:
 
 from __future__ import annotations
 
+import asyncio
 import concurrent.futures
+import threading
 import time
 from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
 
+from app.services.engine_errors import EngineWorkerError
 from app.services.tts import TTSEngine
 
 # ---------------------------------------------------------------------------
@@ -33,11 +36,13 @@ def _reset_engine():
         TTSEngine._is_initializing,
         TTSEngine._last_request_time,
         TTSEngine._IDLE_TIMEOUT,
+        TTSEngine._active_generations,
     )
     TTSEngine._model = None
     TTSEngine._executor = None
     TTSEngine._is_initializing = False
     TTSEngine._last_request_time = 0.0
+    TTSEngine._active_generations = 0
     TTSEngine._lookahead_cache.clear()
     yield
     (
@@ -46,6 +51,7 @@ def _reset_engine():
         TTSEngine._is_initializing,
         TTSEngine._last_request_time,
         TTSEngine._IDLE_TIMEOUT,
+        TTSEngine._active_generations,
     ) = saved
     TTSEngine._lookahead_cache.clear()
 
@@ -330,3 +336,97 @@ def test_long_text_of_lowercase_sentences_splits_in_linear_time() -> None:
     segments = TTSEngine._split_segments(text)
     assert time.perf_counter() - started < 0.5
     assert segments
+
+
+# ===========================================================================
+# 4. in-flight generation guard and cold-load waiters
+# ===========================================================================
+
+
+class _StopWatcher(Exception):
+    pass
+
+
+async def _run_idle_watcher_one_tick(monkeypatch) -> None:
+    ticks: list[float] = []
+
+    async def one_tick_sleep(seconds):
+        ticks.append(seconds)
+        if len(ticks) > 1:
+            raise _StopWatcher
+
+    monkeypatch.setattr(asyncio, "sleep", one_tick_sleep)
+    with pytest.raises(_StopWatcher):
+        await TTSEngine.idle_watcher()
+
+
+@pytest.mark.asyncio
+async def test_generation_marks_engine_busy_until_the_stream_closes():
+    mock_model = MagicMock()
+    mock_model.create.return_value = (np.ones(100), None)
+    TTSEngine._model = mock_model
+    TTSEngine._executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+
+    stream = TTSEngine.generate("One here. Two here.", "af_bella", 1.0)
+    await anext(stream)
+    assert TTSEngine.is_busy()
+    await stream.aclose()
+    assert not TTSEngine.is_busy()
+
+
+@pytest.mark.asyncio
+async def test_idle_watcher_keeps_model_while_a_stalled_generation_is_in_flight(
+    monkeypatch,
+):
+    entered = threading.Event()
+    release = threading.Event()
+
+    def stalled_create(text, voice, speed, lang):
+        entered.set()
+        release.wait(5)
+        return np.ones(100, dtype=np.float32), None
+
+    TTSEngine._model = MagicMock()
+    TTSEngine._executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    stream = None
+    first = None
+    try:
+        with patch.object(TTSEngine, "_create_bounded", side_effect=stalled_create):
+            stream = TTSEngine.generate("Hello world.", "af_bella", 1.0)
+            first = asyncio.create_task(anext(stream))
+            assert await asyncio.to_thread(entered.wait, 5)
+            TTSEngine._last_request_time = 1.0
+            await _run_idle_watcher_one_tick(monkeypatch)
+            assert TTSEngine._model is not None
+    finally:
+        release.set()
+        if first is not None:
+            await first
+        if stream is not None:
+            await stream.aclose()
+
+
+@pytest.mark.asyncio
+async def test_waiter_on_a_failed_cold_load_raises_instead_of_returning(monkeypatch):
+    TTSEngine._model = None
+    monkeypatch.setattr(TTSEngine, "_is_initializing", True)
+    monkeypatch.setattr(TTSEngine, "_load_event", asyncio.Event())
+    waiter = asyncio.create_task(TTSEngine.ensure_loaded())
+    await asyncio.sleep(0)
+    monkeypatch.setattr(TTSEngine, "_is_initializing", False)
+    TTSEngine._load_event.set()
+    with pytest.raises(EngineWorkerError, match="Kokoro failed to load"):
+        await waiter
+
+
+@pytest.mark.asyncio
+async def test_waiter_on_a_successful_cold_load_returns(monkeypatch):
+    TTSEngine._model = None
+    monkeypatch.setattr(TTSEngine, "_is_initializing", True)
+    monkeypatch.setattr(TTSEngine, "_load_event", asyncio.Event())
+    waiter = asyncio.create_task(TTSEngine.ensure_loaded())
+    await asyncio.sleep(0)
+    TTSEngine._model = MagicMock()
+    monkeypatch.setattr(TTSEngine, "_is_initializing", False)
+    TTSEngine._load_event.set()
+    await waiter

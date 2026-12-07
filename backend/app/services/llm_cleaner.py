@@ -405,6 +405,12 @@ class LLMCleaner:
     @staticmethod
     def _require_complete(resp: Any) -> None:
         candidates = getattr(resp, "candidates", None) or []
+        if not candidates and not (getattr(resp, "text", None) or "").strip():
+            feedback = getattr(resp, "prompt_feedback", None)
+            block = getattr(feedback, "block_reason", None)
+            raise LLMIncompleteError(
+                f"Gemini returned no text: {getattr(block, 'name', block) or 'no candidates'}"
+            )
         reason = getattr(candidates[0], "finish_reason", None) if candidates else None
         if reason is not None and reason != types.FinishReason.STOP:
             raise LLMIncompleteError(

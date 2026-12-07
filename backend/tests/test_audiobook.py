@@ -1032,12 +1032,16 @@ async def test_concat_logs_warning_when_created_at_unparseable(caplog):
     )
     AudiobookStore.write_meta(bid, meta)
     _write_clean_pages(bid, ["Page 1 content."])
-    with patch(
-        "app.services.audiobook_service.EngineManager.ensure_loaded",
-        new=AsyncMock(return_value=None),
-    ), patch("app.services.audiobook_service.EngineManager.touch"), patch(
-        "app.services.audiobook_service.EngineManager.generate",
-        side_effect=_mock_generate_yielding,
+    with (
+        patch(
+            "app.services.audiobook_service.EngineManager.ensure_loaded",
+            new=AsyncMock(return_value=None),
+        ),
+        patch("app.services.audiobook_service.EngineManager.touch"),
+        patch(
+            "app.services.audiobook_service.EngineManager.generate",
+            side_effect=_mock_generate_yielding,
+        ),
     ):
         await AudiobookService._phase_tts(bid, AudiobookStore.read_meta(bid))
 
@@ -1512,6 +1516,28 @@ def test_audio_range_invalid_returns_416():
     assert response.status_code == 416
 
 
+def test_audio_range_end_past_eof_is_clamped():
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    client = TestClient(app)
+    bid = AudiobookStore.create_book("Test.pdf")
+    AudiobookStore.write_meta(
+        bid,
+        AudiobookStore.initial_meta(
+            bid, "Test.pdf", 1, "kokoro", "af_bella", 1.0, {"cost_usd": 0.0}
+        ),
+    )
+    with open(AudiobookStore.audio_path(bid), "wb") as f:
+        f.write(b"x" * 100)
+
+    response = client.get(f"/audiobook/{bid}/audio", headers={"Range": "bytes=50-500"})
+    assert response.status_code == 206
+    assert response.headers["Content-Range"] == "bytes 50-99/100"
+    assert len(response.content) == 50
+
+
 # ---------- Phase 2: cancel ----------
 
 
@@ -1846,6 +1872,60 @@ async def test_cancel_plus_immediate_delete_does_not_resurrect_zombie_row(monkey
     assert all(
         b["book_id"] != bid for b in AudiobookStore.list_books()
     ), "a straggler clean_one task resurrected the deleted book's DB row"
+
+
+@pytest.mark.asyncio
+async def test_phase_clean_cancels_in_flight_pages_when_the_pipeline_is_cancelled(
+    monkeypatch,
+):
+    from app.services import llm_cleaner as _gc
+
+    bid = AudiobookStore.create_book("Test.pdf")
+    meta = AudiobookStore.initial_meta(
+        bid, "Test.pdf", 2, "kokoro", "af_bella", 1.0, {"cost_usd": 0.0}
+    )
+    meta["uses_gemini_cleanup"] = True
+    AudiobookStore.write_meta(bid, meta)
+    for n in (1, 2):
+        path = AudiobookStore.page_raw_path(bid, n)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write("x" * 200)
+
+    started: list[int] = []
+    cancelled: list[int] = []
+    never = asyncio.Event()
+
+    async def blocked_clean_page(api_key, text):
+        started.append(1)
+        try:
+            await never.wait()
+        except asyncio.CancelledError:
+            cancelled.append(1)
+            raise
+        return "unreachable"
+
+    monkeypatch.setattr(
+        _gc.LLMCleaner, "clean_page", AsyncMock(side_effect=blocked_clean_page)
+    )
+
+    clean_task = asyncio.create_task(
+        AudiobookService._phase_clean(bid, LLMCredential.gemini("fake-key"))
+    )
+    try:
+        for _ in range(200):
+            if len(started) == 2:
+                break
+            await asyncio.sleep(0.01)
+        assert len(started) == 2
+
+        clean_task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(clean_task, timeout=2.0)
+        assert len(cancelled) == 2
+    finally:
+        never.set()
+        AudiobookService.cancel(bid)
 
 
 # ---------- runtime Gemini cost cap ----------

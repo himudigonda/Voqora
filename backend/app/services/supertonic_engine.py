@@ -15,7 +15,7 @@ from supertonic.config import MAX_SPEED, MIN_SPEED
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.services.audio import AudioService, resample
-from app.services.engine_errors import EngineNotInstalledError
+from app.services.engine_errors import EngineNotInstalledError, EngineWorkerError
 from app.services.pronunciation import EMPTY_RULES, PronunciationRules
 from app.services.speech_normalizer import normalize_for_speech
 from app.services.supertonic_catalog import (
@@ -33,6 +33,7 @@ log = get_logger(__name__)
 WARMUP_TEXT = "Hello."
 WARMUP_LANGUAGE = "en"
 CHUNK_GAP_SECONDS = 0.1
+LOAD_FAILED_MESSAGE = "Supertonic failed to load. Try again."
 
 
 def clamp_speed(speed: float) -> float:
@@ -68,6 +69,8 @@ class SupertonicEngine:
             return
         if cls._is_initializing:
             await cls._load_event.wait()
+            if not cls.is_loaded():
+                raise EngineWorkerError(LOAD_FAILED_MESSAGE)
             return
         cls._is_initializing = True
         cls._load_event.clear()

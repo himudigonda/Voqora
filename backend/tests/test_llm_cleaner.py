@@ -145,6 +145,17 @@ def test_finished_or_unreported_page_is_accepted() -> None:
     LLMCleaner._require_complete(_response(None))
 
 
+def test_blocked_prompt_with_no_candidates_is_not_a_blank_page():
+    class Response:
+        candidates = []
+        text = None
+        usage_metadata = None
+        prompt_feedback = None
+
+    with pytest.raises(LLMIncompleteError):
+        LLMCleaner._require_complete(Response())
+
+
 def test_with_retry_does_not_pay_again_for_a_deterministic_cutoff(monkeypatch) -> None:
     monkeypatch.setattr(LLMCleaner, "_BACKOFF_BASE", 0.0)
     calls = 0

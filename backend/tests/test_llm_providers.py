@@ -617,6 +617,27 @@ def test_acceptable_custom_urls_pass(url: str) -> None:
     assert LLMCredential("custom", model="m", base_url=url).problem() is None
 
 
+@pytest.mark.parametrize(
+    "url",
+    ["http://localhost:abc/v1", "http://localhost:99999/v1"],
+)
+def test_server_url_with_an_invalid_port_is_rejected(url: str) -> None:
+    credential = LLMCredential("custom", model="m", base_url=url)
+    assert credential.problem() == "Enter a server URL for Custom Provider."
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["http://localhost:abc/v1", "http://localhost:99999/v1"],
+)
+def test_invalid_port_is_never_contacted(url: str) -> None:
+    credential = LLMCredential("custom", model="m", base_url=url)
+    outcome, seen = _complete(credential, lambda _r: _openai_reply("x"))
+    with pytest.raises(LLMConfigError, match="Enter a server URL"):
+        _run(outcome)
+    assert seen == []
+
+
 def test_link_local_server_is_never_contacted() -> None:
     credential = LLMCredential("custom", model="m", base_url="http://169.254.169.254")
     outcome, seen = _complete(credential, lambda _r: _openai_reply("x"))

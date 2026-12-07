@@ -18,6 +18,7 @@ from kokoro_onnx.config import EspeakConfig
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.services.audio import AudioService
+from app.services.engine_errors import EngineWorkerError
 from app.services.languages import DEFAULT_VOICE
 from app.services.pronunciation import EMPTY_RULES, PronunciationRules
 from app.services.speech_normalizer import normalize_for_speech
@@ -176,6 +177,9 @@ def _resolve_espeak_data_path() -> str:
 interactive_tts_lock: asyncio.Lock = asyncio.Lock()
 
 
+LOAD_FAILED_MESSAGE = "Kokoro failed to load. Try again."
+
+
 class TTSEngine:
     _instance = None
     _model: Kokoro = None
@@ -185,6 +189,7 @@ class TTSEngine:
     _load_event: asyncio.Event = asyncio.Event()
     _last_request_time: float = 0.0
     _IDLE_TIMEOUT: float = 300.0
+    _active_generations: int = 0
 
     _lookahead_cache: OrderedDict = OrderedDict()
     _MAX_CACHE_ENTRIES: int = 10
@@ -282,6 +287,10 @@ class TTSEngine:
         return cls._model is not None
 
     @classmethod
+    def is_busy(cls) -> bool:
+        return cls._is_initializing or cls._active_generations > 0
+
+    @classmethod
     async def ensure_loaded(cls) -> None:
         """Reload the model if it was unloaded by the idle watcher.
 
@@ -295,6 +304,8 @@ class TTSEngine:
             return
         if cls._is_initializing:
             await cls._load_event.wait()
+            if not cls.is_loaded():
+                raise EngineWorkerError(LOAD_FAILED_MESSAGE)
             return
         cls._is_initializing = True
         cls._load_event.clear()
@@ -338,7 +349,7 @@ class TTSEngine:
         """
         while True:
             await asyncio.sleep(60)
-            if cls._model is None or cls._is_initializing:
+            if cls._model is None or cls.is_busy():
                 continue
             if cls._last_request_time == 0:
                 continue
@@ -589,56 +600,61 @@ class TTSEngine:
 
         loop = asyncio.get_running_loop()
 
-        for i, seg_text in enumerate(segments):
-            cls.touch()
-            seg_stripped = seg_text.strip()
-            spoken, _ = rules.speakable(seg_stripped)
-            if spoken is None:
-                continue
-            spoken = normalize_for_speech(spoken, lang)
-            audio = None
+        cls._active_generations += 1
+        try:
+            for i, seg_text in enumerate(segments):
+                cls.touch()
+                seg_stripped = seg_text.strip()
+                spoken, _ = rules.speakable(seg_stripped)
+                if spoken is None:
+                    continue
+                spoken = normalize_for_speech(spoken, lang)
+                audio = None
 
-            if i == 0:
-                key = cls._lookahead_key(
-                    seg_stripped, spec, speed, lang, rules.version, pause_scale
-                )
-                cached = cls._lookahead_cache.pop(key, None)
-                if cached is not None:
-                    log.debug(
-                        "tts.lookahead_hit", extra={"segment_chars": len(seg_stripped)}
+                if i == 0:
+                    key = cls._lookahead_key(
+                        seg_stripped, spec, speed, lang, rules.version, pause_scale
                     )
-                    audio = cached
+                    cached = cls._lookahead_cache.pop(key, None)
+                    if cached is not None:
+                        log.debug(
+                            "tts.lookahead_hit",
+                            extra={"segment_chars": len(seg_stripped)},
+                        )
+                        audio = cached
 
-            if audio is None:
-                try:
-                    audio, _ = await loop.run_in_executor(
-                        cls._executor,
-                        cls._create_bounded,
-                        spoken,
-                        voice_input,
-                        speed,
-                        lang,
-                    )
-                except Exception as e:
-                    log.warning(
-                        "tts.segment_error",
-                        extra={
-                            "segment_chars": len(seg_text),
-                            "error_type": type(e).__name__,
-                        },
-                        exc_info=True,
-                    )
+                if audio is None:
+                    try:
+                        audio, _ = await loop.run_in_executor(
+                            cls._executor,
+                            cls._create_bounded,
+                            spoken,
+                            voice_input,
+                            speed,
+                            lang,
+                        )
+                    except Exception as e:
+                        log.warning(
+                            "tts.segment_error",
+                            extra={
+                                "segment_chars": len(seg_text),
+                                "error_type": type(e).__name__,
+                            },
+                            exc_info=True,
+                        )
+                        if failed_segments is not None:
+                            failed_segments.append(seg_stripped)
+                        continue
+
+                if audio is None:
                     if failed_segments is not None:
                         failed_segments.append(seg_stripped)
                     continue
 
-            if audio is None:
-                if failed_segments is not None:
-                    failed_segments.append(seg_stripped)
-                continue
+                silence = AudioService.get_silence(
+                    cls._pause_seconds(seg_stripped, speed, pause_scale)
+                )
 
-            silence = AudioService.get_silence(
-                cls._pause_seconds(seg_stripped, speed, pause_scale)
-            )
-
-            yield np.concatenate([audio, silence])
+                yield np.concatenate([audio, silence])
+        finally:
+            cls._active_generations -= 1

@@ -329,6 +329,8 @@ def test_prewarm_normalization_matches_speak():
 
     md = "# Title\n\nSome **bold** text to narrate."
     assert PrewarmRequest(text=md).text == SpeakRequest(text=md).text
+    for text in ("    print('hello')\n    return 1", "\tTabbed line here."):
+        assert PrewarmRequest(text=text).text == SpeakRequest(text=text).text
 
 
 def test_speak_rejects_text_that_is_entirely_markup():

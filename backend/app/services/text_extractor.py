@@ -7,6 +7,7 @@ All file-system writes are atomic (tmp+rename). All methods are sync;
 callers wrap in run_in_executor when called from async code.
 """
 
+import codecs
 import functools
 import io
 import os
@@ -32,6 +33,8 @@ COVER_FONTS = (
 )
 
 _WORDS_PER_PAGE = 400
+_BINARY_SNIFF_BYTES = 2048
+_UTF16_BOMS = (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
 
 MARKUP_EXTENSIONS = frozenset({".epub", ".html", ".htm"})
 _COVER_IMAGE_FORMATS = ("JPEG", "PNG", "GIF", "WEBP")
@@ -46,7 +49,6 @@ def _load_markup_document(path: str, _mtime_ns: int, _size: int) -> MarkupDocume
 
 
 class TextExtractor:
-
     _MAX_REPLACEMENT_CHAR_RATIO = 0.05
 
     @classmethod
@@ -57,16 +59,32 @@ class TextExtractor:
             return cls._read_docx_text(source_path)
         if ext in MARKUP_EXTENSIONS:
             return "\n\n".join(cls._markup_document(source_path).blocks)
-        with open(source_path, encoding="utf-8", errors="replace") as f:
-            text = f.read()
-        if text:
-            replacement_ratio = text.count("�") / len(text)
-            if replacement_ratio > cls._MAX_REPLACEMENT_CHAR_RATIO:
-                raise ValueError(
-                    "This file doesn't look like readable text — it may be a "
-                    "binary or corrupted file with a .txt/.md extension."
-                )
+        with open(source_path, "rb") as f:
+            raw = f.read()
+        text = cls._decode_text(raw)
+        if cls._looks_binary(raw, text):
+            raise ValueError(
+                "This file doesn't look like readable text — it may be a "
+                "binary or corrupted file with a .txt/.md extension."
+            )
         return text
+
+    @staticmethod
+    def _decode_text(raw: bytes) -> str:
+        if raw.startswith(_UTF16_BOMS):
+            return raw.decode("utf-16", errors="replace")
+        try:
+            return raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            return raw.decode("cp1252", errors="replace")
+
+    @classmethod
+    def _looks_binary(cls, raw: bytes, text: str) -> bool:
+        if not raw.startswith(_UTF16_BOMS) and b"\x00" in raw[:_BINARY_SNIFF_BYTES]:
+            return True
+        if not text:
+            return False
+        return text.count("�") / len(text) > cls._MAX_REPLACEMENT_CHAR_RATIO
 
     @staticmethod
     def _markup_document(source_path: str) -> MarkupDocument:
@@ -361,8 +379,8 @@ class TextExtractor:
     @classmethod
     def _markdown_headings(cls, source_path: str) -> list[dict] | None:
         try:
-            with open(source_path, encoding="utf-8", errors="replace") as file:
-                paragraphs = cls._paragraphs(file.read())
+            with open(source_path, "rb") as file:
+                paragraphs = cls._paragraphs(cls._decode_text(file.read()))
         except OSError:
             log.warning(
                 "markdown.heading_read_failed",

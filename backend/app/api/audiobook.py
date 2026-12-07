@@ -213,8 +213,7 @@ def _validated_pause_scale(pause_scale: float | None) -> float:
         raise HTTPException(
             status_code=422,
             detail=(
-                f"Pause length must be between {MIN_PAUSE_SCALE} and "
-                f"{MAX_PAUSE_SCALE}."
+                f"Pause length must be between {MIN_PAUSE_SCALE} and {MAX_PAUSE_SCALE}."
             ),
         )
     return scale
@@ -853,7 +852,7 @@ def get_audiobook_audio(
             end = file_size - 1
         elif start_s:
             start = int(start_s)
-            end = int(end_s) if end_s else file_size - 1
+            end = min(int(end_s), file_size - 1) if end_s else file_size - 1
         else:
             start = 0
             end = file_size - 1

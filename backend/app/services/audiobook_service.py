@@ -1425,6 +1425,9 @@ class AudiobookService:
                     for t in remaining:
                         t.cancel()
         finally:
+            for t in tasks:
+                if not t.done():
+                    t.cancel()
             if tasks:
                 await asyncio.gather(*tasks, return_exceptions=True)
 

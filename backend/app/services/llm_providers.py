@@ -3,7 +3,7 @@ import ipaddress
 import re
 from dataclasses import dataclass
 from typing import Any, Literal
-from urllib.parse import urlparse
+from urllib.parse import ParseResult, urlparse
 
 import httpx
 
@@ -206,6 +206,14 @@ def _is_loopback(host: str) -> bool:
     return address is not None and address.is_loopback
 
 
+def _has_valid_port(parsed: ParseResult) -> bool:
+    try:
+        parsed.port
+    except ValueError:
+        return False
+    return True
+
+
 def api_key_problem(api_key: str) -> str | None:
     if len(api_key) > MAX_API_KEY_CHARS:
         return "The API key is too long."
@@ -288,7 +296,11 @@ class LLMCredential:
 
     def server_url_problem(self) -> str | None:
         parsed = urlparse(self.resolved_base_url)
-        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        if (
+            parsed.scheme not in ("http", "https")
+            or not parsed.hostname
+            or not _has_valid_port(parsed)
+        ):
             return f"Enter a server URL for {self.name}."
         if parsed.username is not None or parsed.password is not None:
             return "Put the credential in API Key, not the address."
