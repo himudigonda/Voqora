@@ -55,6 +55,16 @@ final class VoqoraLogTests: XCTestCase {
         XCTAssertFalse(out.contains(path), "full path leaked via a non-'path' key: \(out)")
     }
 
+    func testErrorCauseSurvivesUnderErrorKeys() {
+        XCTAssertEqual(serialized(["error": "The operation couldn't be completed."]), "error=The operation couldn't be completed.")
+        XCTAssertEqual(serialized(["axError": "-25211"]), "axError=-25211")
+    }
+
+    func testSecretInsideAnErrorValueIsStillRedacted() {
+        let out = serialized(["error": "Authorization: Bearer sk-should-never-appear-in-logs"])
+        XCTAssertFalse(out.contains("sk-should-never-appear-in-logs"))
+    }
+
     func testBenignOperationalFieldsPassThroughUnredacted() {
         let context = ["bookID": "abc123", "durationMs": "42"]
         XCTAssertEqual(VoqoraLog.redactedContext(context), context)

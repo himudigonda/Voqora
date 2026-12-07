@@ -141,8 +141,8 @@ actor MetricsService {
         ])
     }
 
-    nonisolated func trackRelayRequest(client: String?) {
-        track("relay_request", ["client": Self.Bucket.client(client)])
+    nonisolated func trackRelayRequest() {
+        track("relay_request", [:])
     }
 
     nonisolated func trackLibraryImport(kind: String) {
@@ -277,7 +277,6 @@ actor MetricsService {
             if Self.isPermanentRejection(http.statusCode) {
                 dropSent(batch)
                 persistOutbox()
-                recordFailure()
                 await MainActor.run {
                     VoqoraLog.warn("MetricsService", "Server rejected batch, dropping it", ["statusCode": "\(http.statusCode)", "batchSize": "\(batch.count)"])
                 }
@@ -300,7 +299,7 @@ actor MetricsService {
         } catch {
             recordFailure()
             await MainActor.run {
-                VoqoraLog.error("MetricsService", "Flush failed", ["failureCode": "telemetry_flush_failed"])
+                VoqoraLog.warn("MetricsService", "Flush failed", ["failureCode": "telemetry_offline"])
             }
         }
     }
@@ -545,7 +544,6 @@ extension MetricsService {
             "provider": { Check.member($0, of: Bucket.providers) },
             "tool": { Check.member($0, of: Bucket.tools) },
             "latency_ms": { Check.int($0, in: 0 ... 600_000) },
-            "client": { Check.member($0, of: Bucket.clients) },
             "kind": { Check.member($0, of: Bucket.importKinds) },
             "day": { Check.string($0, pattern: "^\\d{4}-\\d{2}-\\d{2}$") },
             "listen_seconds": { Check.number($0) },
@@ -624,23 +622,8 @@ extension MetricsService {
         nonisolated static let tools: Set<String> = [
             "summarize", "translate", "ask", "quiz", "flashcards", "tidy", "podcast_script",
         ]
-        nonisolated static let clients: Set<String> = [
-            "claude", "cursor", "codex", "chatgpt", "raycast", "vscode", "windsurf", "zed", "cli", "other",
-        ]
         nonisolated static let importKinds: Set<String> = [
             "pdf", "epub", "txt", "docx", "md", "html", "web", "inbox", "text", "other",
-        ]
-
-        private nonisolated static let clientMatchers: [(client: String, needles: [String])] = [
-            ("claude", ["claude", "anthropic"]),
-            ("cursor", ["cursor"]),
-            ("codex", ["codex"]),
-            ("chatgpt", ["chatgpt", "openai"]),
-            ("raycast", ["raycast"]),
-            ("windsurf", ["windsurf", "codeium"]),
-            ("vscode", ["vscode", "visual studio code", "vs code", "code"]),
-            ("zed", ["zed"]),
-            ("cli", ["cli", "curl", "shell", "terminal", "python", "node"]),
         ]
 
         nonisolated static func engine(_ raw: String) -> String {
@@ -667,26 +650,6 @@ extension MetricsService {
                 return "gemini"
             }
             return providers.contains(id) ? id : "other"
-        }
-
-        nonisolated static func client(_ raw: String?) -> String {
-            let name = raw?.lowercased() ?? ""
-            if name.isEmpty {
-                return "other"
-            }
-            if let exact = clients.first(where: { $0 == name }) {
-                return exact
-            }
-            let words = Set(name.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init))
-            for matcher in clientMatchers {
-                let hit = matcher.needles.contains { needle in
-                    needle.count <= 4 ? words.contains(needle) : name.contains(needle)
-                }
-                if hit {
-                    return matcher.client
-                }
-            }
-            return "other"
         }
 
         nonisolated static func language(_ raw: String?) -> String? {

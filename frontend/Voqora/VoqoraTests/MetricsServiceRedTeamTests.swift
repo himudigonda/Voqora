@@ -259,15 +259,6 @@ final class MetricsServiceRedTeamTests: XCTestCase {
         XCTAssertNotNil(restored)
         XCTAssertEqual(restored?.props.count, 0)
     }
-
-    func test_redTeam_rawClientNamesAreBucketedBeforeTheyAreEnqueued() {
-        let names = ["Alice's Claude Desktop", "alice@example.com", "/Users/alice/bin/agent", "Cursor 0.45 (alice-mbp)"]
-        for name in names {
-            let bucket = MetricsService.Bucket.client(name)
-            XCTAssertTrue(MetricsService.Bucket.clients.contains(bucket))
-            XCTAssertNotEqual(bucket, name)
-        }
-    }
 }
 
 private extension String {

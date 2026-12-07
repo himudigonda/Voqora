@@ -221,7 +221,7 @@ final class SpeechRelayPlayer {
             announce(Self.announcement(for: client))
         }
         UsageStatsStore.shared.recordRelay(client: command.client ?? "")
-        MetricsService.shared.trackRelayRequest(client: command.client)
+        MetricsService.shared.trackRelayRequest()
         isStartingRelayedSpeech = true
         defer { isStartingRelayedSpeech = false }
         await SpeechSource.$current.withValue(.relay) {

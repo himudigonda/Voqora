@@ -51,7 +51,7 @@ nonisolated enum VoqoraLog {
         for (key, value) in context {
             let normalized = key.lowercased()
             let sensitiveKey = [
-                "error", "exception", "text", "content", "prompt", "path",
+                "exception", "text", "content", "prompt", "path",
                 "key", "token", "authorization", "credential", "payload",
             ].contains { normalized.contains($0) }
             let sensitiveValue = providerKeyMarkers.contains { value.localizedCaseInsensitiveContains($0) }

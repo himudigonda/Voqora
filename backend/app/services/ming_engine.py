@@ -307,12 +307,12 @@ class MingEngine:
             chunk = await stream.read(STDERR_CHUNK_BYTES)
             if not chunk:
                 return
-            log.debug(
+            log.warning(
                 "ming.worker_output",
                 extra={
                     "output": chunk.decode("utf-8", errors="replace")[
                         -STDERR_LOG_CHARS:
-                    ]
+                    ].replace(os.path.expanduser("~"), "~")
                 },
             )
 

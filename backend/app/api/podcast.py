@@ -337,9 +337,13 @@ async def _create_item(script: PodcastScript, title: str) -> str:
             None, podcast_library.create_item, script, title
         )
     except Exception as exc:
-        log.warning(
+        log.error(
             "podcast.create_failed",
-            extra={"failure_code": "podcast_create_failed"},
+            extra={
+                "failure_code": "podcast_create_failed",
+                "error_type": type(exc).__name__,
+            },
+            exc_info=True,
         )
         raise HTTPException(
             status_code=500, detail="Voqora could not save this podcast. Try again."

@@ -658,7 +658,11 @@ async def upload_audiobook(
     except HTTPException:
         raise
     except Exception as exc:
-        log.warning("audiobook.upload_failed", extra={"failure_code": "upload_failed"})
+        log.error(
+            "audiobook.upload_failed",
+            extra={"failure_code": "upload_failed", "error_type": type(exc).__name__},
+            exc_info=True,
+        )
         raise HTTPException(
             status_code=500, detail="Upload failed. Please try again."
         ) from exc
@@ -712,9 +716,13 @@ async def create_audiobook_from_url(
     except HTTPException:
         raise
     except Exception as exc:
-        log.warning(
+        log.error(
             "audiobook.url_import_failed",
-            extra={"failure_code": "url_import_failed"},
+            extra={
+                "failure_code": "url_import_failed",
+                "error_type": type(exc).__name__,
+            },
+            exc_info=True,
         )
         raise HTTPException(
             status_code=500, detail="Couldn't add this page. Please try again."

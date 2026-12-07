@@ -225,11 +225,12 @@ final class MetricsServiceTests: XCTestCase {
         }
     }
 
+    func test_relayRequestNeverCarriesTheClientName() {
+        XCTAssertTrue(MetricsService.Props.sanitizedPayload(["client": "cursor"]).isEmpty)
+        XCTAssertTrue(MetricsService.Props.sanitizedPayload(["client": "claude"]).isEmpty)
+    }
+
     func test_relayAndImportProps() {
-        for client in ["claude", "cursor", "codex", "chatgpt", "raycast", "vscode", "windsurf", "zed", "cli", "other"] {
-            XCTAssertEqual(MetricsService.Props.sanitizedPayload(["client": client])["client"] as? String, client)
-        }
-        XCTAssertNil(MetricsService.Props.sanitizedPayload(["client": "Claude Desktop"])["client"])
         for kind in ["pdf", "epub", "txt", "docx", "md", "html", "web", "inbox", "text", "other"] {
             XCTAssertEqual(MetricsService.Props.sanitizedPayload(["kind": kind])["kind"] as? String, kind)
         }
@@ -301,24 +302,6 @@ final class MetricsServiceTests: XCTestCase {
         for provider in LLMProvider.allCases {
             XCTAssertTrue(MetricsService.Bucket.providers.contains(MetricsService.Bucket.provider(provider.rawValue)))
         }
-    }
-
-    func test_clientBucketsNeverEchoTheRawName() {
-        XCTAssertEqual(MetricsService.Bucket.client("Claude Desktop"), "claude")
-        XCTAssertEqual(MetricsService.Bucket.client("claude-code"), "claude")
-        XCTAssertEqual(MetricsService.Bucket.client("Cursor"), "cursor")
-        XCTAssertEqual(MetricsService.Bucket.client("Codex CLI"), "codex")
-        XCTAssertEqual(MetricsService.Bucket.client("ChatGPT"), "chatgpt")
-        XCTAssertEqual(MetricsService.Bucket.client("Raycast"), "raycast")
-        XCTAssertEqual(MetricsService.Bucket.client("Visual Studio Code"), "vscode")
-        XCTAssertEqual(MetricsService.Bucket.client("Windsurf"), "windsurf")
-        XCTAssertEqual(MetricsService.Bucket.client("Zed"), "zed")
-        XCTAssertEqual(MetricsService.Bucket.client("curl/8.4"), "cli")
-        XCTAssertEqual(MetricsService.Bucket.client("alice@example.com"), "other")
-        XCTAssertEqual(MetricsService.Bucket.client("Alice's Notes Plugin"), "other")
-        XCTAssertEqual(MetricsService.Bucket.client("Xcode"), "other")
-        XCTAssertEqual(MetricsService.Bucket.client(nil), "other")
-        XCTAssertEqual(MetricsService.Bucket.client(""), "other")
     }
 
     func test_languageBuckets() {

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import sys
 import time
 import uuid
@@ -40,6 +41,26 @@ def _is_jsonable(v: Any) -> bool:
         return True
     except TypeError:
         return False
+
+
+def _exception_messages(exc: BaseException | None) -> list[str]:
+    messages: list[str] = []
+    seen: set[int] = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        if text := str(exc):
+            messages.append(text)
+        exc = exc.__cause__ or exc.__context__
+    return messages
+
+
+def _scrub(text: str, messages: list[str]) -> str:
+    for message in sorted(messages, key=len, reverse=True):
+        text = text.replace(message, "<redacted>")
+    home = os.path.expanduser("~")
+    if home not in ("", "/", "~"):
+        text = text.replace(home, "~")
+    return text
 
 
 class _JsonFormatter(logging.Formatter):
@@ -113,8 +134,13 @@ class _JsonFormatter(logging.Formatter):
             except TypeError:
                 payload[k] = repr(v)
 
-        if record.exc_info:
-            payload["exc_type"] = record.exc_info[0].__name__
+        if record.exc_info and record.exc_info[0] is not None:
+            exc_type, exc, _ = record.exc_info
+            messages = _exception_messages(exc)
+            payload["exc_type"] = exc_type.__name__
+            payload["traceback"] = _scrub(
+                self.formatException(record.exc_info), messages
+            )
 
         return json.dumps(payload, separators=(",", ":"))
 

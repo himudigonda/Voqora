@@ -50,8 +50,13 @@ struct VoqoraApp: App {
 
             let logURL = appSupport.appendingPathComponent("frontend.log")
 
-            freopen(logURL.path, "w+", stdout)
-            freopen(logURL.path, "a+", stderr)
+            let previousLogURL = appSupport.appendingPathComponent("frontend.prev.log")
+            if FileManager.default.fileExists(atPath: logURL.path) {
+                try? FileManager.default.removeItem(at: previousLogURL)
+                try? FileManager.default.moveItem(at: logURL, to: previousLogURL)
+            }
+            freopen(logURL.path, "a", stdout)
+            freopen(logURL.path, "a", stderr)
             setbuf(stdout, nil)
 
             let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown"

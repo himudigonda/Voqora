@@ -565,6 +565,10 @@ class LaunchManager: ObservableObject {
                     )
                     return true
                 } catch {
+                    VoqoraLog.warn("LaunchManager", "Installed runtime failed verification", [
+                        "failureCode": "runtime_verify_failed",
+                        "error": "\(error)",
+                    ])
                     return false
                 }
             }.value

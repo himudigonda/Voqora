@@ -669,13 +669,13 @@ final class DashboardViewModelTests: XCTestCase {
         let token = String(repeating: "a", count: 64)
 
         let safe = VoqoraLog.redactedContext([
-            "error": canary,
+            "text": canary,
             "apiKey": key,
             "ipcToken": token,
             "page": "4",
         ])
 
-        XCTAssertEqual(safe["error_redacted"], "true")
+        XCTAssertEqual(safe["text_redacted"], "true")
         XCTAssertEqual(safe["apiKey_redacted"], "true")
         XCTAssertEqual(safe["ipcToken_redacted"], "true")
         XCTAssertEqual(safe["page"], "4")

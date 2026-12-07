@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 
 import pytest
 
@@ -66,6 +67,29 @@ def test_logger_redacts_content_bearing_extra_and_exception_text(capsys):
     assert obj["error_redacted"] is True
     assert obj["path_redacted"] is True
     assert obj["exc_type"] == "RuntimeError"
+
+
+def test_logger_emits_scrubbed_traceback(capsys):
+    log = voqora_logging.get_logger("test_logger")
+    canary = "CANARY chained document sentence"
+    try:
+        try:
+            raise KeyError(canary)
+        except KeyError as inner:
+            raise ValueError("wrapped failure") from inner
+    except ValueError:
+        log.error("processing.failed", exc_info=True)
+    out = capsys.readouterr().out.strip()
+    obj = json.loads(out)
+    assert obj["exc_type"] == "ValueError"
+    assert "exc_message" not in obj
+    assert "Traceback (most recent call last)" in obj["traceback"]
+    assert "ValueError: <redacted>" in obj["traceback"]
+    assert canary not in out
+    assert "wrapped failure" not in out
+    home = os.path.expanduser("~")
+    if home not in ("", "/", "~"):
+        assert home not in out
 
 
 def test_correlation_id_default_when_unset():
