@@ -241,6 +241,8 @@ async def run_until_disconnect(
         if task in done:
             return task.result()
         if watcher in done:
+            if not watcher.cancelled() and watcher.exception() is not None:
+                raise watcher.exception()
             raise ClientDisconnected()
         raise _ToolTimedOut()
     finally:

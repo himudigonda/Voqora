@@ -8,9 +8,10 @@ import asyncio
 import os
 import time
 
-from fastapi import APIRouter, BackgroundTasks, Body, HTTPException, Response
+from fastapi import APIRouter, BackgroundTasks, Body, HTTPException
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.api.errors import ApiError
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.services.audio import AudioService
@@ -163,7 +164,7 @@ async def set_engine(req: EngineRequest):
     except UnknownEngineError:
         raise HTTPException(status_code=400, detail=f"Unknown engine: {req.engine}")
     except EngineNotInstalledError as error:
-        raise HTTPException(status_code=409, detail=str(error))
+        raise ApiError(409, str(error), "engine_not_installed") from error
     return EngineManager.state()
 
 
@@ -233,8 +234,8 @@ async def speak(req: SpeakRequest):
             delivery=req.delivery,
         )
     except EngineNotInstalledError as error:
-        raise HTTPException(status_code=409, detail=str(error))
-    except Exception:
+        raise ApiError(409, str(error), "engine_not_installed") from error
+    except Exception as error:
         log.error(
             "speak.request_error",
             extra={
@@ -245,10 +246,11 @@ async def speak(req: SpeakRequest):
             },
             exc_info=True,
         )
-        return Response(
-            status_code=500,
-            content="Speech generation failed. Check that the voice model is available and try again.",
-        )
+        raise ApiError(
+            500,
+            "Speech generation failed. Check that the voice model is available and try again.",
+            "speech_failed",
+        ) from error
     return SpeechStreamResponse(
         samples,
         AudioService.stream_samples_to_wav(samples, req.volume),

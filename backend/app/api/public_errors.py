@@ -27,6 +27,7 @@ def error_response(
     message: str,
     *,
     param: str | None = None,
+    code: str | None = None,
     headers: dict[str, str] | None = None,
 ) -> JSONResponse:
     body = {
@@ -34,7 +35,7 @@ def error_response(
             "message": message,
             "type": _ERROR_TYPES.get(status_code, "server_error"),
             "param": param,
-            "code": None,
+            "code": code,
         }
     }
     return JSONResponse(body, status_code=status_code, headers=headers)

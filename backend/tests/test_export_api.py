@@ -241,7 +241,10 @@ def test_corrupt_transcript_is_a_500_without_internals(client):
     response = client.get(f"/audiobook/{bid}/export/srt")
 
     assert response.status_code == 500
-    assert response.json() == {"detail": "The transcript could not be read."}
+    assert response.json() == {
+        "detail": "The transcript could not be read.",
+        "code": "server_error",
+    }
 
 
 def test_non_object_transcript_is_a_500(client):
@@ -386,7 +389,8 @@ def test_audiobook_mp3_export_with_corrupt_audio_is_a_500(client):
 
     assert response.status_code == 500
     assert response.json() == {
-        "detail": "This audiobook's audio could not be exported."
+        "detail": "This audiobook's audio could not be exported.",
+        "code": "server_error",
     }
     assert _exports_left() == []
 
@@ -530,7 +534,10 @@ def test_missing_mp3_encoder_returns_503(client, monkeypatch):
     response = _convert(client, _wav_bytes())
 
     assert response.status_code == 503
-    assert response.json() == {"detail": "MP3 export is not available in this build."}
+    assert response.json() == {
+        "detail": "MP3 export is not available in this build.",
+        "code": "unavailable",
+    }
 
 
 def test_unexpected_encoder_failure_is_a_generic_500(client, monkeypatch, caplog):
@@ -544,7 +551,7 @@ def test_unexpected_encoder_failure_is_a_generic_500(client, monkeypatch, caplog
     response = _convert(client, _wav_bytes())
 
     assert response.status_code == 500
-    assert response.json() == {"detail": "MP3 export failed."}
+    assert response.json() == {"detail": "MP3 export failed.", "code": "server_error"}
     assert "secret" not in response.text
     assert _exports_left() == []
     assert any(

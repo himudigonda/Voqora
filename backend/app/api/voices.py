@@ -3,9 +3,10 @@
 import hashlib
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.api.errors import ApiError
 from app.core.logging import get_logger
 from app.services.audio import AudioService
 from app.services.engine_errors import EngineNotInstalledError
@@ -157,17 +158,18 @@ async def preview_blend(req: BlendPreviewRequest):
     try:
         samples = await open_speech_samples(text, spec, 1.0, req.lang)
     except EngineNotInstalledError as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error
-    except Exception:
+        raise ApiError(409, str(error), "engine_not_installed") from error
+    except Exception as error:
         log.error(
             "voice_blends.preview_failed",
             extra={"failure_code": "blend_preview_failed", "text_len": len(text)},
             exc_info=True,
         )
-        return Response(
-            status_code=500,
-            content="Speech generation failed. Check that the voice model is available and try again.",
-        )
+        raise ApiError(
+            500,
+            "Speech generation failed. Check that the voice model is available and try again.",
+            "speech_failed",
+        ) from error
     return SpeechStreamResponse(
         samples,
         AudioService.stream_samples_to_wav(samples, 1.0),

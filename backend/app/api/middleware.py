@@ -13,14 +13,22 @@ import time
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
-from starlette.responses import JSONResponse, PlainTextResponse
+from starlette.responses import JSONResponse
 
+from app.api.errors import error_code_for_status
 from app.core.config import settings
 from app.core.logging import get_logger, set_correlation_id
 
 log = get_logger("voqora.http")
 
 WAV_CONVERT_PATH = "/audio/mp3"
+
+
+def _rejected(status_code: int, detail: str) -> JSONResponse:
+    return JSONResponse(
+        {"detail": detail, "code": error_code_for_status(status_code)},
+        status_code=status_code,
+    )
 
 
 class IPCAuthenticationMiddleware(BaseHTTPMiddleware):
@@ -39,19 +47,16 @@ class IPCAuthenticationMiddleware(BaseHTTPMiddleware):
         expected = settings.IPC_TOKEN
         # An empty launch token fails closed; it is never a dev mode.
         if not expected:
-            return PlainTextResponse("Local backend unavailable.", status_code=503)
+            return _rejected(503, "Local backend unavailable.")
 
         provided = request.headers.get(self._HEADER, "")
         if not provided or not hmac.compare_digest(
             provided.encode(), expected.encode()
         ):
-            return PlainTextResponse("Unauthorized local client.", status_code=401)
+            return _rejected(401, "Unauthorized local client.")
         limit_mb = self._body_limit_mb(request.url.path)
         if self._declared_length(request) > (limit_mb + 1) * 1024 * 1024:
-            return JSONResponse(
-                {"detail": f"File exceeds {limit_mb} MB limit."},
-                status_code=413,
-            )
+            return _rejected(413, f"File exceeds {limit_mb} MB limit.")
         return await call_next(request)
 
     @staticmethod
@@ -78,9 +83,7 @@ class RejectBrowserOriginMiddleware(BaseHTTPMiddleware):
 
     async def dispatch(self, request: Request, call_next):
         if request.headers.get("origin") is not None:
-            return PlainTextResponse(
-                "Cross-origin requests are not permitted.", status_code=403
-            )
+            return _rejected(403, "Cross-origin requests are not permitted.")
         return await call_next(request)
 
 

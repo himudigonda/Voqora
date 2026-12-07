@@ -20,13 +20,13 @@ from fastapi import (
     Header,
     HTTPException,
     Query,
-    Response,
     UploadFile,
 )
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, ValidationError
 
 from app.api.article import article_error_response, run_reader
+from app.api.errors import ApiError
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.services.article_errors import ArticleError
@@ -223,7 +223,7 @@ def _require_engine_installed(engine: str) -> None:
     try:
         EngineManager.require_installed(engine)
     except EngineNotInstalledError as error:
-        raise HTTPException(status_code=409, detail=str(error))
+        raise ApiError(409, str(error), "engine_not_installed") from error
     except UnknownEngineError:
         raise HTTPException(status_code=422, detail="Unknown narration engine.")
 
@@ -859,8 +859,10 @@ def get_audiobook_audio(
         if start < 0 or end >= file_size or start > end:
             raise ValueError
     except ValueError:
-        return Response(
-            status_code=416, headers={"Content-Range": f"bytes */{file_size}"}
+        raise HTTPException(
+            status_code=416,
+            detail="Requested range not satisfiable.",
+            headers={"Content-Range": f"bytes */{file_size}"},
         )
 
     chunk_size = 1 << 16

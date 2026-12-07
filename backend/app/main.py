@@ -14,6 +14,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.api.ai import router as ai_router
 from app.api.article import router as article_router
 from app.api.audiobook import router as audiobook_router
+from app.api.errors import ApiError, error_code_for_status
 from app.api.export import router as export_router
 from app.api.integrations import local_api_server
 from app.api.integrations import router as integrations_router
@@ -31,6 +32,7 @@ from app.core.config import settings
 from app.core.logging import configure as configure_logging
 from app.core.logging import get_logger
 from app.services import child_processes
+from app.services.engine_errors import EngineWorkerError
 from app.services.engine_manager import EngineManager
 from app.services.ming_engine import MingEngine
 from app.services.speech_relay import speech_relay
@@ -43,6 +45,9 @@ configure_logging(level=getattr(logging, settings.LOG_LEVEL.upper(), logging.INF
 log = get_logger("voqora.main")
 
 _PARENT_PID = os.getppid()
+ENGINE_UNAVAILABLE_MESSAGE = (
+    "Voqora's voice engine stopped before it finished. Try again in a moment."
+)
 
 # Hold every spawned bg task so it isn't GC'd before the event loop runs it.
 _bg_tasks: set[asyncio.Task] = set()
@@ -133,23 +138,46 @@ async def _validation_error_handler(
     request: Request, exc: RequestValidationError
 ) -> JSONResponse:
     return JSONResponse(
-        status_code=422, content={"detail": _json_safe(jsonable_encoder(exc.errors()))}
+        status_code=422,
+        content={
+            "detail": _json_safe(jsonable_encoder(exc.errors())),
+            "code": "invalid_request",
+        },
     )
 
 
 async def _http_error_handler(
     request: Request, exc: StarletteHTTPException
 ) -> JSONResponse:
+    code = exc.code if isinstance(exc, ApiError) else None
     return JSONResponse(
-        {"detail": _json_safe(exc.detail)},
+        {
+            "detail": _json_safe(exc.detail),
+            "code": code or error_code_for_status(exc.status_code),
+        },
         status_code=exc.status_code,
         headers=exc.headers,
+    )
+
+
+async def _engine_worker_error_handler(
+    request: Request, exc: EngineWorkerError
+) -> JSONResponse:
+    log.error(
+        "engine.worker_failed",
+        extra={"route": request.url.path, "failure_code": "engine_unavailable"},
+        exc_info=exc,
+    )
+    return JSONResponse(
+        {"detail": ENGINE_UNAVAILABLE_MESSAGE, "code": "engine_unavailable"},
+        status_code=503,
     )
 
 
 app = FastAPI(title=settings.PROJECT_NAME, version=settings.VERSION, lifespan=lifespan)
 app.add_exception_handler(RequestValidationError, _validation_error_handler)
 app.add_exception_handler(StarletteHTTPException, _http_error_handler)
+app.add_exception_handler(EngineWorkerError, _engine_worker_error_handler)
 app.add_middleware(CorrelationMiddleware)
 # Starlette middleware is LIFO: IPC auth must be added last to run first.
 app.add_middleware(RejectBrowserOriginMiddleware)

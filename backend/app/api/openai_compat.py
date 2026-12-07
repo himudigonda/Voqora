@@ -183,7 +183,7 @@ async def create_speech(req: SpeechRequest, request: Request) -> Response:
         log.info("local_api.speech_client_disconnected")
         return Response(status_code=499)
     except EngineNotInstalledError as error:
-        return error_response(409, str(error))
+        return error_response(409, str(error), code="engine_not_installed")
     except Exception:
         log.error(
             "local_api.speech_failed",
@@ -195,7 +195,9 @@ async def create_speech(req: SpeechRequest, request: Request) -> Response:
             exc_info=True,
         )
         return error_response(
-            500, "Speech generation failed. Check that Voqora's voice model is ready."
+            500,
+            "Speech generation failed. Check that Voqora's voice model is ready.",
+            code="speech_failed",
         )
     return Response(content=body, media_type=audio_format.media_type)
 

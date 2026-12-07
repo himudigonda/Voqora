@@ -5,6 +5,7 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
 
+from app.api.errors import ApiError
 from app.core.logging import get_logger
 from app.services.engine_errors import EngineNotInstalledError, EngineWorkerError
 from app.services.engine_manager import MING, EngineManager
@@ -74,7 +75,7 @@ def _require_installed() -> None:
     try:
         EngineManager.require_installed(MING)
     except EngineNotInstalledError as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error
+        raise ApiError(409, str(error), "engine_not_installed") from error
 
 
 def _unprocessable(error: VoiceValidationError) -> HTTPException:
@@ -112,7 +113,7 @@ async def design_ming_voice(req: DesignRequest) -> dict[str, Any]:
     try:
         samples = await MingEngine.design_sample(req.description, req.language, text)
     except EngineNotInstalledError as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error
+        raise ApiError(409, str(error), "engine_not_installed") from error
     except EngineWorkerError as error:
         raise _worker_failed(error, "design") from error
     try:
@@ -185,13 +186,16 @@ async def ming_voice_sample(voice_id: str) -> FileResponse:
     _require_installed()
     custom = ming_voices.get(voice_id)
     if custom is not None:
-        return FileResponse(ming_voices.wav_path(custom.id), media_type="audio/wav")
+        sample = ming_voices.wav_path(custom.id)
+        if not sample.is_file():
+            raise HTTPException(status_code=404, detail="Voice sample not found.")
+        return FileResponse(sample, media_type="audio/wav")
     if not is_ming_voice(voice_id):
         raise HTTPException(status_code=404, detail="Voice not found.")
     try:
         reference = await MingEngine.prepare_reference(ming_spec(voice_id))
     except EngineNotInstalledError as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error
+        raise ApiError(409, str(error), "engine_not_installed") from error
     except EngineWorkerError as error:
         raise _worker_failed(error, "sample") from error
     return FileResponse(reference.wav_path, media_type="audio/wav")
