@@ -34,6 +34,10 @@ nonisolated enum SpeechTextChunker {
     private static func boundaryEnd(in window: Substring) -> Substring.Index? {
         let minimumOffset = window.count / 2
         let earliest = window.index(window.startIndex, offsetBy: minimumOffset)
+        return boundaryEnd(in: window, after: earliest) ?? boundaryEnd(in: window, after: window.startIndex)
+    }
+
+    private static func boundaryEnd(in window: Substring, after earliest: Substring.Index) -> Substring.Index? {
         for boundary in boundaries {
             if let range = window.range(of: boundary, options: .backwards), range.upperBound > earliest {
                 return range.upperBound

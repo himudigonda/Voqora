@@ -11,7 +11,7 @@ enum TextProcessor {
     }
 
     static func sanitize(_ text: String, options: Options) -> String {
-        var result = text
+        var result = text.replacingOccurrences(of: "[\\p{Cc}--[\\t\\n\\x0B\\f\\r]]", with: " ", options: .regularExpression)
 
         if options.stripMarkdown {
             result = stripMarkdownSyntax(result)
@@ -21,7 +21,7 @@ enum TextProcessor {
         result = result.replacingOccurrences(of: "([a-zA-Z])-\\s+[\\r\\n]+([a-zA-Z])", with: "$1$2", options: .regularExpression)
 
         if options.fixLigatures {
-            result = result.replacingOccurrences(of: "(?<![A-Za-z])f (?=[iflj][a-z])", with: "f", options: .regularExpression)
+            result = result.replacingOccurrences(of: "(?<!\\p{L})f (?=[iflj][a-z])", with: "f", options: .regularExpression)
         }
 
         if options.cleanURLs {
@@ -74,7 +74,7 @@ enum TextProcessor {
 
         let symbols = ["\u{FFFC}", "￼", "•", "●", "▪", "◦", "‣", "⁃", "□", "▪"]
         for s in symbols {
-            result = result.replacingOccurrences(of: s, with: "")
+            result = result.replacingOccurrences(of: s, with: " ")
         }
 
         result = result.replacingOccurrences(of: "(\\n\\s*){2,}", with: "\n", options: .regularExpression)
@@ -187,7 +187,7 @@ enum TextProcessor {
 
     private static let numberRegex = try? NSRegularExpression(
         pattern: "(?<![\\w.,$/:]|\\d{3}-)(?:(?<![\\w-])(-))?(\\$)?(\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.(\\d+))?"
-            + "(?:(%)|(st|nd|rd|th)(?![A-Za-z])|\\s?(thousand|million|billion|trillion|[kKmMbB])(?![A-Za-z0-9]))?"
+            + "(?:(%)|(st|nd|rd|th)(?![A-Za-z])|\\s?(thousand|million|billion|trillion)(?![A-Za-z0-9])|([kKmMbB])(?![A-Za-z0-9]))?"
             + "(?![\\d]|[.,]\\d|:\\d|/\\d|-\\d{4}(?!\\d))",
         options: []
     )
@@ -220,7 +220,7 @@ enum TextProcessor {
             let frac = group(4)
             let isPercent = group(5) != nil
             let ordinalSuffix = group(6)
-            let mag = group(7).flatMap { magnitude[$0.lowercased()] }
+            let mag = (group(7) ?? group(8)).flatMap { magnitude[$0.lowercased()] }
 
             var spoken: String
             if isMoney {
@@ -231,13 +231,13 @@ enum TextProcessor {
                     }
                     spoken = "\(amount) \(mag) dollars"
                 } else {
-                    let dollars = Int(intPart) ?? 0
+                    let dollarsAreZero = intPart.allSatisfy { $0.wholeNumberValue == 0 }
                     let cents = frac.flatMap { Int(($0 + "0").prefix(2)) } ?? 0
                     let centsText = cents > 0 ? "\(words(cents)) cent\(cents == 1 ? "" : "s")" : ""
-                    if dollars == 0, cents > 0 {
+                    if dollarsAreZero, cents > 0 {
                         spoken = centsText
                     } else {
-                        spoken = "\(wordsFromDigits(intPart)) dollar\(dollars == 1 ? "" : "s")"
+                        spoken = "\(wordsFromDigits(intPart)) dollar\(Int(intPart) == 1 ? "" : "s")"
                         if cents > 0 {
                             spoken += " and " + centsText
                         }

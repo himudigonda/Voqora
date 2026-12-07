@@ -5,6 +5,7 @@ nonisolated enum LibraryTextDocument {
     static let fallbackTitle = "Selected Text"
     static let maxTitleWords = 8
     static let maxTitleLength = 60
+    static let maxTitleBytes = 120
 
     private static let disallowedTitleCharacters = CharacterSet(charactersIn: "/\\:*?\"<>|")
         .union(.controlCharacters)
@@ -35,7 +36,13 @@ nonisolated enum LibraryTextDocument {
         let words = cleanedScalars.joined()
             .split(whereSeparator: \.isWhitespace)
             .prefix(maxTitleWords)
-        let title = String(words.joined(separator: " ").prefix(maxTitleLength))
+        var bytes = 0
+        let title = String(
+            words.joined(separator: " ").prefix(maxTitleLength).prefix(while: { character in
+                bytes += character.utf8.count
+                return bytes <= maxTitleBytes
+            })
+        )
         return title.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
     }
 }

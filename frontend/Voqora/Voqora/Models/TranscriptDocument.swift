@@ -238,7 +238,7 @@ nonisolated enum PauseAligner {
         var anchors: [Int: TimeInterval] = [0: 0, lines.count: duration]
         for (offset, match) in match(estimates: estimates, expected: expected, pauses: pauses).enumerated() {
             if let match {
-                anchors[offset + 1] = pauses[match].end
+                anchors[offset + 1] = min(pauses[match].end, duration)
             }
         }
         let weights = lines.map { Double($0.text.count) + TranscriptText.pauseWeight }

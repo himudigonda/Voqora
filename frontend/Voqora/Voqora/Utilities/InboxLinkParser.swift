@@ -10,7 +10,9 @@ nonisolated enum InboxLinkParser {
     static func webURL(from text: String) -> URL? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        if !trimmed.contains(where: \.isWhitespace), let direct = URL(string: trimmed), direct.scheme != nil {
+        if !trimmed.contains(where: \.isWhitespace), let direct = URL(string: trimmed),
+           let scheme = direct.scheme?.lowercased(), webSchemes.contains(scheme)
+        {
             return validated(direct)
         }
         return detectedLink(in: String(trimmed.prefix(maximumScannedCharacters)))
@@ -51,7 +53,7 @@ nonisolated enum InboxLinkParser {
             components.port = nil
         }
         var key = components.string ?? url.absoluteString
-        if key.hasSuffix("/") {
+        while key.hasSuffix("/") {
             key.removeLast()
         }
         if key.hasPrefix("http://") {
@@ -64,7 +66,8 @@ nonisolated enum InboxLinkParser {
         guard let host = URLComponents(url: url, resolvingAgainstBaseURL: false)?.host?.lowercased(),
               !host.isEmpty
         else { return nil }
-        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        let stripped = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        return stripped.isEmpty ? host : stripped
     }
 
     private static func detectedLink(in text: String) -> URL? {

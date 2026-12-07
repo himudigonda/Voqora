@@ -11,11 +11,15 @@ nonisolated enum AICitationLocator {
 
         let paddedQuote = " \(quote) "
         let probe = quote.count > probeLength ? " \(quote.prefix(probeLength))" : paddedQuote
+        if let containing = candidates.first(where: { line in
+            let text = normalized(line.text)
+            return !text.isEmpty && " \(text) ".contains(probe)
+        }) {
+            return containing
+        }
         if let match = candidates.first(where: { line in
             let text = normalized(line.text)
-            guard !text.isEmpty else { return false }
-            let paddedText = " \(text) "
-            return paddedText.contains(probe) || (text.split(separator: " ").count >= 4 && paddedQuote.contains(paddedText))
+            return text.split(separator: " ").count >= 4 && paddedQuote.contains(" \(text) ")
         }) {
             return match
         }
