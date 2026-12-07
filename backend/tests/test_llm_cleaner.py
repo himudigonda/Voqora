@@ -249,6 +249,15 @@ def test_parse_sections_drops_inverted_ranges() -> None:
     assert LLMCleaner._parse_sections_json(raw, max_page=10) == []
 
 
+def test_parse_sections_skips_non_string_title_without_losing_siblings() -> None:
+    raw = (
+        '{"sections":[{"title":3,"start_page":1,"end_page":2},'
+        '{"title":"Intro","start_page":3,"end_page":4}]}'
+    )
+    out = LLMCleaner._parse_sections_json(raw, max_page=10)
+    assert out == [{"title": "Intro", "start_page": 3, "end_page": 4}]
+
+
 def test_stitch_sections_inserts_front_matter_if_first_section_starts_late() -> None:
     sections = [{"title": "Chapter 1", "start_page": 5, "end_page": 10}]
     out = LLMCleaner._stitch_sections(sections, page_count=10)

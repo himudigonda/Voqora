@@ -122,8 +122,8 @@ class LocalAPIServer:
             await self._stop()
 
     async def _start(self, config: LocalAPIConfig) -> None:
-        sock = bind_loopback(config.port)
         server = _EmbeddedServer(self._uvicorn_config(config.api_key))
+        sock = bind_loopback(config.port)
         task = asyncio.create_task(server.serve(sockets=[sock]))
         self._listener = _Listener(server, task, sock)
         try:

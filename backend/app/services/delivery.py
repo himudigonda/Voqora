@@ -56,8 +56,11 @@ def style_from_instructions(instructions: str) -> str | None:
 def delivery_from_record(record: Any) -> Delivery | None:
     if not isinstance(record, dict):
         return None
+    known = {
+        key: value for key, value in record.items() if key in Delivery.model_fields
+    }
     try:
-        delivery = Delivery.model_validate(record)
+        delivery = Delivery.model_validate(known)
     except ValidationError:
         return None
     return None if delivery.is_empty else delivery

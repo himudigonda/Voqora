@@ -59,7 +59,9 @@ _AUTOLINK_RE = re.compile(r"<(?:https?://|mailto:)[^<>\s]*>")
 _IMAGE_RE = re.compile(r"!\[([^\[\]]*)\]\((?:[^()]|\([^()]*\))*\)")
 _LINK_RE = re.compile(r"\[([^\[\]]*)\]\((?:[^()]|\([^()]*\))*\)")
 _REF_LINK_RE = re.compile(r"\[([^\[\]]+)\]\[[^\[\]]*\]")
-_LINK_DEF_LINE_RE = re.compile(r"^ {0,3}\[[^\]^]+\]:\s*\S+.*$")
+_LINK_DEF_LINE_RE = re.compile(
+    r"""^ {0,3}\[[^\]^]+\]:\s*(?:<[^>\s]*>|\S+)(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*$"""
+)
 _FOOTNOTE_DEF_LINE_RE = re.compile(r"^ {0,3}\[\^[^\]]+\]:\s*(.*)$")
 _FOOTNOTE_REF_RE = re.compile(r"\[\^[^\[\]]+\]")
 

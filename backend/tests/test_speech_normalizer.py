@@ -76,6 +76,12 @@ def test_non_english_untouched():
         ("12ft x 10ft", "twelve feet by ten feet"),
         ("Chapter IV", "Chapter four"),
         ("Henry VIII", "Henry the eighth"),
+        ("Pope Leo XIV spoke.", "Pope Leo the fourteenth spoke."),
+        ("John Lennon and Louis Vuitton sang.", "John Lennon and Louis Vuitton sang."),
+        (
+            "Chapter Index, Table Mix, Part Ivory",
+            "Chapter Index, Table Mix, Part Ivory",
+        ),
         ("World War II", "World War two"),
         ("x >= 5", "x greater than or equal to 5"),
         ("2^10", "2 to the power of 10"),

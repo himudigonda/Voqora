@@ -83,7 +83,7 @@ def read_epub_document(path: str) -> MarkupDocument:
     try:
         with zipfile.ZipFile(path) as archive:
             return _read_book(archive)
-    except (zipfile.BadZipFile, zlib.error, EOFError) as exc:
+    except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError) as exc:
         raise ImportLimitError(DAMAGED) from exc
 
 
@@ -91,7 +91,7 @@ def read_epub_member(path: str, member: str, limit: int) -> bytes:
     try:
         with zipfile.ZipFile(path) as archive:
             return _read_member(archive, member, limit)
-    except (zipfile.BadZipFile, zlib.error, EOFError) as exc:
+    except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError) as exc:
         raise ImportLimitError(DAMAGED) from exc
 
 

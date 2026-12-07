@@ -125,6 +125,7 @@ class AudiobookService:
     _worker_task: asyncio.Task | None = None
     _current_book_id: str | None = None
     _scheduled_book_ids: set[str] = set()
+    _pending_removals: set[str] = set()
     _subscribers: dict[str, list[asyncio.Queue]] = {}
     _job_keys: dict[str, LLMCredential | None] = {}
     _cancel_flags: dict[str, bool] = {}
@@ -428,11 +429,18 @@ class AudiobookService:
                         book_id, "failed", error=error_message, error_code=error_code
                     )
             finally:
-                cls._current_book_id = None
-                cls._cancel_flags.pop(book_id, None)
-                cls._job_keys.pop(book_id, None)
-                cls._scheduled_book_ids.discard(book_id)
+                cls._finish_job(book_id)
                 cls._queue.task_done()
+
+    @classmethod
+    def _finish_job(cls, book_id: str) -> None:
+        cls._current_book_id = None
+        cls._cancel_flags.pop(book_id, None)
+        cls._job_keys.pop(book_id, None)
+        cls._scheduled_book_ids.discard(book_id)
+        if book_id in cls._pending_removals:
+            cls._pending_removals.discard(book_id)
+            AudiobookStore.delete_book(book_id)
 
     @classmethod
     async def enqueue(cls, book_id: str, credential: LLMCredential | None) -> None:
@@ -540,7 +548,8 @@ class AudiobookService:
     async def request_delete(cls, book_id: str) -> bool:
         """Coordinated delete: if the book is being processed, cancel the
         pipeline first and wait briefly for it to exit at the next page
-        boundary. Then delete the directory. If not processing, delete now.
+        boundary. If it is still running after that, remove the row now and
+        the directory when the pipeline exits. If not processing, delete now.
         Returns True if the book existed."""
         meta = AudiobookStore.read_meta(book_id)
         if meta is None:
@@ -551,7 +560,11 @@ class AudiobookService:
                 if cls._current_book_id != book_id:
                     break
                 await asyncio.sleep(0.1)
-        AudiobookStore.delete_book(book_id)
+        if cls._current_book_id == book_id:
+            AudiobookStore.delete_book(book_id, remove_files=False)
+            cls._pending_removals.add(book_id)
+        else:
+            AudiobookStore.delete_book(book_id)
         if cls._current_book_id != book_id:
             cls._cancel_flags.pop(book_id, None)
         cls._job_keys.pop(book_id, None)

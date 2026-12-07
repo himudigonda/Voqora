@@ -880,7 +880,8 @@ class LLMCleaner:
         for it in items:
             if not isinstance(it, dict):
                 continue
-            title = (it.get("title") or "").strip()
+            raw_title = it.get("title")
+            title = raw_title.strip() if isinstance(raw_title, str) else ""
             try:
                 sp = int(it.get("start_page"))
                 ep = int(it.get("end_page"))

@@ -355,6 +355,7 @@ def test_blank_delivery_is_empty():
     assert delivery_from_record({"emotion": "bogus"}) is None
     assert delivery_from_record("nope") is None
     assert delivery_from_record({"pace": "fast"}) == Delivery(pace="fast")
+    assert delivery_from_record({"pace": "fast", "volume": 3}) == Delivery(pace="fast")
 
 
 def test_pronunciation_rules_leave_paralinguistic_tags_alone():

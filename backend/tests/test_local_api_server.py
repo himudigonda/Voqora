@@ -189,6 +189,27 @@ async def test_start_failure_inside_uvicorn_is_reported() -> None:
 
 
 @pytest.mark.asyncio
+async def test_failed_app_build_releases_the_bound_port(monkeypatch) -> None:
+    bound: list[socket.socket] = []
+
+    def recording_bind(port: int) -> socket.socket:
+        sock = bind_loopback(port)
+        bound.append(sock)
+        return sock
+
+    def broken_app(api_key: str):
+        raise RuntimeError("app build failed")
+
+    monkeypatch.setattr("app.services.local_api_server.bind_loopback", recording_bind)
+    server = LocalAPIServer(
+        broken_app, max_connections=8, start_timeout_s=5.0, stop_timeout_s=5.0
+    )
+    with pytest.raises(RuntimeError):
+        await server.apply(True, LocalAPIConfig(_free_port(), KEY_A))
+    assert all(sock.fileno() == -1 for sock in bound)
+
+
+@pytest.mark.asyncio
 async def test_start_timeout_is_reported() -> None:
     server = _server(start_timeout_s=0.05)
 

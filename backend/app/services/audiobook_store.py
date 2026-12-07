@@ -70,6 +70,8 @@ class AudiobookStore:
                 db_path = os.path.join(cls.root_dir(), "audiobooks.db")
                 try:
                     conn = cls._open(db_path)
+                except sqlite3.OperationalError:
+                    raise
                 except sqlite3.DatabaseError:
                     salvaged = cls._quarantine_corrupt_db(db_path)
                     conn = cls._open(db_path)
@@ -428,10 +430,10 @@ class AudiobookStore:
         return [cls._row_to_meta(r) for r in rows]
 
     @classmethod
-    def delete_book(cls, book_id: str) -> bool:
+    def delete_book(cls, book_id: str, *, remove_files: bool = True) -> bool:
         bdir = cls.book_dir(book_id)
         existed = os.path.isdir(bdir)
-        if existed:
+        if existed and remove_files:
             shutil.rmtree(bdir, ignore_errors=True)
         conn = cls._connection()
         with cls._conn_lock:

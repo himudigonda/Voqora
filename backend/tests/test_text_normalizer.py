@@ -47,6 +47,11 @@ def test_links_keep_label_drop_url():
     assert "the docs" in out
 
 
+def test_bracketed_line_without_a_link_target_keeps_its_words():
+    out = strip_markdown_for_narration("[1]: Smith et al. 2020 said so.")
+    assert "Smith et al. 2020 said so." in out
+
+
 def test_images_keep_alt_text():
     out = strip_markdown_for_narration("![a diagram of the pipeline](img.png)")
     assert "a diagram of the pipeline" in out

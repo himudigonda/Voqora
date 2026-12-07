@@ -147,7 +147,7 @@ def ncx_document(chapters: list[Chapter]) -> str:
     return (
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">'
-        f'<head/><docTitle><text>Book</text></docTitle><navMap>{"".join(points)}'
+        f"<head/><docTitle><text>Book</text></docTitle><navMap>{''.join(points)}"
         "</navMap></ncx>"
     )
 
@@ -212,8 +212,8 @@ def write_epub(
         'unique-identifier="id">'
         f'<metadata xmlns:dc="{DC_NS}"><dc:title>{title}</dc:title>{creators}'
         f"{metadata_extra}</metadata>"
-        f'<manifest>{"".join(manifest)}</manifest>'
-        f'<spine{spine_toc}>{"".join(spine)}</spine></package>'
+        f"<manifest>{''.join(manifest)}</manifest>"
+        f"<spine{spine_toc}>{''.join(spine)}</spine></package>"
     )
     container = container_override or (
         '<?xml version="1.0"?><container version="1.0" '
@@ -306,7 +306,7 @@ def test_epub3_nav_chapters_map_to_the_pages_they_start_on(tmp_path):
 
 def test_epub3_nested_nav_entries_resolve_fragments_and_levels(tmp_path):
     body = (
-        f'<h1>Part</h1><p>{words("intro", 50)}</p>'
+        f"<h1>Part</h1><p>{words('intro', 50)}</p>"
         f'<h2 id="s1">First</h2><p>{words("first", 420)}</p>'
         f'<section id="s2"><h2>Second</h2><p>{words("second", 420)}</p></section>'
     )
@@ -607,6 +607,38 @@ def test_zip_level_encrypted_entry_is_reported_as_drm(tmp_path):
 
     with pytest.raises(ImportLimitError, match="DRM"):
         read_epub_document(path)
+
+
+def _set_compression_method(path, member: str, method: int) -> None:
+    data = bytearray(open_bytes(path))
+    for signature, method_offset, length_offset, name_offset in (
+        (b"PK\x01\x02", 10, 28, 46),
+        (b"PK\x03\x04", 8, 26, 30),
+    ):
+        position = data.find(signature)
+        while position != -1:
+            name_length = int.from_bytes(
+                data[position + length_offset : position + length_offset + 2],
+                "little",
+            )
+            name = bytes(
+                data[position + name_offset : position + name_offset + name_length]
+            )
+            if name == member.encode():
+                data[position + method_offset : position + method_offset + 2] = (
+                    method.to_bytes(2, "little")
+                )
+            position = data.find(signature, position + 4)
+    Path(path).write_bytes(bytes(data))
+
+
+def test_unsupported_zip_compression_is_reported_as_damaged(tmp_path):
+    path = write_epub(tmp_path / "deflate64.epub", three_chapters())
+    _set_compression_method(path, "OEBPS/text/ch1.xhtml", 9)
+
+    with pytest.raises(ImportLimitError) as raised:
+        read_epub_document(path)
+    assert str(raised.value) == DAMAGED
 
 
 @pytest.mark.parametrize(
