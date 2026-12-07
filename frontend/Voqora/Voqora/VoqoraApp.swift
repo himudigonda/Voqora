@@ -324,6 +324,14 @@ struct VoqoraApp: App {
             .environmentObject(shelfUploads)
     }
 
+    private var menuPlayback: MenuBarPlayback {
+        MenuBarPlayback(
+            status: dashboardVM.status,
+            audiobookActive: audiobookVM.nowPlaying != nil || audiobookVM.isPreparingPlayback,
+            audioPlaying: audio.isPlaying
+        )
+    }
+
     var body: some Scene {
         WindowGroup(id: "dashboard") {
             Group {
@@ -373,38 +381,41 @@ struct VoqoraApp: App {
                 Label("Speak Selection", systemImage: "text.bubble")
             }
 
-            Button("Paste Last Dictation", systemImage: "text.insert") { Task { await dictation.pasteLastTranscript() } }
-                .disabled(dictationTranscripts.transcripts.isEmpty)
+            if !dictationTranscripts.transcripts.isEmpty {
+                Button("Paste Last Dictation", systemImage: "text.insert") { Task { await dictation.pasteLastTranscript() } }
+            }
 
-            Button {
-                dashboardVM.togglePlayback()
-            } label: {
-                switch dashboardVM.status {
-                case .speaking:
-                    Label("Pause", systemImage: "pause.fill")
-                case .paused:
-                    Label("Resume", systemImage: "play.fill")
-                default:
-                    Label("Play", systemImage: "play.fill")
+            if menuPlayback.canToggle || menuPlayback.canStop {
+                Divider()
+                if menuPlayback.canToggle {
+                    Button {
+                        dashboardVM.togglePlayback()
+                    } label: {
+                        if menuPlayback.isPlaying {
+                            Label("Pause", systemImage: "pause.fill")
+                        } else {
+                            Label("Resume", systemImage: "play.fill")
+                        }
+                    }
+                }
+                if menuPlayback.canStop {
+                    Button {
+                        dashboardVM.stopPlayback()
+                    } label: {
+                        Label("Stop", systemImage: "stop.fill")
+                    }
                 }
             }
-            .disabled(dashboardVM.status != .speaking && dashboardVM.status != .paused)
-
-            Button {
-                dashboardVM.stopPlayback()
-            } label: {
-                Label("Stop", systemImage: "stop.fill")
-            }
-            .disabled(dashboardVM.status != .speaking && dashboardVM.status != .paused && dashboardVM.status != .thinking)
 
             Divider()
 
-            Button {
-                dashboardVM.exportLastClip()
-            } label: {
-                Label("Save Last Clip to Desktop", systemImage: "square.and.arrow.down")
+            if audio.canExportLastClip {
+                Button {
+                    dashboardVM.exportLastClip()
+                } label: {
+                    Label("Save Last Clip to Desktop", systemImage: "square.and.arrow.down")
+                }
             }
-            .disabled(!dashboardVM.audio.canExportLastClip)
 
             if let lastEntry = history.history.first {
                 Button {
@@ -424,8 +435,7 @@ struct VoqoraApp: App {
                     Text("No history yet")
                 } else {
                     ForEach(history.history.prefix(5)) { entry in
-                        let preview = entry.text.count > 60 ? String(entry.text.prefix(60)) + "…" : entry.text
-                        Button(preview) {
+                        Button(MenuBarPlayback.preview(entry.text)) {
                             Task { await SpeechSource.$current.withValue(.history) { await dashboardVM.speak(text: entry.text) } }
                         }
                     }
@@ -500,5 +510,28 @@ struct VoqoraApp: App {
                     .accessibilityLabel("Voqora")
             }
         }
+    }
+}
+
+struct MenuBarPlayback: Equatable {
+    let status: AppStatus
+    let audiobookActive: Bool
+    let audioPlaying: Bool
+
+    var canToggle: Bool {
+        audiobookActive || status == .speaking || status == .paused
+    }
+
+    var canStop: Bool {
+        canToggle || status == .thinking
+    }
+
+    var isPlaying: Bool {
+        audiobookActive ? audioPlaying : status == .speaking
+    }
+
+    static func preview(_ text: String, limit: Int = 60) -> String {
+        let flat = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return flat.count > limit ? String(flat.prefix(limit)) + "…" : flat
     }
 }

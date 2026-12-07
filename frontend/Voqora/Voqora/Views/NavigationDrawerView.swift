@@ -35,7 +35,6 @@ struct NavigationDrawerView: View {
     var body: some View {
         VStack(spacing: 0) {
             Color.clear.frame(height: Self.titlebarClearance)
-            brandHeader
             ScrollView {
                 VStack(spacing: 2) {
                     item("Home", icon: "house", tab: TabKey.home)
@@ -81,27 +80,6 @@ struct NavigationDrawerView: View {
         .padding(.horizontal, 12)
         .padding(.bottom, 12)
         .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var brandHeader: some View {
-        HStack(spacing: 12) {
-            Group {
-                if let image = NSImage(named: vm.appIconID.assetName) {
-                    Image(nsImage: image).resizable()
-                } else {
-                    Color.clear
-                }
-            }
-            .frame(width: 36, height: 36)
-            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-            .accessibilityHidden(true)
-            Text("Voqora")
-                .font(vm.font(.title))
-                .foregroundStyle(theme.onSurface)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 28)
-        .padding(.bottom, 12)
     }
 
     private var createGroup: some View {
