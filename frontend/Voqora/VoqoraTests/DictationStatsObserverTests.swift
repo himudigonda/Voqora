@@ -46,7 +46,8 @@ final class DictationStatsObserverTests: XCTestCase {
         initial: [DictationTranscript] = [],
         outcome: @escaping @MainActor () -> String? = { nil },
         tidyFailed: @escaping @MainActor () -> Bool = { false },
-        cancelledDuringTidy: @escaping @MainActor () -> Bool = { false }
+        cancelledDuringTidy: @escaping @MainActor () -> Bool = { false },
+        sessionFailed: @escaping @MainActor () -> Bool = { false }
     ) -> Harness {
         let store = UsageStatsStore(
             storageURL: FileManager.default.temporaryDirectory.appendingPathComponent("voqora-dictation-observer-\(UUID().uuidString).json"),
@@ -63,7 +64,8 @@ final class DictationStatsObserverTests: XCTestCase {
                 currentTranscripts: { harness.transcripts.value },
                 outcome: outcome,
                 tidyFailed: tidyFailed,
-                cancelledDuringTidy: cancelledDuringTidy
+                cancelledDuringTidy: cancelledDuringTidy,
+                sessionFailed: sessionFailed
             ),
             usage: store,
             telemetry: DictationStatsObserver.Telemetry { words, seconds, outcome, language, tidied in
@@ -148,6 +150,18 @@ final class DictationStatsObserverTests: XCTestCase {
         XCTAssertEqual(harness.sent.events.count, 1)
         XCTAssertEqual(harness.sent.events.first?.outcome, "cancelled")
         XCTAssertEqual(harness.sent.events.first?.words, 0)
+    }
+
+    func test_failedSessionWithoutTranscriptRecordsNeitherCancelNorSession() {
+        let failed = FlagBox()
+        let harness = make(sessionFailed: { failed.value })
+        harness.phase.send(.listening)
+        harness.clock.now.addTimeInterval(3)
+        failed.value = true
+        harness.phase.send(.idle)
+
+        XCTAssertEqual(today(harness).dictation, DictationUsage())
+        XCTAssertTrue(harness.sent.events.isEmpty)
     }
 
     func test_preparingFailureWithoutListeningRecordsNothing() {

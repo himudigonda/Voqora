@@ -40,6 +40,7 @@ nonisolated enum DictationEffect: Equatable, Sendable {
 nonisolated struct DictationStateMachine: Equatable, Sendable {
     private(set) var phase: DictationPhase = .idle
     private(set) var ledger = DictationLedger()
+    private(set) var endedByFailure = false
 
     var transcript: String {
         ledger.text
@@ -85,6 +86,7 @@ nonisolated struct DictationStateMachine: Equatable, Sendable {
         case .idle:
             phase = .preparing
             ledger = DictationLedger()
+            endedByFailure = false
             return .prepare
         case .preparing:
             return cancel()
@@ -145,6 +147,7 @@ nonisolated struct DictationStateMachine: Equatable, Sendable {
         let cleaned = ledger.text
         guard !cleaned.isEmpty else {
             phase = .idle
+            endedByFailure = issue != .nothingHeard
             return .report(issue)
         }
         phase = .inserting
@@ -155,6 +158,7 @@ nonisolated struct DictationStateMachine: Equatable, Sendable {
         guard phase != .idle, phase != .inserting else { return .nothing }
         phase = .idle
         ledger = DictationLedger()
+        endedByFailure = true
         return .report(issue)
     }
 

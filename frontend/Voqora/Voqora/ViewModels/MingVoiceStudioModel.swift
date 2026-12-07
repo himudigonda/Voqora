@@ -97,6 +97,7 @@ final class MingVoiceStudioModel: NSObject, ObservableObject, AVAudioPlayerDeleg
     private let engines: SpeechEngineStore
     private var player: AVAudioPlayer?
     private var sampleTask: Task<Void, Never>?
+    private var cloneTask: Task<SpeechEngineVoice, Error>?
 
     init(service: (any MingVoiceServing)? = nil, engines: SpeechEngineStore? = nil) {
         self.service = service ?? MingVoiceService()
@@ -118,6 +119,8 @@ final class MingVoiceStudioModel: NSObject, ObservableObject, AVAudioPlayerDeleg
 
     func clearResult() {
         stopSample()
+        cloneTask?.cancel()
+        cloneTask = nil
         lastCreated = nil
         errorMessage = nil
     }
@@ -178,23 +181,35 @@ final class MingVoiceStudioModel: NSObject, ObservableObject, AVAudioPlayerDeleg
         errorMessage = nil
         lastCreated = nil
         work = .cloning
-        defer { work = nil }
-        do {
+        let draft = cloneDraft
+        let service = service
+        let task = Task { () async throws -> SpeechEngineVoice in
             let audio = try await Self.readAudio(at: fileURL)
-            let request = MingVoiceCloneRequest(
-                name: MingVoiceText.trimmed(cloneDraft.name),
-                language: cloneDraft.language,
-                transcript: MingVoiceText.trimmed(cloneDraft.transcript),
-                filename: fileURL.lastPathComponent,
-                mimeType: MingVoiceAudio.mimeType(forExtension: fileURL.pathExtension),
-                audio: audio
+            return try await service.clone(
+                MingVoiceCloneRequest(
+                    name: MingVoiceText.trimmed(draft.name),
+                    language: draft.language,
+                    transcript: MingVoiceText.trimmed(draft.transcript),
+                    filename: fileURL.lastPathComponent,
+                    mimeType: MingVoiceAudio.mimeType(forExtension: fileURL.pathExtension),
+                    audio: audio
+                )
             )
-            let voice = try await service.clone(request)
+        }
+        cloneTask = task
+        defer {
+            work = nil
+            cloneTask = nil
+        }
+        do {
+            let voice = try await task.value
+            guard !task.isCancelled else { return }
             cloneDraft = MingCloneDraft(language: cloneDraft.language)
             recordingDuration = nil
             await engines.refresh()
             lastCreated = voice
         } catch {
+            guard !task.isCancelled else { return }
             report(error, label: "Ming voice clone failed")
         }
     }

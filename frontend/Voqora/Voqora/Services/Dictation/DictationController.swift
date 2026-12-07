@@ -144,6 +144,10 @@ final class DictationController: ObservableObject {
         tidyCancelledByUser
     }
 
+    var endedByFailure: Bool {
+        machine.endedByFailure
+    }
+
     private var targetApplication: FrontmostApplication?
     private var pendingEvents: [SpeechRecognitionEvent] = []
     private var sessionID = 0

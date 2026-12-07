@@ -17,6 +17,20 @@ final class DictationStateMachineTests: XCTestCase {
         XCTAssertEqual(machine.transcript, "")
     }
 
+    func test_failureMarksTheSessionAsFailedWhileAnEmptyHearingDoesNot() {
+        var failed = listeningMachine()
+        _ = failed.handle(.failed(.recognitionFailed))
+        XCTAssertEqual(failed.phase, .idle)
+        XCTAssertTrue(failed.endedByFailure)
+
+        var silent = listeningMachine()
+        _ = silent.handle(.recognitionEnded)
+        XCTAssertFalse(silent.endedByFailure)
+
+        _ = failed.handle(.toggle)
+        XCTAssertFalse(failed.endedByFailure)
+    }
+
     func test_readyMovesPreparingToListening() {
         let machine = listeningMachine()
 

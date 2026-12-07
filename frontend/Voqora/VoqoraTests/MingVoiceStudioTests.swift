@@ -174,6 +174,28 @@ final class MingVoiceStudioTests: XCTestCase {
         XCTAssertNil(model.lastCreated)
     }
 
+    func test_closingTheCloneSheetCancelsAnInFlightClone() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("clone-\(UUID().uuidString).wav")
+        try Data("RIFFdata".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let service = GatedMingService()
+        let store = SpeechEngineStore(service: IdleEngineService(), directory: EngineVoiceDirectory(defaults: UserDefaults(suiteName: "MingStudioClone-\(UUID().uuidString)") ?? .standard))
+        let model = MingVoiceStudioModel(service: service, engines: store)
+        model.cloneDraft = MingCloneDraft(name: "Me", language: "en", transcript: "Hello there", fileURL: url, hasRights: true)
+
+        let pending = Task { await model.submitClone() }
+        await service.waitUntilStarted()
+        XCTAssertEqual(model.work, .cloning)
+        model.clearResult()
+        service.release()
+        await pending.value
+
+        XCTAssertEqual(service.cloneCalls, 1)
+        XCTAssertNil(model.lastCreated)
+        XCTAssertNil(model.errorMessage)
+        XCTAssertNil(model.work)
+    }
+
     func test_aSecondDeleteWhileTheFirstIsInFlightStillRuns() async throws {
         let suiteName = "MingStudioDelete-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
@@ -223,8 +245,16 @@ private final class GatedMingService: MingVoiceServing {
         return SpeechEngineVoice(id: "ming:custom:x", name: "A", gender: "", custom: true)
     }
 
+    private(set) var cloneCalls = 0
+
     func clone(_: MingVoiceCloneRequest) async throws -> SpeechEngineVoice {
-        throw CancellationError()
+        cloneCalls += 1
+        hasStarted = true
+        started?.resume()
+        started = nil
+        await withCheckedContinuation { gate = $0 }
+        try Task.checkCancellation()
+        return SpeechEngineVoice(id: "ming:custom:c", name: "C", gender: "", custom: true)
     }
 
     private(set) var deletedIDs: [String] = []

@@ -12,6 +12,7 @@ final class DictationStatsObserver {
         var outcome: @MainActor () -> String?
         var tidyFailed: @MainActor () -> Bool
         var cancelledDuringTidy: @MainActor () -> Bool = { false }
+        var sessionFailed: @MainActor () -> Bool = { false }
     }
 
     struct Telemetry {
@@ -83,7 +84,8 @@ final class DictationStatsObserver {
                 currentTranscripts: { [transcripts = controller.transcripts] in transcripts.transcripts },
                 outcome: { [weak controller] in controller?.outcome?.rawValue },
                 tidyFailed: { [weak controller] in controller?.tidyWasDropped ?? false },
-                cancelledDuringTidy: { [weak controller] in controller?.tidyWasCancelled ?? false }
+                cancelledDuringTidy: { [weak controller] in controller?.tidyWasCancelled ?? false },
+                sessionFailed: { [weak controller] in controller?.endedByFailure ?? false }
             ),
             usage: usage,
             telemetry: telemetry
@@ -133,7 +135,11 @@ final class DictationStatsObserver {
         if current.transcript != nil {
             finalize()
         } else if !current.reachedInserting {
-            cancel(current)
+            if feed.sessionFailed() {
+                session = nil
+            } else {
+                cancel(current)
+            }
         }
     }
 
