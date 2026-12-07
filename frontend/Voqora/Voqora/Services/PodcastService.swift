@@ -97,6 +97,7 @@ protocol PodcastServing: AnyObject {
     func script(forPodcast bookID: String) async throws -> PodcastScript
     func voiceBlends() async throws -> [PodcastVoiceBlend]
     func previewAudio(text: String, voice: String, delivery: VoicePreviewDelivery?) async throws -> Data
+    func streamPreview(text: String, voice: String, delivery: VoicePreviewDelivery?) -> AsyncThrowingStream<Data, Error>
 }
 
 final class PodcastService: PodcastServing {
@@ -141,6 +142,35 @@ final class PodcastService: PodcastServing {
     }
 
     func previewAudio(text: String, voice: String, delivery: VoicePreviewDelivery?) async throws -> Data {
+        let data = try await perform(previewRequest(text: text, voice: voice, delivery: delivery))
+        guard let wav = PodcastPreviewAudio.finalizedWAV(data) else {
+            throw PodcastServiceError.invalidResponse
+        }
+        return wav
+    }
+
+    func streamPreview(text: String, voice: String, delivery: VoicePreviewDelivery?) -> AsyncThrowingStream<Data, Error> {
+        let request: URLRequest
+        do {
+            request = try previewRequest(text: text, voice: voice, delivery: delivery)
+        } catch {
+            return AsyncThrowingStream { $0.finish(throwing: error) }
+        }
+        let session = session
+        return AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    try await Self.relayPreview(request, session: session, into: continuation)
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: Task.isCancelled ? CancellationError() : error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    private func previewRequest(text: String, voice: String, delivery: VoicePreviewDelivery?) throws -> URLRequest {
         var request = try jsonRequest(
             path: "speak",
             method: "POST",
@@ -148,11 +178,63 @@ final class PodcastService: PodcastServing {
             timeout: Self.previewTimeout
         )
         request.setValue("audio/wav", forHTTPHeaderField: "Accept")
-        let data = try await perform(request)
-        guard let wav = PodcastPreviewAudio.finalizedWAV(data) else {
+        return request
+    }
+
+    private static func relayPreview(
+        _ request: URLRequest,
+        session: URLSession,
+        into continuation: AsyncThrowingStream<Data, Error>.Continuation
+    ) async throws {
+        let bytes: URLSession.AsyncBytes
+        let response: URLResponse
+        do {
+            (bytes, response) = try await session.bytes(for: request)
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            if Task.isCancelled {
+                throw CancellationError()
+            }
+            throw PodcastServiceError.engineUnavailable
+        }
+        guard let http = response as? HTTPURLResponse else {
             throw PodcastServiceError.invalidResponse
         }
-        return wav
+        guard (200 ..< 300).contains(http.statusCode) else {
+            var body = Data()
+            for try await byte in bytes {
+                body.append(byte)
+            }
+            throw PodcastServiceError.from(statusCode: http.statusCode, data: body)
+        }
+        var header = Data()
+        var pending = Data()
+        var pcmByteCount = 0
+        for try await byte in bytes {
+            if header.count < PodcastPreviewAudio.headerLength {
+                header.append(byte)
+                if header.count == PodcastPreviewAudio.headerLength {
+                    guard PodcastPreviewAudio.hasWAVHeader([UInt8](header)) else {
+                        throw PodcastServiceError.invalidResponse
+                    }
+                    continuation.yield(header)
+                }
+                continue
+            }
+            pending.append(byte)
+            pcmByteCount += 1
+            if pending.count >= 4096 {
+                continuation.yield(pending)
+                pending = Data()
+            }
+        }
+        guard pcmByteCount > 0 else {
+            throw PodcastServiceError.invalidResponse
+        }
+        if !pending.isEmpty {
+            continuation.yield(pending)
+        }
     }
 
     private func makeRequest(path: String, method: String, timeout: TimeInterval) throws -> URLRequest {
@@ -206,13 +288,16 @@ final class PodcastService: PodcastServing {
 nonisolated enum PodcastPreviewAudio {
     static let headerLength = 44
 
+    static func hasWAVHeader(_ bytes: [UInt8]) -> Bool {
+        bytes.count >= headerLength
+            && bytes[0 ..< 4].elementsEqual("RIFF".utf8)
+            && bytes[8 ..< 12].elementsEqual("WAVE".utf8)
+            && bytes[36 ..< 40].elementsEqual("data".utf8)
+    }
+
     static func finalizedWAV(_ data: Data) -> Data? {
         let bytes = [UInt8](data)
-        guard bytes.count > headerLength,
-              bytes[0 ..< 4].elementsEqual("RIFF".utf8),
-              bytes[8 ..< 12].elementsEqual("WAVE".utf8),
-              bytes[36 ..< 40].elementsEqual("data".utf8)
-        else { return nil }
+        guard bytes.count > headerLength, hasWAVHeader(bytes) else { return nil }
         var fixed = bytes
         write(UInt32(bytes.count - 8), into: &fixed, at: 4)
         write(UInt32(bytes.count - headerLength), into: &fixed, at: 40)

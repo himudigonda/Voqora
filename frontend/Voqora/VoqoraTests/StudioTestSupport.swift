@@ -55,6 +55,47 @@ final class StudioFakePodcastService: PodcastServing {
         previewRequests.append((voice, delivery))
         return previewData
     }
+
+    private var previewContinuation: AsyncThrowingStream<Data, Error>.Continuation?
+    let previewCancellation = StreamCancellationProbe()
+
+    var previewStreamCancelled: Bool {
+        previewCancellation.cancelled
+    }
+
+    func streamPreview(text _: String, voice: String, delivery: VoicePreviewDelivery?) -> AsyncThrowingStream<Data, Error> {
+        previewRequests.append((voice, delivery))
+        let (stream, continuation) = AsyncThrowingStream.makeStream(of: Data.self, throwing: Error.self)
+        previewContinuation = continuation
+        let probe = previewCancellation
+        continuation.onTermination = { _ in probe.markCancelled() }
+        return stream
+    }
+
+    func yieldPreviewChunk(_ data: Data) {
+        previewContinuation?.yield(data)
+    }
+
+    func finishPreviewStream() {
+        previewContinuation?.finish()
+    }
+
+    func failPreviewStream(_ error: Error) {
+        previewContinuation?.finish(throwing: error)
+    }
+}
+
+final class StreamCancellationProbe: @unchecked Sendable {
+    private let lock = NSLock()
+    private var isCancelled = false
+
+    var cancelled: Bool {
+        lock.withLock { isCancelled }
+    }
+
+    func markCancelled() {
+        lock.withLock { isCancelled = true }
+    }
 }
 
 @MainActor

@@ -120,7 +120,12 @@ struct VoicePickerCard: View {
 
     private var sampleButton: some View {
         Button {
-            previewer.toggle(voice: voiceID, sentence: DashboardViewModel.sampleSentence(forVoice: voiceID), delivery: delivery)
+            previewer.toggle(
+                voice: voiceID,
+                sentence: DashboardViewModel.sampleSentence(forVoice: voiceID),
+                delivery: delivery,
+                playback: StreamingPreviewPlayback(dashboard: vm)
+            )
         } label: {
             if isLoading {
                 ProgressView().controlSize(.small)
@@ -230,7 +235,8 @@ private struct VoiceBrowserPopover: View {
                 previewer.toggle(
                     voice: entry.id,
                     sentence: DashboardViewModel.sampleSentence(forVoice: entry.id),
-                    delivery: SpeechEngineID.isMingVoice(entry.id) ? nil : delivery
+                    delivery: SpeechEngineID.isMingVoice(entry.id) ? nil : delivery,
+                    playback: StreamingPreviewPlayback(dashboard: vm)
                 )
             } label: {
                 if previewer.loadingVoice == entry.id {

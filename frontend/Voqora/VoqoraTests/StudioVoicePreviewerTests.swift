@@ -125,3 +125,112 @@ final class MingVoicePreviewTests: XCTestCase {
         XCTAssertEqual(service.previewRequests.first?.delivery, delivery)
     }
 }
+
+@MainActor
+final class StreamedVoicePreviewTests: XCTestCase {
+    private let delivery = VoicePreviewDelivery(speed: 1.4, pauseScale: 1.0)
+
+    private func makeAudio() -> AudioService {
+        AudioService(startingEngine: false, offlineRendering: true, engineIdleSuspendDelay: .seconds(60))
+    }
+
+    private func playback(_ audio: AudioService, interrupts: SpeechInterruptSignal? = nil, stopSpeech: @escaping @MainActor () -> Void = {}) -> StreamingPreviewPlayback {
+        StreamingPreviewPlayback(audio: audio, speechInterrupts: interrupts ?? SpeechInterruptSignal(), stopSpeech: stopSpeech)
+    }
+
+    private func audioChunk(frames: Int) -> Data {
+        Data(count: 44) + Data(repeating: 1, count: frames * 2)
+    }
+
+    func test_aStreamedPreviewStartsPlayingBeforeTheResponseCompletes() async throws {
+        let service = StudioFakePodcastService()
+        let audio = makeAudio()
+        var speechStops = 0
+        let previewer = StudioVoicePreviewer(service: service)
+
+        previewer.play(voice: "af_bella", sentence: "Hello", delivery: delivery, playback: playback(audio) { speechStops += 1 })
+        XCTAssertEqual(previewer.loadingVoice, "af_bella")
+        XCTAssertEqual(speechStops, 1)
+
+        service.yieldPreviewChunk(audioChunk(frames: 1200))
+        await StudioFixtures.waitUntil { previewer.playingVoice != nil }
+
+        XCTAssertEqual(previewer.playingVoice, "af_bella")
+        XCTAssertNil(previewer.loadingVoice)
+        XCTAssertTrue(audio.isPlaying)
+        XCTAssertFalse(service.previewStreamCancelled)
+
+        service.finishPreviewStream()
+        _ = try await audio.renderForTesting(seconds: 1)
+        await StudioFixtures.waitUntil { previewer.playingVoice == nil }
+
+        XCTAssertNil(previewer.playingVoice)
+        XCTAssertNil(previewer.errorMessage)
+    }
+
+    func test_stopCancelsTheStreamAndSilencesPlayback() async {
+        let service = StudioFakePodcastService()
+        let audio = makeAudio()
+        let previewer = StudioVoicePreviewer(service: service)
+
+        previewer.toggle(voice: "af_bella", sentence: "Hello", delivery: delivery, playback: playback(audio))
+        service.yieldPreviewChunk(audioChunk(frames: 1200))
+        await StudioFixtures.waitUntil { previewer.playingVoice != nil }
+
+        previewer.toggle(voice: "af_bella", sentence: "Hello", delivery: delivery, playback: playback(audio))
+        await StudioFixtures.waitUntil { service.previewStreamCancelled }
+
+        XCTAssertTrue(service.previewStreamCancelled)
+        XCTAssertNil(previewer.playingVoice)
+        XCTAssertNil(previewer.loadingVoice)
+        XCTAssertFalse(audio.isPlaying)
+    }
+
+    func test_speechStartingStopsAStreamedPreview() async {
+        let service = StudioFakePodcastService()
+        let audio = makeAudio()
+        let interrupts = SpeechInterruptSignal()
+        let previewer = StudioVoicePreviewer(service: service)
+
+        previewer.play(voice: "af_bella", sentence: "Hello", delivery: delivery, playback: playback(audio, interrupts: interrupts))
+        service.yieldPreviewChunk(audioChunk(frames: 1200))
+        await StudioFixtures.waitUntil { previewer.playingVoice != nil }
+
+        interrupts.fire()
+        await StudioFixtures.waitUntil { service.previewStreamCancelled }
+
+        XCTAssertNil(previewer.playingVoice)
+        XCTAssertFalse(audio.isPlaying)
+    }
+
+    func test_aStreamFailingMidPlaybackSurfacesTheErrorAndStops() async {
+        let service = StudioFakePodcastService()
+        let audio = makeAudio()
+        let previewer = StudioVoicePreviewer(service: service)
+
+        previewer.play(voice: "af_bella", sentence: "Hello", delivery: delivery, playback: playback(audio))
+        service.yieldPreviewChunk(audioChunk(frames: 1200))
+        await StudioFixtures.waitUntil { previewer.playingVoice != nil }
+
+        service.failPreviewStream(PodcastServiceError.rejected("Voice is unavailable."))
+        await StudioFixtures.waitUntil { previewer.errorMessage != nil }
+
+        XCTAssertEqual(previewer.errorMessage, "Voice is unavailable.")
+        XCTAssertNil(previewer.playingVoice)
+        XCTAssertFalse(audio.isPlaying)
+    }
+
+    func test_aStreamThatEndsWithoutAudibleOutputReportsAPlaybackError() async {
+        let service = StudioFakePodcastService()
+        let audio = makeAudio()
+        let previewer = StudioVoicePreviewer(service: service)
+
+        previewer.play(voice: "af_bella", sentence: "Hello", delivery: delivery, playback: playback(audio))
+        service.finishPreviewStream()
+        await StudioFixtures.waitUntil { previewer.errorMessage != nil }
+
+        XCTAssertEqual(previewer.errorMessage, "Voqora couldn't play this voice preview.")
+        XCTAssertNil(previewer.playingVoice)
+        XCTAssertNil(previewer.loadingVoice)
+    }
+}
