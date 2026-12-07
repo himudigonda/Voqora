@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.1.12] - Internal build (unreleased) - 2026-12-07
+
+### Fixed
+
+- macOS 27.3: setup points to System & App Protection Override, and paste falls back to the clipboard when key events are blocked
+- Stats count read-aloud you actually heard; seeking to the end no longer finishes a book
+- Failed AI replies, imported history and render time no longer inflate stats
+- Logs keep error causes and the previous session's frontend log
+- Telemetry no longer sends the name of the app that relayed speech
+- Open Voqora restores a minimised window
+- About no longer says "Up to date" when the check failed
+- Inbox Playing button pauses instead of restarting
+- The Library offline error shows once
+
 ## [2.1.11] - Internal build (unreleased) - 2026-12-07
 
 ### Changed
