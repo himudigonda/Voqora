@@ -8,6 +8,15 @@ nonisolated enum PrivacySettingsPane: String, Sendable {
     var url: URL? {
         URL(string: "x-apple.systempreferences:com.apple.preference.security?\(rawValue)")
     }
+
+    static func accessibilityListName(
+        on version: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion
+    ) -> String {
+        let split = OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0)
+        let isSplit = (version.majorVersion, version.minorVersion, version.patchVersion)
+            >= (split.majorVersion, split.minorVersion, split.patchVersion)
+        return isSplit ? "System & App Protection Override" : "Accessibility"
+    }
 }
 
 nonisolated enum DictationIssue: String, Error, Sendable {

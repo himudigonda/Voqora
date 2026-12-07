@@ -14,7 +14,14 @@ protocol PasteboardAccessing {
 
 @MainActor
 protocol PasteCommandSending {
+    var canPostEvents: Bool { get }
     func sendPaste() -> Bool
+}
+
+extension PasteCommandSending {
+    var canPostEvents: Bool {
+        true
+    }
 }
 
 @MainActor
@@ -90,6 +97,10 @@ final nonisolated class PasteboardReadObserver: NSObject, NSPasteboardItemDataPr
 }
 
 struct SystemPasteCommand: PasteCommandSending {
+    var canPostEvents: Bool {
+        CGPreflightPostEventAccess()
+    }
+
     func sendPaste() -> Bool {
         let vKeyCode = KeyboardLayoutKeyCodes.paste
         guard let source = CGEventSource(stateID: .combinedSessionState),
@@ -164,8 +175,12 @@ struct TranscriptInserter: TranscriptInserting {
             return .copied
         case .paste:
             let trusted = isAccessibilityTrusted()
-            DictationTrace.event("insert.accessibility", ["trusted": "\(trusted)"])
-            guard trusted else {
+            let canPost = trusted && pasteCommand.canPostEvents
+            DictationTrace.event("insert.accessibility", ["trusted": "\(trusted)", "canPost": "\(canPost)"])
+            guard canPost else {
+                if trusted {
+                    VoqoraLog.warn("TranscriptInserter", "Accessibility granted but key events are blocked", ["failureCode": "paste_events_blocked"])
+                }
                 pasteboard.write(text, transient: false)
                 return .copiedNeedsAccessibility
             }

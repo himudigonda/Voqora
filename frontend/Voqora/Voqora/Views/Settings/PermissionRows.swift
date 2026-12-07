@@ -28,7 +28,7 @@ struct PermissionRowPresentation: Equatable {
             chipText = kind.isRequired ? "Needs access" : "Off"
             chipKind = kind.isRequired ? .danger : .warning
             chipImage = "xmark.circle.fill"
-            action = kind == .accessibility ? .request : .openSettings
+            action = kind == .accessibility || kind == .screenRecording ? .request : .openSettings
             actionTitle = "Open System Settings"
         case .notDetermined:
             chipText = "Not asked yet"

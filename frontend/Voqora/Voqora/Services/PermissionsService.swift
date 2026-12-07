@@ -229,6 +229,7 @@ final class PermissionsService: ObservableObject {
     }
 
     func requestAccessibility() {
+        refreshAccessibility()
         if accessibilityGranted {
             return
         }

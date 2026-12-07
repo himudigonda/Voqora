@@ -59,6 +59,7 @@ private final class FakeClock {
 @MainActor
 private final class FakePasteCommand: PasteCommandSending {
     var succeeds = true
+    var canPostEvents = true
     private(set) var sentCount = 0
     private(set) var clipboardAtPaste: String?
     var onSend: (() -> Void)?
@@ -205,6 +206,26 @@ final class TranscriptInserterTests: XCTestCase {
         XCTAssertEqual(outcome.settingsPane, .accessibility)
         XCTAssertEqual(command.sentCount, 0)
         XCTAssertEqual(pasteboard.text, "Dictated words")
+    }
+
+    func test_blockedKeyEventsCopyInsteadOfPastingIntoNothing() async {
+        command.canPostEvents = false
+
+        let outcome = await makeInserter(trusted: true).insert("Dictated words", mode: .paste)
+
+        XCTAssertEqual(outcome, .copiedNeedsAccessibility)
+        XCTAssertEqual(command.sentCount, 0)
+        XCTAssertEqual(pasteboard.text, "Dictated words")
+    }
+
+    func test_accessibilityListNameFollowsTheMacOSSplit() {
+        let before = OperatingSystemVersion(majorVersion: 27, minorVersion: 2, patchVersion: 9)
+        let after = OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0)
+        let later = OperatingSystemVersion(majorVersion: 28, minorVersion: 0, patchVersion: 0)
+
+        XCTAssertEqual(PrivacySettingsPane.accessibilityListName(on: before), "Accessibility")
+        XCTAssertEqual(PrivacySettingsPane.accessibilityListName(on: after), "System & App Protection Override")
+        XCTAssertEqual(PrivacySettingsPane.accessibilityListName(on: later), "System & App Protection Override")
     }
 
     func test_failedKeystrokeKeepsTheTranscriptOnTheClipboard() async {

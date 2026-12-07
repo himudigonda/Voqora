@@ -31,7 +31,7 @@ final class AISelectionCoordinator {
                 isAccessibilityTrusted: { AXIsProcessTrusted() },
                 openAccessibilitySettings: {
                     NSApp.activate(ignoringOtherApps: true)
-                    PermissionsService.shared.openAccessibilitySettings()
+                    PermissionsService.shared.requestAccessibility()
                 },
                 openAIPreferences: openAIPreferences,
                 announce: { body in

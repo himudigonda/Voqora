@@ -60,4 +60,10 @@ final class SharedSettingsSectionsTests: XCTestCase {
         XCTAssertEqual(PermissionRowPresentation(kind: .accessibility, state: .denied).action, .request)
         XCTAssertNil(PermissionRowPresentation(kind: .notifications, state: .unknown).action)
     }
+
+    func test_screenRecordingDeniedRequestsAccessSoVoqoraIsListed() {
+        let denied = PermissionRowPresentation(kind: .screenRecording, state: .denied)
+        XCTAssertEqual(denied.action, .request)
+        XCTAssertEqual(denied.chipKind, .warning)
+    }
 }

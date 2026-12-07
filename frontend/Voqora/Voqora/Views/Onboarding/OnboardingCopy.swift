@@ -31,7 +31,7 @@ enum OnboardingCopy {
     static let axContinueWithoutButton = "Not Now"
     static let axSteps = [
         "Click Open System Settings.",
-        "Turn on Voqora in the Accessibility list.",
+        "Turn on Voqora in the \(PrivacySettingsPane.accessibilityListName()) list.",
         "Come back here. Voqora notices the change on its own.",
     ]
 
