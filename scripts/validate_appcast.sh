@@ -13,6 +13,10 @@ fail() { echo "❌ $1" >&2; exit 1; }
 ENCLOSURE="$(grep -F "${APP_NAME}-${VERSION}.dmg" "$APPCAST_PATH" | head -n 1 || true)"
 [ -n "$ENCLOSURE" ] || fail "Appcast has no enclosure for ${APP_NAME}-${VERSION}.dmg."
 
+ENCLOSURE_URL="$(printf '%s\n' "$ENCLOSURE" | sed -n 's/.* url="\([^"]*\)".*/\1/p')"
+[ "$ENCLOSURE_URL" = "https://github.com/himudigonda/Voqora/releases/download/v${VERSION}/${APP_NAME}-${VERSION}.dmg" ] \
+    || fail "Appcast enclosure URL is ${ENCLOSURE_URL:-missing}, expected the v${VERSION} GitHub release asset."
+
 SIGNATURE="$(printf '%s\n' "$ENCLOSURE" | sed -n 's/.*sparkle:edSignature="\([^"]*\)".*/\1/p')"
 DECLARED_LENGTH="$(printf '%s\n' "$ENCLOSURE" | sed -n 's/.* length="\([0-9][0-9]*\)".*/\1/p')"
 [ -n "$SIGNATURE" ] || fail "Appcast enclosure has no Sparkle signature."

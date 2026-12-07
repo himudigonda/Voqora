@@ -278,6 +278,10 @@ test-frozen-backend:
 test-release-scripts:
 	@echo "🧪 Exercising release-channel safety guards..."
 	bash scripts/test_ship_modes.sh
+	@echo "🧪 Exercising release preflight guards..."
+	bash scripts/test_validate_release.sh
+	@echo "🧪 Exercising appcast signature guards..."
+	bash scripts/test_appcast.sh
 	@echo "🧪 Exercising backend archive safety guards..."
 	python3 scripts/test_backend_archive_safety.py
 	@echo "🧪 Exercising launch-critical build/source contracts..."
