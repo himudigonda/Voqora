@@ -1,5 +1,25 @@
 # Changelog
 
+## [2.1.11] - Internal build (unreleased) - 2026-12-07
+
+### Changed
+
+- Settings has 8 pages; links to a former page scroll to its section
+- Setup has 8 steps; voice and audiobook defaults share the Voice step
+- Selecting a Ming voice loads Ming in the background
+- Voice previews play while they render
+- Engines has a Browse Voices button per engine
+- One notice banner style across the app
+
+### Fixed
+
+- Backend errors carry a stable code; an engine worker crash returns 503
+- Deleting a book mid-render no longer leaves its folder behind
+- A briefly locked library database is no longer treated as corrupt
+- A failed paste no longer reports "Copied"
+- Failed dictations are no longer counted as cancelled
+- Closing the clone sheet cancels the clone
+
 ## [2.1.10] - Internal build (unreleased) - 2026-12-03
 
 ### Fixed
