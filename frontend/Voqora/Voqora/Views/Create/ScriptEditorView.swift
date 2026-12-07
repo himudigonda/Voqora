@@ -23,9 +23,9 @@ struct ScriptEditorView: View {
         ) {
             VStack(alignment: .leading, spacing: Theme.Space.section) {
                 if let notice = editor.notice {
-                    StudioBanner(message: notice, tint: theme.onSurfaceVariant, systemImage: "info.circle.fill") {
+                    SettingsNoticeRow(text: notice, kind: .info, systemImage: "info.circle.fill", onDismiss: {
                         editor.notice = nil
-                    }
+                    })
                 }
                 ScriptRenderStatus(editor: editor, issues: issues)
                 titleField

@@ -341,10 +341,7 @@ private struct PodcastSummaryCard: View {
                 .frame(maxWidth: .infinity)
         } else {
             if case let .failed(message) = model.state, !showsIssueList {
-                Label(message, systemImage: "exclamationmark.triangle.fill")
-                    .voqoraFont(.bodySmall)
-                    .foregroundStyle(theme.danger)
-                    .fixedSize(horizontal: false, vertical: true)
+                SettingsNoticeRow(text: message, kind: .danger)
             }
             issueList
             Button("Generate Script") {

@@ -19,10 +19,10 @@ struct InboxView: View {
             VStack(alignment: .leading, spacing: Theme.Space.card) {
                 addBar
                 if let notice = inbox.notice {
-                    InboxNoticeBanner(notice: notice)
+                    noticeRow(notice)
                 }
                 if let persistenceError = inbox.store.persistenceError {
-                    persistenceBanner(persistenceError)
+                    SettingsNoticeRow(text: persistenceError, kind: .warning, actionTitle: "Try Again", action: { inbox.store.retryPersistence() })
                 }
                 if inbox.isEmpty {
                     emptyState
@@ -140,78 +140,25 @@ struct InboxView: View {
         }
     }
 
-    private func persistenceBanner(_ message: String) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(theme.warning)
-                .accessibilityHidden(true)
-            Text(message)
-                .font(vm.font(.bodySmall))
-                .foregroundStyle(theme.onSurface)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            Button("Try Again") { inbox.store.retryPersistence() }
-                .buttonStyle(.voqoraTonal)
-        }
-        .padding(Theme.Space.item + 4)
-        .background(theme.warning.opacity(0.14), in: RoundedRectangle(cornerRadius: Theme.Shape.md, style: .continuous))
+    private func noticeRow(_ notice: InboxNotice) -> some View {
+        SettingsNoticeRow(
+            text: notice.message,
+            kind: noticeKind(notice.kind),
+            actionTitle: notice.action?.title,
+            action: notice.action.map { action in { performNotice(action) } },
+            onDismiss: { inbox.dismissNotice() }
+        )
     }
-}
 
-struct InboxNoticeBanner: View {
-    @EnvironmentObject var vm: DashboardViewModel
-    @EnvironmentObject var inbox: InboxViewModel
-    @Environment(\.voqoraTheme) private var theme
-    let notice: InboxNotice
-
-    private var tint: Color {
-        switch notice.kind {
-        case .error: theme.danger
-        case .success: theme.success
-        case .info: theme.primary
+    private func noticeKind(_ kind: InboxNotice.Kind) -> StatusChipKind {
+        switch kind {
+        case .error: .danger
+        case .success: .success
+        case .info: .info
         }
     }
 
-    private var systemImage: String {
-        switch notice.kind {
-        case .error: "exclamationmark.triangle.fill"
-        case .success: "checkmark.circle.fill"
-        case .info: "info.circle.fill"
-        }
-    }
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: systemImage)
-                .foregroundStyle(tint)
-                .accessibilityHidden(true)
-            Text(notice.message)
-                .font(vm.font(.bodySmall))
-                .foregroundStyle(theme.onSurface)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            if let action = notice.action {
-                Button(action.title) { perform(action) }
-                    .buttonStyle(.voqoraTonal)
-            }
-            Button {
-                inbox.dismissNotice()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 12, weight: .semibold))
-            }
-            .buttonStyle(.voqoraIcon)
-            .help("Dismiss")
-            .accessibilityLabel("Dismiss")
-        }
-        .padding(.leading, Theme.Space.item + 4)
-        .padding(.trailing, 4)
-        .padding(.vertical, 4)
-        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.Shape.md, style: .continuous))
-        .accessibilityElement(children: .contain)
-    }
-
-    private func perform(_ action: InboxNotice.Action) {
+    private func performNotice(_ action: InboxNotice.Action) {
         switch action {
         case let .makeAudiobook(url):
             AudiobookCreateRequest.shared.pending = .link(url)

@@ -63,12 +63,13 @@ struct PronunciationsView: View {
         } content: {
             PronunciationTestCard(store: store, text: $testText)
             if let notice {
-                VoicesBanner(
-                    message: notice.message,
+                SettingsNoticeRow(
+                    text: notice.message,
+                    kind: notice.isError ? .danger : .success,
                     systemImage: notice.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill",
-                    isError: notice.isError,
-                    actionTitle: "Dismiss"
-                ) { self.notice = nil }
+                    actionTitle: "Dismiss",
+                    action: { self.notice = nil }
+                )
             }
             controls
             entriesSection
@@ -156,9 +157,9 @@ struct PronunciationsView: View {
         case .idle, .loading:
             VoicesLoadingRow(text: "Loading pronunciations…")
         case let .failed(message):
-            VoicesBanner(message: message, actionTitle: "Try Again") {
+            SettingsNoticeRow(text: message, kind: .danger, actionTitle: "Try Again", action: {
                 Task { await store.refresh() }
-            }
+            })
         case .loaded:
             let entries = store.visibleEntries
             if entries.isEmpty {

@@ -40,7 +40,7 @@ struct VaultView: View {
             }
         } content: {
             if let persistenceError = history.persistenceError {
-                persistenceBanner(persistenceError)
+                SettingsNoticeRow(text: persistenceError, kind: .warning, actionTitle: "Try Again", action: { history.retryPersistence() })
             }
             if groups.isEmpty {
                 emptyState
@@ -80,35 +80,11 @@ struct VaultView: View {
     }
 
     private func daySection(date: Date, entries: [HistoryEntry]) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Space.item) {
-            Text(Self.dayTitle(for: date))
-                .font(dashboardVM.font(.titleSmall))
-                .foregroundStyle(theme.primary)
-                .padding(.horizontal, Theme.Space.unit)
-                .accessibilityAddTraits(.isHeader)
-            ListGroup {
-                ForEach(entries) { entry in
-                    VaultEntryRow(entry: entry, selectedEntry: $selectedEntry)
-                }
+        SettingsSection(title: Self.dayTitle(for: date)) {
+            ForEach(entries) { entry in
+                VaultEntryRow(entry: entry, selectedEntry: $selectedEntry)
             }
         }
-    }
-
-    private func persistenceBanner(_ message: String) -> some View {
-        HStack(spacing: Theme.Space.item) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(theme.warning)
-                .accessibilityHidden(true)
-            Text(message)
-                .font(dashboardVM.font(.body))
-                .foregroundStyle(theme.onSurface)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            Button("Try Again") { history.retryPersistence() }
-                .buttonStyle(.voqoraTonal)
-        }
-        .padding(Theme.Space.item + 4)
-        .background(theme.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.Shape.md, style: .continuous))
     }
 
     private static func dayTitle(for date: Date) -> String {

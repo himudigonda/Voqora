@@ -30,7 +30,7 @@ struct VoiceCatalogView: View {
         } content: {
             filterRow
             if let message = store.actionError {
-                VoicesBanner(message: message)
+                SettingsNoticeRow(text: message, kind: .danger)
             }
             ForEach(installable) { engine in
                 EngineInstallCard(engine: engine) {

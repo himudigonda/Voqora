@@ -25,6 +25,14 @@ final class DictationHUDMetricsTests: XCTestCase {
         XCTAssertEqual(DictationHUDMetrics.rolling(levels, adding: -1).last, 0)
     }
 
+    func testOutcomeToneRendersFailedInsertionAsDanger() {
+        XCTAssertEqual(DictationOutcomeTone.resolve(.notInserted, tidyFailed: false), .danger)
+        XCTAssertEqual(DictationOutcomeTone.resolve(.notInserted, tidyFailed: true), .danger)
+        XCTAssertEqual(DictationOutcomeTone.resolve(.pasted, tidyFailed: true), .warning)
+        XCTAssertEqual(DictationOutcomeTone.resolve(.copied, tidyFailed: false), .success)
+        XCTAssertEqual(DictationOutcomeTone.resolve(nil, tidyFailed: false), .success)
+    }
+
     func testBarHeightIsFlatAtSilenceAndFullAtPeak() {
         XCTAssertEqual(DictationHUDMetrics.barHeight(for: 0), DictationHUDMetrics.minBarHeight)
         XCTAssertEqual(DictationHUDMetrics.barHeight(for: 1), DictationHUDMetrics.maxBarHeight)

@@ -35,7 +35,7 @@ struct DictationView: View {
                 DictationPermissionCard(gaps: gaps, permissions: permissions)
             }
             if dictation.phase == .idle, let issue = dictation.issue, issue.settingsPane == nil {
-                DictationNoteCard(message: issue.message)
+                SettingsNoticeRow(text: issue.message, kind: .warning)
             }
             transcriptSection(matches)
         }
@@ -74,7 +74,7 @@ struct DictationView: View {
                 }
             }
             if let persistenceError = transcripts.persistenceError {
-                DictationNoteCard(message: persistenceError, actionTitle: "Try Again") { transcripts.retryPersistence() }
+                SettingsNoticeRow(text: persistenceError, kind: .warning, actionTitle: "Try Again", action: { transcripts.retryPersistence() })
             }
             if matches.isEmpty {
                 EmptyStateView(
@@ -219,34 +219,6 @@ private struct DictationPermissionCard: View {
     }
 }
 
-private struct DictationNoteCard: View {
-    @EnvironmentObject var vm: DashboardViewModel
-    @Environment(\.voqoraTheme) private var theme
-    let message: String
-    var actionTitle: String?
-    var action: (() -> Void)?
-
-    var body: some View {
-        HStack(spacing: Theme.Space.item) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(theme.warning)
-                .accessibilityHidden(true)
-            Text(message)
-                .font(vm.font(.body))
-                .foregroundStyle(theme.onSurface)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            if let actionTitle, let action {
-                Button(actionTitle, action: action)
-                    .buttonStyle(.voqoraTonal)
-            }
-        }
-        .padding(Theme.Space.item + 4)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(theme.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.Shape.md, style: .continuous))
-    }
-}
-
 struct DictationTranscriptRow: View {
     @EnvironmentObject var vm: DashboardViewModel
     @EnvironmentObject var transcripts: DictationTranscriptStore
@@ -298,19 +270,5 @@ struct DictationTranscriptRow: View {
 
     private func copy() {
         SystemPasteboard().write(transcript.text, transient: false)
-    }
-}
-
-struct PageSectionHeader: View {
-    @EnvironmentObject var vm: DashboardViewModel
-    @Environment(\.voqoraTheme) private var theme
-    let title: String
-
-    var body: some View {
-        Text(title)
-            .font(vm.font(.titleSmall))
-            .foregroundStyle(theme.primary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityAddTraits(.isHeader)
     }
 }

@@ -46,7 +46,7 @@ struct CloneVoiceSheet: View {
                         form
                     }
                     if let message = model.errorMessage {
-                        VoicesBanner(message: message)
+                        SettingsNoticeRow(text: message, kind: .danger)
                     }
                 }
                 .padding(.bottom, Theme.Space.unit)

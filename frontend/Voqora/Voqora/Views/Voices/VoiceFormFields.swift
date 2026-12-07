@@ -179,7 +179,7 @@ struct MingInstallGate<Content: View>: View {
                     Task { await store.install(ming.id) }
                 }
                 if let message = store.actionError {
-                    VoicesBanner(message: message)
+                    SettingsNoticeRow(text: message, kind: .danger)
                 }
             }
             .padding(.bottom, Theme.Space.unit)

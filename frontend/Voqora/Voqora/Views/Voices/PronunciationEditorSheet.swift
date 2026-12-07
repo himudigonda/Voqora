@@ -60,7 +60,7 @@ struct PronunciationEditorSheet: View {
                     }
                 }
                 if let visibleMessage {
-                    VoicesBanner(message: visibleMessage)
+                    SettingsNoticeRow(text: visibleMessage, kind: .danger)
                 }
             }
             .padding(.bottom, Theme.Space.unit)

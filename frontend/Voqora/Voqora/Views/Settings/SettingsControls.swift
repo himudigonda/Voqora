@@ -179,6 +179,9 @@ struct SettingsNoticeRow: View {
     let text: String
     var kind: StatusChipKind = .info
     var systemImage: String?
+    var actionTitle: String?
+    var action: (() -> Void)?
+    var onDismiss: (() -> Void)?
 
     @EnvironmentObject var vm: DashboardViewModel
     @Environment(\.voqoraTheme) private var theme
@@ -194,12 +197,25 @@ struct SettingsNoticeRow: View {
                 .foregroundStyle(kind == .neutral || kind == .info ? theme.onSurfaceVariant : tint)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
+            if let actionTitle, let action {
+                Button(actionTitle, action: action)
+                    .buttonStyle(.voqoraTonal)
+            }
+            if let onDismiss {
+                Button(action: onDismiss) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                .buttonStyle(.voqoraIcon)
+                .help("Dismiss")
+                .accessibilityLabel("Dismiss")
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(theme.surfaceContainer, in: RoundedRectangle(cornerRadius: Theme.Shape.md, style: .continuous))
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
 
     private var tint: Color {

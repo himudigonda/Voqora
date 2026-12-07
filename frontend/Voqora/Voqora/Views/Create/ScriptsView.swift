@@ -28,10 +28,10 @@ struct ScriptsView: View {
         ) {
             VStack(alignment: .leading, spacing: Theme.Space.section) {
                 if let notice = studio.notice {
-                    StudioBanner(message: notice) { studio.notice = nil }
+                    SettingsNoticeRow(text: notice, kind: .warning, onDismiss: { studio.notice = nil })
                 }
                 if let error = drafts.persistenceError {
-                    StudioBanner(message: error)
+                    SettingsNoticeRow(text: error, kind: .warning)
                 }
                 if drafts.drafts.isEmpty, podcasts.isEmpty {
                     EmptyStateView(

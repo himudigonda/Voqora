@@ -208,38 +208,6 @@ struct VoicesSectionHeader: View {
     }
 }
 
-struct VoicesBanner: View {
-    let message: String
-    var systemImage = "exclamationmark.triangle.fill"
-    var isError = true
-    var actionTitle: String?
-    var action: (() -> Void)?
-
-    @EnvironmentObject var vm: DashboardViewModel
-    @Environment(\.voqoraTheme) private var theme
-
-    var body: some View {
-        let tint = isError ? theme.danger : theme.success
-        HStack(spacing: Theme.Space.item) {
-            Image(systemName: systemImage)
-                .foregroundStyle(tint)
-                .accessibilityHidden(true)
-            Text(message)
-                .font(vm.font(.body))
-                .foregroundStyle(theme.onSurface)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            if let actionTitle, let action {
-                Button(actionTitle, action: action)
-                    .buttonStyle(.voqoraTonal)
-            }
-        }
-        .padding(Theme.Space.item + 4)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.Shape.md, style: .continuous))
-    }
-}
-
 struct VoicesLoadingRow: View {
     let text: String
 

@@ -24,7 +24,7 @@ struct MyVoicesView: View {
             .help("Make a new voice")
         } content: {
             if let message = actionError ?? mingStudio.errorMessage {
-                VoicesBanner(message: message)
+                SettingsNoticeRow(text: message, kind: .danger)
             }
             voicesContent
         }
@@ -86,9 +86,9 @@ struct MyVoicesView: View {
         case .idle, .loading:
             VoicesLoadingRow(text: "Loading your voices…")
         case let .failed(message):
-            VoicesBanner(message: message, actionTitle: "Try Again") {
+            SettingsNoticeRow(text: message, kind: .danger, actionTitle: "Try Again", action: {
                 Task { await store.refresh() }
-            }
+            })
         case .loaded:
             let items = items
             if items.isEmpty {

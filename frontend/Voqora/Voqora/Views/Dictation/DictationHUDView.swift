@@ -1,5 +1,18 @@
 import SwiftUI
 
+nonisolated enum DictationOutcomeTone: Equatable {
+    case success
+    case warning
+    case danger
+
+    static func resolve(_ outcome: DictationInsertionOutcome?, tidyFailed: Bool) -> DictationOutcomeTone {
+        if outcome == .notInserted {
+            return .danger
+        }
+        return tidyFailed ? .warning : .success
+    }
+}
+
 nonisolated enum DictationHUDMetrics {
     static let barCount = 24
     static let minBarHeight: CGFloat = 4
@@ -86,10 +99,11 @@ struct DictationHUDView: View {
                 )
             }
         } else if dictation.phase == .idle, let message = dictation.outcomeMessage {
+            let tone = DictationOutcomeTone.resolve(dictation.outcome, tidyFailed: dictation.tidyFailure != nil)
             messageCard {
                 DictationMessageRow(
-                    systemImage: dictation.tidyFailure == nil ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
-                    tint: dictation.tidyFailure == nil ? theme.success : theme.warning,
+                    systemImage: tone == .success ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
+                    tint: outcomeTint(tone),
                     message: message,
                     settingsPane: dictation.outcome?.settingsPane
                 )
@@ -97,6 +111,14 @@ struct DictationHUDView: View {
         } else if dictation.phase != .idle {
             preview
             pill
+        }
+    }
+
+    private func outcomeTint(_ tone: DictationOutcomeTone) -> Color {
+        switch tone {
+        case .success: theme.success
+        case .warning: theme.warning
+        case .danger: theme.danger
         }
     }
 
