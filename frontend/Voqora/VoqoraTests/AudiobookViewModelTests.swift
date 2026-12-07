@@ -370,6 +370,22 @@ final class AudiobookViewModelTests: XCTestCase {
         XCTAssertFalse(vm.loadFailed)
     }
 
+    func test_repeatedLibraryLoadFailuresShowOneToast() async {
+        let vm = AudiobookViewModel(
+            audio: AudioService(startingEngine: false),
+            providers: StudioFixtures.providers(connected: false),
+            listBooks: { throw URLError(.cannotConnectToHost) }
+        )
+
+        await vm.refresh()
+        let first = vm.toast?.id
+        await vm.refresh()
+
+        XCTAssertNotNil(first)
+        XCTAssertEqual(vm.toast?.id, first)
+        XCTAssertTrue(vm.loadFailed)
+    }
+
     func test_aRefreshInFlightDuringDeleteAllDoesNotBringBooksBack() async {
         LibraryStubURLProtocol.install { _ in .json(200, "{}") }
         defer { LibraryStubURLProtocol.reset() }

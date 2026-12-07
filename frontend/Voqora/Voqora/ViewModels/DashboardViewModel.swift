@@ -298,6 +298,7 @@ class DashboardViewModel: ObservableObject {
     }
 
     private var currentSpeakTask: Task<Void, Never>?
+    private var pendingSpeechStat: (renderedSeconds: Double, record: (Double) -> Void)?
     private var speakGeneration = 0
     private var heartbeatTask: Task<Void, Never>?
     private(set) var backgroundWorkStarted = false
@@ -363,6 +364,7 @@ class DashboardViewModel: ObservableObject {
             .sink { [weak self] isPlaying in
                 guard let self else { return }
                 if isPlaying, let audiobookVM, audiobookVM.nowPlaying != nil || audiobookVM.isPreparingPlayback {
+                    flushSpeechStat()
                     spokenText = nil
                     speechFollower.clear()
                 }
@@ -378,6 +380,9 @@ class DashboardViewModel: ObservableObject {
                     unduckTask?.cancel()
                     unduckTask = nil
                 } else {
+                    if audio.playbackCompleted {
+                        flushSpeechStat()
+                    }
                     if status == .speaking || status == .paused {
                         status = audio.playbackCompleted ? .ready : .paused
                     }
@@ -412,7 +417,7 @@ class DashboardViewModel: ObservableObject {
             if !AXIsProcessTrusted() {
                 showTransientError("Voqora needs Accessibility access. Opening System Settings…")
                 NSApp.activate(ignoringOtherApps: true)
-                PermissionsService.shared.openAccessibilitySettings()
+                PermissionsService.shared.requestAccessibility()
             } else {
                 let failures = (selectionFailuresByApp[frontAppName] ?? 0) + 1
                 selectionFailuresByApp[frontAppName] = failures
@@ -450,6 +455,7 @@ class DashboardViewModel: ObservableObject {
     }
 
     private func speak(text: String, voice: String?, audiobook: AudiobookHandoff, bookID: String? = nil) async {
+        flushSpeechStat()
         speechInterrupts.fire()
         clearActionFeedback()
         guard isBackendOnline else {
@@ -571,13 +577,22 @@ class DashboardViewModel: ObservableObject {
                     renderMs: Int((renderSeconds * 1000).rounded()),
                     words: UsageLedger.wordCount(spokenText ?? cleaned)
                 )
-                UsageStatsStore.shared.recordSpeech(
-                    text: spokenText ?? cleaned,
-                    voice: effectiveVoice,
-                    speed: speechSpeed,
-                    audioSeconds: audio.renderedAudioSeconds,
-                    run: SpeechRun(engine: engine, source: source, firstAudioMs: firstAudioMs, renderSeconds: renderSeconds)
-                )
+                let statText = spokenText ?? cleaned
+                let statSpeed = speechSpeed
+                let statRun = SpeechRun(engine: engine, source: source, firstAudioMs: firstAudioMs, renderSeconds: renderSeconds)
+                let renderedSeconds = audio.renderedAudioSeconds
+                pendingSpeechStat = (renderedSeconds, { heardSeconds in
+                    UsageStatsStore.shared.recordSpeech(
+                        text: UsageLedger.heardPrefix(of: statText, heardSeconds: heardSeconds, renderedSeconds: renderedSeconds),
+                        voice: effectiveVoice,
+                        speed: statSpeed,
+                        audioSeconds: heardSeconds,
+                        run: statRun
+                    )
+                })
+                if audio.playbackCompleted {
+                    flushSpeechStat()
+                }
             } catch {
                 guard !Task.isCancelled, generation == speakGeneration else { return }
                 VoqoraLog.error("DashboardViewModel", "speak() failed", ["failureCode": "speech_request_failed", "voice": effectiveVoice, "chars": "\(cleaned.count)", "partial": "\(receivedAudio)"])
@@ -685,7 +700,15 @@ class DashboardViewModel: ObservableObject {
         }
     }
 
+    private func flushSpeechStat() {
+        guard let pending = pendingSpeechStat else { return }
+        pendingSpeechStat = nil
+        let heard = audio.playbackCompleted ? pending.renderedSeconds : min(pending.renderedSeconds, audio.currentTime)
+        pending.record(max(0, heard))
+    }
+
     func stopPlayback() {
+        flushSpeechStat()
         speechInterrupts.fire()
         speakGeneration &+= 1
         currentSpeakTask?.cancel()

@@ -103,6 +103,34 @@ final class StatsAggregatesTests: XCTestCase {
         XCTAssertEqual(slowCurrent.dictationSavedSeconds, 0)
     }
 
+    func test_importedReadAloudHistoryIsNotCreditedAsListeningSavings() {
+        var ledger = UsageLedger()
+        let text = Array(repeating: "word", count: 476).joined(separator: " ")
+        ledger.importHistory([HistoryEntry(text: text, voice: "af_bella")], calendar: calendar)
+        let lifetime = StatsAggregates.make(ledger: ledger, range: .all, now: Date(), calendar: calendar).lifetime
+        XCTAssertEqual(lifetime.speechWords, 476)
+        XCTAssertEqual(lifetime.listeningSavedSeconds, 0, accuracy: 0.001)
+    }
+
+    func test_busiestDayIgnoresTimeSpentRenderingAudiobooks() {
+        var ledger = UsageLedger()
+        ledger.recordBookGenerated(chapters: 1, audioSeconds: 60, renderSeconds: 7200, at: date(14), calendar: calendar)
+        let pair = speech(words: 10, seconds: 600)
+        ledger.recordSpeech(pair.0, run: pair.1, at: date(15), calendar: calendar)
+        let aggregates = StatsAggregates.make(ledger: ledger, range: .week, now: date(15), calendar: calendar)
+        XCTAssertEqual(aggregates.busiest?.date, calendar.startOfDay(for: date(15)))
+    }
+
+    func test_aiNarrativeCountsOnlySuccessfulRequests() {
+        var ledger = UsageLedger()
+        ledger.recordAI(AIRun(tool: "ask", provider: "openai", ok: true, latencyMs: 1000, wordsIn: 5, wordsOut: 5), at: date(15), calendar: calendar)
+        ledger.recordAI(AIRun(tool: "ask", provider: "openai", ok: false, latencyMs: 0, wordsIn: 0, wordsOut: 0), at: date(15), calendar: calendar)
+        ledger.recordAI(AIRun(tool: "ask", provider: "openai", ok: false, latencyMs: 0, wordsIn: 0, wordsOut: 0), at: date(15), calendar: calendar)
+        let aggregates = StatsAggregates.make(ledger: ledger, range: .week, now: date(15), calendar: calendar)
+        let text = aggregates.narrative(voiceName: { $0 }, weekdayName: { "\($0)" })
+        XCTAssertTrue(text.contains("AI helped 1 time with a 33 percent success rate."))
+    }
+
     func test_untimedDictationWordsDoNotInflateTimeSavedOrWPM() {
         var ledger = UsageLedger()
         ledger.recordDictation(dictation(words: 60, seconds: 30), at: date(15), calendar: calendar)

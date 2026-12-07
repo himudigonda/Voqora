@@ -38,6 +38,7 @@ nonisolated struct DayUsage: Codable, Equatable {
     var speechCount = 0
     var speechWords = 0
     var speechChars = 0
+    var importedSpeechWords = 0
     var speechSeconds: Double = 0
     var listeningSeconds: Double = 0
     var exports = 0
@@ -60,6 +61,7 @@ nonisolated struct DayUsage: Codable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         speechCount = try c.decodeIfPresent(Int.self, forKey: .speechCount) ?? 0
         speechWords = try c.decodeIfPresent(Int.self, forKey: .speechWords) ?? 0
+        importedSpeechWords = try c.decodeIfPresent(Int.self, forKey: .importedSpeechWords) ?? 0
         speechChars = try c.decodeIfPresent(Int.self, forKey: .speechChars) ?? 0
         speechSeconds = try c.decodeIfPresent(Double.self, forKey: .speechSeconds) ?? 0
         listeningSeconds = try c.decodeIfPresent(Double.self, forKey: .listeningSeconds) ?? 0
@@ -156,6 +158,13 @@ nonisolated struct UsageLedger: Codable, Equatable {
         var day = days[key] ?? DayUsage()
         change(&day)
         days[key] = day
+    }
+
+    static func heardPrefix(of text: String, heardSeconds: Double, renderedSeconds: Double) -> String {
+        guard renderedSeconds > 0, heardSeconds < renderedSeconds else { return text }
+        let words = text.split(whereSeparator: \.isWhitespace)
+        let kept = Int((Double(words.count) * max(0, heardSeconds) / renderedSeconds).rounded(.down))
+        return words.prefix(kept).joined(separator: " ")
     }
 
     mutating func recordSpeech(_ sample: SpeechSample, run: SpeechRun? = nil, at date: Date, calendar: Calendar) {
@@ -339,6 +348,7 @@ nonisolated struct UsageLedger: Codable, Equatable {
             update(at: entry.timestamp, calendar: calendar) { day in
                 day.speechCount += 1
                 day.speechWords += words
+                day.importedSpeechWords += words
                 day.speechChars += entry.text.count
                 day.hours[hour] += 1
                 day.voices[entry.voice, default: VoiceUsage()] += VoiceUsage(uses: 1, words: words, seconds: 0)

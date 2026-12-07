@@ -134,6 +134,33 @@ final class AIReadingWordCountTests: XCTestCase {
         XCTAssertEqual(recorder.runs.map(\.wordsOut), [8, 5])
     }
 
+    func test_emptyTidyQuizAndFlashcardRepliesRecordOneFailureEach() async {
+        let recorder = AIRunRecorder()
+        let blankTidy = makeClient(json: #"{"text": "  ", \#(usageJSON)}"#, recorder: recorder)
+        let emptyQuiz = makeClient(json: #"{"questions": [], \#(usageJSON)}"#, recorder: recorder)
+        let emptyDeck = makeClient(json: #"{"cards": [], \#(usageJSON)}"#, recorder: recorder)
+        do {
+            _ = try await blankTidy.tidy(text: "hello", credential: AIReadingFixtures.credential)
+            XCTFail("Expected an error")
+        } catch {
+            XCTAssertEqual(error as? AIReadingError, .invalidResponse)
+        }
+        do {
+            _ = try await emptyQuiz.quiz(.text("x"), count: 3, difficulty: .easy, credential: AIReadingFixtures.credential)
+            XCTFail("Expected an error")
+        } catch {
+            XCTAssertEqual(error as? AIReadingError, .invalidResponse)
+        }
+        do {
+            _ = try await emptyDeck.flashcards(.text("x"), count: 3, credential: AIReadingFixtures.credential)
+            XCTFail("Expected an error")
+        } catch {
+            XCTAssertEqual(error as? AIReadingError, .invalidResponse)
+        }
+        XCTAssertEqual(recorder.runs.map(\.tool), ["tidy", "quiz", "flashcards"])
+        XCTAssertEqual(recorder.runs.map(\.ok), [false, false, false])
+    }
+
     func test_failedRequestCountsWordsSentAndNoneReturned() async throws {
         let recorder = AIRunRecorder()
         let client = makeClient(status: 500, json: "{}", recorder: recorder)

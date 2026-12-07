@@ -1,3 +1,4 @@
+import AVFoundation
 import Combine
 @testable import Voqora
 import XCTest
@@ -35,6 +36,17 @@ final class AudioServiceRenderTests: XCTestCase {
 
     private func audibleFrames(_ samples: [Float]) -> Int {
         samples.filter { abs($0) > 0.01 }.count
+    }
+
+    private func writeAudiobookFile(seconds: Double) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension("wav")
+        let format = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: sampleRate, channels: 1, interleaved: false))
+        let frames = AVAudioFrameCount(seconds * sampleRate)
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
+        buffer.frameLength = frames
+        let file = try AVAudioFile(forWriting: url, settings: format.settings)
+        try file.write(from: buffer)
+        return url
     }
 
     func test_offlineSeam_rendersStreamedAudio() async throws {
@@ -113,6 +125,29 @@ final class AudioServiceRenderTests: XCTestCase {
         }
         _ = try await audio.renderForTesting(seconds: 3)
 
+        XCTAssertTrue(audio.playbackCompleted)
+        XCTAssertEqual(completions, 1)
+    }
+
+    func test_seekPastEndOfAudiobookFile_completesOnlyWhenTheTailDrains() async throws {
+        let url = try writeAudiobookFile(seconds: 1)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let audio = makeAudio()
+        var completions = 0
+        let subscription = audio.$playbackCompleted.sink {
+            if $0 {
+                completions += 1
+            }
+        }
+        defer { subscription.cancel() }
+        try audio.loadAndPlayWAV(at: url, sessionID: "book")
+
+        audio.seek(toSeconds: 10)
+        _ = try await audio.renderForTesting(seconds: 0.1)
+        XCTAssertFalse(audio.playbackCompleted)
+        XCTAssertLessThan(audio.currentTime, audio.duration)
+
+        _ = try await audio.renderForTesting(seconds: 1)
         XCTAssertTrue(audio.playbackCompleted)
         XCTAssertEqual(completions, 1)
     }

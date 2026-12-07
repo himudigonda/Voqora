@@ -69,6 +69,7 @@ struct PeriodAggregate: Equatable {
     var activeDays = 0
     var speechCount = 0
     var speechWords = 0
+    var importedSpeechWords = 0
     var speechSeconds: Double = 0
     var listeningSeconds: Double = 0
     var exports = 0
@@ -85,6 +86,7 @@ struct PeriodAggregate: Equatable {
     mutating func add(_ day: DayUsage) {
         speechCount += day.speechCount
         speechWords += day.speechWords
+        importedSpeechWords += day.importedSpeechWords
         speechSeconds += day.speechSeconds
         listeningSeconds += day.listeningSeconds
         exports += day.exports
@@ -124,7 +126,8 @@ struct PeriodAggregate: Equatable {
     }
 
     var listeningSavedSeconds: Double {
-        max(0, readingEquivalentSeconds - speechSeconds)
+        let liveWords = max(0, speechWords - importedSpeechWords)
+        return max(0, Double(liveWords) / StatsAssumptions.readingWordsPerMinute * 60 - speechSeconds)
     }
 
     var typingEquivalentSeconds: Double {
@@ -196,7 +199,7 @@ struct TimelinePoint: Identifiable, Equatable {
     }
 
     var totalMinutes: Double {
-        listeningMinutes + speechMinutes + dictationMinutes + creatingMinutes
+        listeningMinutes + speechMinutes + dictationMinutes
     }
 
     var wordsPerMinute: Double? {
@@ -609,8 +612,9 @@ extension StatsAggregates {
     }
 
     private func aiLine() -> StatsNarrativeLine? {
-        guard current.ai.totalRequests > 0 else { return nil }
-        var text = "AI helped \(current.ai.totalRequests) \(current.ai.totalRequests == 1 ? "time" : "times")"
+        let helped = current.ai.totalRequests - current.ai.totalFailures
+        guard helped > 0 else { return nil }
+        var text = "AI helped \(helped) \(helped == 1 ? "time" : "times")"
         if let rate = current.aiSuccessRate {
             text += " with a \(Int((rate * 100).rounded())) percent success rate"
         }

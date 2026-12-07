@@ -9,12 +9,12 @@ struct HomeThisWeek: View {
         if data.lifetime.hasActivity {
             let current = data.current
             VStack(alignment: .leading, spacing: Theme.Space.item) {
-                HomeSectionHeader(title: "This week", actionTitle: "See stats") {
+                HomeSectionHeader(title: "Past 7 days", actionTitle: "See stats") {
                     vm.selectedTab = TabKey.stats
                 }
                 AdaptiveGrid(minColumnWidth: 150, spacing: Theme.Space.item, maxColumns: 4) {
                     HomeMetricTile(title: "Time saved", value: StatsFormat.duration(current.totalSavedSeconds))
-                    HomeMetricTile(title: "Listened", value: StatsFormat.duration(current.heardSeconds))
+                    HomeMetricTile(title: "Heard", value: StatsFormat.duration(current.heardSeconds))
                     HomeMetricTile(title: "Dictations", value: StatsFormat.count(current.dictation.sessions))
                     HomeMetricTile(
                         title: "Current streak",

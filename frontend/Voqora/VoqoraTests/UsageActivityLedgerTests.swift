@@ -344,4 +344,13 @@ final class UsageActivityLedgerTests: XCTestCase {
         XCTAssertEqual(usage.ai.requests["tidy"], 1)
         XCTAssertEqual(usage.creation.imports["inbox"], 1)
     }
+
+    func test_speechStoppedEarlyCountsOnlyTheHeardWords() {
+        let text = "one two three four five six seven eight nine ten"
+
+        XCTAssertEqual(UsageLedger.heardPrefix(of: text, heardSeconds: 3, renderedSeconds: 10), "one two three")
+        XCTAssertEqual(UsageLedger.heardPrefix(of: text, heardSeconds: 10, renderedSeconds: 10), text)
+        XCTAssertEqual(UsageLedger.heardPrefix(of: text, heardSeconds: 0, renderedSeconds: 10), "")
+        XCTAssertEqual(UsageLedger.heardPrefix(of: text, heardSeconds: 5, renderedSeconds: 0), text)
+    }
 }

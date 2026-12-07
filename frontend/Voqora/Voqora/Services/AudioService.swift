@@ -350,7 +350,10 @@ class AudioService: NSObject, ObservableObject {
     }
 
     private func repositionFile(to seconds: TimeInterval, play: Bool) {
-        let target = max(0, min(audiobookTotalFrames, AVAudioFramePosition(seconds * audiobookSampleRate)))
+        let requested = max(0, AVAudioFramePosition(seconds * audiobookSampleRate))
+        let target = requested < audiobookTotalFrames
+            ? requested
+            : max(0, audiobookTotalFrames - AVAudioFramePosition(audiobookSampleRate * 0.25))
         audiobookFrameOffset = target
         timelineOrigin = Double(target) / audiobookSampleRate
         currentTime = timelineOrigin

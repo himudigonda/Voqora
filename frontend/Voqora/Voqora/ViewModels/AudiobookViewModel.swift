@@ -201,7 +201,7 @@ final class AudiobookViewModel: ObservableObject {
                 }
                 MetricsService.shared.trackAudiobookPlay(
                     bookIDHash: sha256Hex(bookID),
-                    secondsPlayed: self.audio.duration
+                    secondsPlayed: self.audio.currentTime
                 )
                 UsageStatsStore.shared.recordBookFinished()
                 MetricsService.shared.trackAudiobookFinished()
@@ -258,7 +258,9 @@ final class AudiobookViewModel: ObservableObject {
             }
         } catch {
             guard generation == refreshGeneration, !Task.isCancelled, !error.isCancellation else { return }
-            showToast("Could not load library: \(error.localizedDescription)", kind: .error)
+            if !loadFailed {
+                showToast("Could not load library: \(error.localizedDescription)", kind: .error)
+            }
             hasLoadedOnce = true
             loadFailed = true
         }

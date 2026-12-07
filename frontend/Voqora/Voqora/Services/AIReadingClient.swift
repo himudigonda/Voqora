@@ -90,14 +90,12 @@ final class AIReadingClient: AIReadingServing, AITidying {
     }
 
     func tidy(text: String, credential: LLMCredential) async throws -> AITidyResult {
-        let tidied: AITidyResult = try await send(
+        try await send(
             "tidy",
             body: TidyBody(text: text),
             credential: credential,
             timeout: AIReadingLimits.toolTimeout
         )
-        guard !tidied.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw AIReadingError.invalidResponse }
-        return tidied
     }
 
     func ask(bookID: String, question: String, history: [AIChatTurn], credential: LLMCredential) async throws -> AIAnswer {
@@ -110,25 +108,21 @@ final class AIReadingClient: AIReadingServing, AITidying {
     }
 
     func quiz(_ source: AISource, count: Int, difficulty: AIQuizDifficulty, credential: LLMCredential) async throws -> AIQuiz {
-        let quiz: AIQuiz = try await send(
+        try await send(
             "quiz",
             body: StudyBody(source: source, count: count, difficulty: difficulty.rawValue),
             credential: credential,
             timeout: AIReadingLimits.toolTimeout
         )
-        guard !quiz.questions.isEmpty else { throw AIReadingError.invalidResponse }
-        return quiz
     }
 
     func flashcards(_ source: AISource, count: Int, credential: LLMCredential) async throws -> AIFlashcardDeck {
-        let deck: AIFlashcardDeck = try await send(
+        try await send(
             "flashcards",
             body: StudyBody(source: source, count: count, difficulty: nil),
             credential: credential,
             timeout: AIReadingLimits.toolTimeout
         )
-        guard !deck.cards.isEmpty else { throw AIReadingError.invalidResponse }
-        return deck
     }
 
     private func send<Response: AIWordCountedResponse>(
@@ -140,6 +134,7 @@ final class AIReadingClient: AIReadingServing, AITidying {
         let started = ContinuousClock.now
         do {
             let response: Response = try await perform(tool, body: body, credential: credential, timeout: timeout)
+            guard response.isUsable else { throw AIReadingError.invalidResponse }
             recordRequest(
                 tool: tool,
                 credential: credential,
@@ -226,6 +221,13 @@ private nonisolated protocol AIWordCountedRequest: Encodable {
 nonisolated protocol AIWordCountedResponse: Decodable {
     var usage: AIUsage { get }
     var wordCount: Int { get }
+    var isUsable: Bool { get }
+}
+
+nonisolated extension AIWordCountedResponse {
+    var isUsable: Bool {
+        true
+    }
 }
 
 nonisolated extension AISummary: AIWordCountedResponse {
@@ -244,6 +246,10 @@ nonisolated extension AITidyResult: AIWordCountedResponse {
     var wordCount: Int {
         UsageLedger.wordCount(text)
     }
+
+    var isUsable: Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 }
 
 nonisolated extension AIAnswer: AIWordCountedResponse {
@@ -259,11 +265,19 @@ nonisolated extension AIQuiz: AIWordCountedResponse {
                 + item.choices.reduce(0) { $0 + UsageLedger.wordCount($1) }
         }
     }
+
+    var isUsable: Bool {
+        !questions.isEmpty
+    }
 }
 
 nonisolated extension AIFlashcardDeck: AIWordCountedResponse {
     var wordCount: Int {
         cards.reduce(0) { $0 + UsageLedger.wordCount($1.front) + UsageLedger.wordCount($1.back) }
+    }
+
+    var isUsable: Bool {
+        !cards.isEmpty
     }
 }
 
