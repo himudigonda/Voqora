@@ -368,4 +368,9 @@ final class InboxViewModelTests: XCTestCase {
         XCTAssertEqual(inbox.count(for: .archived), 1)
         XCTAssertEqual(inbox.count(for: .all), 2)
     }
+
+    func test_listenButtonPausesTheArticleThatIsAlreadyPlaying() {
+        XCTAssertEqual(InboxItemRow.listenAction(isListening: true), .togglePlayback)
+        XCTAssertEqual(InboxItemRow.listenAction(isListening: false), .listen)
+    }
 }

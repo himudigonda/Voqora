@@ -12,6 +12,7 @@ final class AppUpdater: NSObject, ObservableObject, SPUUpdaterDelegate {
     @Published private(set) var canCheckForUpdates = false
     @Published private(set) var isCheckingForUpdates = false
     @Published private(set) var updateStatusMessage: String?
+    @Published private(set) var lastCheckSucceeded = false
 
     @Published private(set) var latestGitHubVersion: String?
     private static let latestReleaseAPIURL = URL(string: "https://api.github.com/repos/himudigonda/Voqora/releases/latest")!
@@ -68,11 +69,13 @@ final class AppUpdater: NSObject, ObservableObject, SPUUpdaterDelegate {
               let http = response as? HTTPURLResponse, (200 ..< 300).contains(http.statusCode),
               let release = try? JSONDecoder().decode(GitHubReleaseTag.self, from: data)
         else {
+            lastCheckSucceeded = false
             if reportsFailure {
                 updateStatusMessage = Self.checkFailedMessage
             }
             return
         }
+        lastCheckSucceeded = true
         lastGitHubCheck = Date()
         UserDefaults.standard.set(lastGitHubCheck, forKey: Self.lastLaunchCheckKey)
 

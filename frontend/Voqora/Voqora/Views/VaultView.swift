@@ -20,7 +20,7 @@ struct VaultView: View {
     }
 
     private var shortcut: String {
-        KeyboardShortcuts.getShortcut(for: .playText)?.description ?? "⌘⇧."
+        KeyboardShortcuts.getShortcut(for: .playText)?.description ?? "your read shortcut"
     }
 
     var body: some View {

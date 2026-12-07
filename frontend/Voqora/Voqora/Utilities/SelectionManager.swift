@@ -93,21 +93,33 @@ enum SelectionManager {
         cmdUp?.post(tap: .cghidEventTap)
 
         var copiedText: String?
-        for _ in 0 ..< 25 {
+        var copiedChangeCount: Int?
+        for _ in 0 ..< 50 {
             try? await Task.sleep(nanoseconds: 20_000_000)
             if pasteboard.changeCount != oldChangeCount {
+                copiedChangeCount = pasteboard.changeCount
                 copiedText = pasteboard.string(forType: .string)
                 break
             }
         }
 
-        restorePasteboard(savedItems, pasteboard: pasteboard)
+        if Self.isSafeToRestorePasteboard(
+            originalChangeCount: oldChangeCount,
+            copiedChangeCount: copiedChangeCount,
+            currentChangeCount: pasteboard.changeCount
+        ) {
+            restorePasteboard(savedItems, pasteboard: pasteboard)
+        }
 
         guard let text = copiedText, !text.isEmpty else {
             VoqoraLog.warn("SelectionManager", "Cmd+C fallback timed out with no pasteboard change (frontmost app has no selection, or ignored the synthetic copy)")
             return nil
         }
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func isSafeToRestorePasteboard(originalChangeCount: Int, copiedChangeCount: Int?, currentChangeCount: Int) -> Bool {
+        currentChangeCount == originalChangeCount || currentChangeCount == copiedChangeCount
     }
 
     static func snapshotPasteboard(_ pasteboard: NSPasteboard) -> [[NSPasteboard.PasteboardType: Data]] {

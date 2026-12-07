@@ -68,6 +68,9 @@ final class WindowPresenter {
 
     func show() {
         if let window = dashboardWindows.first {
+            if window.isMiniaturized {
+                window.deminiaturize(nil)
+            }
             window.makeKeyAndOrderFront(nil)
         } else {
             openDashboard?()

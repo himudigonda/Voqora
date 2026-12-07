@@ -132,7 +132,7 @@ struct GeneralSettingsPage: View {
             .buttonStyle(.voqoraFilled)
             .disabled(installer.state.isBusy)
         } else {
-            Button("Check for Updates") {
+            Button(updater.lastCheckSucceeded ? "Check for Updates" : "Check Again") {
                 Task { await updater.checkGitHubReleaseForUpdate() }
             }
             .buttonStyle(.voqoraTonal)
@@ -160,6 +160,8 @@ struct GeneralSettingsPage: View {
             }
         } else if let message = updater.updateStatusMessage {
             StatusChip(text: message, kind: .warning, systemImage: "exclamationmark.triangle.fill")
+        } else if !updater.lastCheckSucceeded {
+            StatusChip(text: "Couldn't check for updates", kind: .neutral, systemImage: "wifi.exclamationmark")
         } else {
             StatusChip(text: "Up to date", kind: .success, systemImage: "checkmark.circle.fill")
         }

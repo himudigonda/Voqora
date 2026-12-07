@@ -87,9 +87,21 @@ struct InboxItemRow: View {
         .fixedSize()
     }
 
+    enum ListenAction: Equatable {
+        case listen
+        case togglePlayback
+    }
+
+    static func listenAction(isListening: Bool) -> ListenAction {
+        isListening ? .togglePlayback : .listen
+    }
+
     private var listenButton: some View {
         Button {
-            inbox.listen(to: item)
+            switch Self.listenAction(isListening: isListening) {
+            case .listen: inbox.listen(to: item)
+            case .togglePlayback: vm.togglePlayback()
+            }
         } label: {
             Label(isListening ? "Playing" : "Listen", systemImage: isListening ? "waveform" : "play.fill")
         }

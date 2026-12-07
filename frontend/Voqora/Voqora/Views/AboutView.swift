@@ -106,6 +106,8 @@ struct AboutView: View {
             }
         } else if let message = updater.updateStatusMessage {
             StatusChip(text: message, kind: .warning, systemImage: "exclamationmark.triangle.fill")
+        } else if !updater.lastCheckSucceeded {
+            StatusChip(text: "Couldn't check for updates", kind: .neutral, systemImage: "wifi.exclamationmark")
         } else {
             StatusChip(text: "You're on the latest version", kind: .success, systemImage: "checkmark.circle.fill")
         }
@@ -125,7 +127,7 @@ struct AboutView: View {
             Button {
                 Task { await updater.checkGitHubReleaseForUpdate() }
             } label: {
-                Label("Check for Updates", systemImage: "arrow.clockwise")
+                Label(updater.lastCheckSucceeded ? "Check for Updates" : "Check Again", systemImage: "arrow.clockwise")
             }
             .buttonStyle(.voqoraTonal)
             .disabled(updater.isCheckingForUpdates)

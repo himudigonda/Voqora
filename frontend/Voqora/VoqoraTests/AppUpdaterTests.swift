@@ -35,6 +35,17 @@ final class AppUpdaterTests: XCTestCase {
         XCTAssertNil(updater.updateStatusMessage)
     }
 
+    func test_neverCheckedReportsNoSuccessfulCheck() async {
+        let updater = AppUpdater()
+
+        XCTAssertFalse(updater.lastCheckSucceeded)
+
+        await updater.checkGitHubReleaseForUpdate(reportsFailure: false)
+
+        XCTAssertFalse(updater.lastCheckSucceeded)
+        XCTAssertNil(updater.latestGitHubVersion)
+    }
+
     func test_gitHubCheckThrottleAllowsFirstCheckThenSuppressesRepeats() {
         let now = Date()
 
