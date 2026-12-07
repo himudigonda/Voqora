@@ -351,7 +351,7 @@ struct BookPronunciationsSheet: View {
             }
             .padding(Theme.Space.card)
         }
-        .frame(width: 860, height: 700)
+        .frame(minWidth: 640, idealWidth: 860, maxWidth: 860, minHeight: 520, idealHeight: 700, maxHeight: 700)
         .background(vm.theme.surface)
         .voqoraTheme()
     }

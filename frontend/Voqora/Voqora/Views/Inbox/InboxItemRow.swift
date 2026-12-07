@@ -84,7 +84,7 @@ struct InboxItemRow: View {
                 moreMenu
             }
         }
-        .fixedSize()
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     enum ListenAction: Equatable {

@@ -14,8 +14,7 @@ struct PauseLengthControl: View {
         } else {
             SettingsRowShell(
                 title: "Pause Length",
-                detail: "How long Voqora pauses between sentences and paragraphs.",
-                systemImage: "pause.circle"
+                detail: "How long Voqora pauses between sentences and paragraphs."
             ) {
                 HStack(spacing: 12) {
                     slider.frame(minWidth: 140, maxWidth: 260)

@@ -23,6 +23,8 @@ struct FilterChip: View {
                 }
                 Text(title)
                     .font(vm.font(.label))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             .foregroundStyle(isSelected ? theme.onPrimaryContainer : theme.onSurfaceVariant)
             .padding(.horizontal, 14)
@@ -62,6 +64,8 @@ struct AssistChip: View {
                 Text(title)
                     .font(vm.font(.label))
                     .foregroundStyle(theme.onSurface)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             .padding(.horizontal, 14)
             .frame(minHeight: 32)

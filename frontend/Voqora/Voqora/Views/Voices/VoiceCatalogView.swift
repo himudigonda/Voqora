@@ -87,29 +87,45 @@ struct VoiceCatalogView: View {
         selectEngine(engineID)
     }
 
+    private var filterChips: some View {
+        ForEach(VoiceCatalogFilter.allCases) { option in
+            FilterChip(title: option.title, isSelected: filter == option) {
+                filter = option
+            }
+        }
+    }
+
+    private var languageMenu: some View {
+        Menu {
+            Button("All Languages") { language = nil }
+            Divider()
+            ForEach(languages, id: \.self) { name in
+                Button(name) { language = name }
+            }
+        } label: {
+            TonalMenuLabel(text: language ?? "All Languages", systemImage: "globe")
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityLabel("Filter voices by language")
+        .accessibilityValue(language ?? "All Languages")
+    }
+
     private var filterRow: some View {
-        HStack(spacing: Theme.Space.item) {
-            ForEach(VoiceCatalogFilter.allCases) { option in
-                FilterChip(title: option.title, isSelected: filter == option) {
-                    filter = option
-                }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Theme.Space.item) {
+                filterChips
+                Spacer(minLength: Theme.Space.item)
+                languageMenu
             }
-            Spacer(minLength: Theme.Space.item)
-            Menu {
-                Button("All Languages") { language = nil }
-                Divider()
-                ForEach(languages, id: \.self) { name in
-                    Button(name) { language = name }
+            VStack(alignment: .leading, spacing: Theme.Space.item) {
+                FlowLayout(spacing: Theme.Space.item, lineSpacing: Theme.Space.item) {
+                    filterChips
                 }
-            } label: {
-                TonalMenuLabel(text: language ?? "All Languages", systemImage: "globe")
+                languageMenu
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .accessibilityLabel("Filter voices by language")
-            .accessibilityValue(language ?? "All Languages")
         }
     }
 

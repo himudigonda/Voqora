@@ -41,14 +41,21 @@ struct SettingsRowShell<Control: View>: View {
     @State private var isHovering = false
 
     var body: some View {
-        HStack(spacing: 16) {
+        HStack(alignment: .top, spacing: 16) {
             if let systemImage {
                 ListItemIcon(systemImage: systemImage)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(vm.font(.body))
-                    .foregroundStyle(theme.onSurface)
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .center, spacing: 16) {
+                        titleText
+                        control
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        wrappingTitleText
+                        control
+                    }
+                }
                 if let detail {
                     Text(detail)
                         .font(vm.font(.bodySmall))
@@ -56,8 +63,6 @@ struct SettingsRowShell<Control: View>: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Spacer(minLength: 16)
-            control
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -70,6 +75,28 @@ struct SettingsRowShell<Control: View>: View {
         .contentShape(RoundedRectangle(cornerRadius: Theme.Shape.md, style: .continuous))
         .animation(Theme.Motion.hover, value: isHovering)
         .onHover { isHovering = $0 }
+    }
+}
+
+extension SettingsRowShell {
+    var wrappingTitleText: some View {
+        Text(title)
+            .font(vm.font(.body))
+            .foregroundStyle(theme.onSurface)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    var titleText: some View {
+        Text(title)
+            .font(vm.font(.body))
+            .foregroundStyle(theme.onSurface)
+            .lineLimit(3)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minWidth: Self.titleMinWidth, idealWidth: Self.titleMinWidth, maxWidth: .infinity, alignment: .leading)
+    }
+
+    static var titleMinWidth: CGFloat {
+        110
     }
 }
 

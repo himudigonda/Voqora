@@ -76,18 +76,25 @@ struct PageScaffold<Accessory: View, Tabs: View, Content: View>: View {
                 .padding(.leading, -12)
                 .accessibilityLabel("Back to \(back.title)")
             }
-            HStack(alignment: .top, spacing: Theme.Space.card) {
+            ViewThatFits(in: .horizontal) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(pageHub?.title ?? title)
-                        .font(vm.font(.display))
-                        .foregroundStyle(theme.onSurface)
-                        .accessibilityAddTraits(.isHeader)
+                    HStack(alignment: .top, spacing: Theme.Space.card) {
+                        titleText
+                        Spacer(minLength: Theme.Space.card)
+                        accessory
+                    }
                     if pageHub == nil {
                         subtitleText
                     }
                 }
-                Spacer(minLength: Theme.Space.card)
-                accessory
+                VStack(alignment: .leading, spacing: 6) {
+                    titleText
+                    if pageHub == nil {
+                        subtitleText
+                    }
+                    accessory
+                        .padding(.top, Theme.Space.item - 6)
+                }
             }
             if let pageHub {
                 PageHubTabs(hub: pageHub)
@@ -97,6 +104,15 @@ struct PageScaffold<Accessory: View, Tabs: View, Content: View>: View {
         }
     }
 
+    private var titleText: some View {
+        Text(pageHub?.title ?? title)
+            .font(vm.font(.display))
+            .foregroundStyle(theme.onSurface)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .accessibilityAddTraits(.isHeader)
+    }
+
     @ViewBuilder
     private var subtitleText: some View {
         if let subtitle {
@@ -104,6 +120,7 @@ struct PageScaffold<Accessory: View, Tabs: View, Content: View>: View {
                 .font(vm.font(.body))
                 .foregroundStyle(theme.onSurfaceVariant)
                 .fixedSize(horizontal: false, vertical: true)
+                .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
         }
     }
 

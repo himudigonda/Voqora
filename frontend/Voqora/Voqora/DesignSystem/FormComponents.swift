@@ -133,7 +133,9 @@ struct StatusChip: View {
             }
             Text(text)
                 .font(vm.font(.labelSmall))
+                .lineLimit(1)
         }
+        .fixedSize(horizontal: true, vertical: false)
         .foregroundStyle(tint)
         .padding(.horizontal, 10)
         .frame(minHeight: 22)
@@ -240,7 +242,7 @@ struct OptionCard: View {
                 }
             }
             .padding(Theme.Space.card)
-            .frame(maxWidth: .infinity, minHeight: 148, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: 148, maxHeight: .infinity, alignment: .topLeading)
             .background(background, in: RoundedRectangle(cornerRadius: Theme.Shape.lg, style: .continuous))
             .overlay {
                 if isSelected {

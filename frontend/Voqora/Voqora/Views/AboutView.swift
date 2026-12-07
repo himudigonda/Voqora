@@ -135,7 +135,7 @@ struct AboutView: View {
     }
 
     private var linkRow: some View {
-        HStack(spacing: Theme.Space.item) {
+        FlowLayout(spacing: Theme.Space.item, lineSpacing: Theme.Space.item, isCentered: true) {
             ForEach(Self.links, id: \.title) { link in
                 AssistChip(title: link.title, systemImage: link.symbol) { open(link.url) }
             }

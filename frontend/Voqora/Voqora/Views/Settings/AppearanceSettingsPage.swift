@@ -48,7 +48,7 @@ struct AppearancePreviewCard: View {
                     .voqoraFont(.body)
                     .foregroundStyle(theme.onSurfaceVariant)
                     .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: Theme.Space.item) {
+                FlowLayout(spacing: Theme.Space.item, lineSpacing: Theme.Space.item) {
                     Button("Filled button") {}
                         .buttonStyle(.voqoraFilled)
                     Button("Tonal button") {}

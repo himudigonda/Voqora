@@ -15,8 +15,10 @@
 
         private static let directoryKey = "VOQORA_SNAPSHOT_DIR"
         private static let tabsKey = "VOQORA_SNAPSHOT_TABS"
-        private static let windowSize = NSSize(width: 1280, height: 820)
-        private static let themes = ["light", "dark"]
+        private static let sizesKey = "VOQORA_SNAPSHOT_SIZES"
+        private static let themesKey = "VOQORA_SNAPSHOT_THEMES"
+        private static let cachedKey = "VOQORA_SNAPSHOT_CACHED"
+        private static let defaultSize = NSSize(width: 1280, height: 820)
         private static let maxPagesPerScreen = 12
         private static var started = false
 
@@ -31,6 +33,21 @@
 
         private static var allTabs: [String] {
             TabKey.all
+        }
+
+        static func parseSizes(_ value: String?) -> [NSSize] {
+            let sizes = (value ?? "").split(separator: ",").compactMap { token -> NSSize? in
+                let parts = token.lowercased().split(separator: "x").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+                guard parts.count == 2, parts[0] > 0, parts[1] > 0 else { return nil }
+                return NSSize(width: parts[0], height: parts[1])
+            }
+            return sizes.isEmpty ? [defaultSize] : sizes
+        }
+
+        private static var requestedThemes: [String] {
+            let wanted = (environment[themesKey] ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { ["light", "dark"].contains($0) }
+            return wanted.isEmpty ? ["light", "dark"] : wanted
         }
 
         private static var requestedTabs: [String] {
@@ -61,19 +78,38 @@
             let originalTheme = vm.appTheme
             let originalTab = vm.selectedTab
 
-            if let window = snapshotWindow() {
-                NSApp.activate(ignoringOtherApps: true)
-                window.makeKeyAndOrderFront(nil)
-                var frame = window.frame
-                frame.origin.y += frame.height - windowSize.height
-                frame.size = windowSize
-                window.setFrame(frame, display: true)
-                await sleep(0.8)
-            } else {
-                report.append("error=no window")
+            let sizes = parseSizes(environment[sizesKey])
+            for size in sizes {
+                if let window = snapshotWindow() {
+                    NSApp.activate(ignoringOtherApps: true)
+                    window.makeKeyAndOrderFront(nil)
+                    var frame = window.frame
+                    frame.origin.y += frame.height - size.height
+                    frame.size = size
+                    window.setFrame(frame, display: true)
+                    await sleep(0.8)
+                } else {
+                    report.append("error=no window")
+                }
+                let prefix = sizes.count > 1 ? "\(Int(size.width))x\(Int(size.height))-" : ""
+                await captureThemes(vm: vm, prefix: prefix, directory: directory, report: &report)
             }
 
-            for theme in themes {
+            SnapshotOnboarding.shared.step = nil
+            vm.appTheme = originalTheme
+            vm.selectedTab = originalTab
+            await sleep(0.5)
+
+            let summary = report.joined(separator: "\n") + "\n"
+            try? summary.write(to: directory.appendingPathComponent("done.txt"), atomically: true, encoding: .utf8)
+
+            NSApp.terminate(nil)
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            exit(0)
+        }
+
+        private static func captureThemes(vm: DashboardViewModel, prefix: String, directory: URL, report: inout [String]) async {
+            for theme in requestedThemes {
                 vm.appTheme = theme
                 await sleep(0.8)
                 for tab in requestedTabs {
@@ -89,22 +125,10 @@
                         report.append("fail \(theme)-\(tab): no window")
                         continue
                     }
-                    let written = await captureScreen(window: window, name: "\(theme)-\(tab)", directory: directory)
-                    report.append(written.isEmpty ? "fail \(theme)-\(tab)" : "ok \(written.joined(separator: ","))")
+                    let written = await captureScreen(window: window, name: "\(prefix)\(theme)-\(tab)", directory: directory)
+                    report.append(written.isEmpty ? "fail \(prefix)\(theme)-\(tab)" : "ok \(written.joined(separator: ","))")
                 }
             }
-
-            SnapshotOnboarding.shared.step = nil
-            vm.appTheme = originalTheme
-            vm.selectedTab = originalTab
-            await sleep(0.5)
-
-            let summary = report.joined(separator: "\n") + "\n"
-            try? summary.write(to: directory.appendingPathComponent("done.txt"), atomically: true, encoding: .utf8)
-
-            NSApp.terminate(nil)
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
-            exit(0)
         }
 
         private static func snapshotWindow() -> NSWindow? {
@@ -180,7 +204,7 @@
         }
 
         private static func writePNG(of window: NSWindow, to url: URL) -> Bool {
-            if let data = compositedPNG(of: window) {
+            if environment[cachedKey] != "1", let data = compositedPNG(of: window) {
                 return (try? data.write(to: url, options: .atomic)) != nil
             }
             return writeCachedPNG(of: window, to: url)
@@ -193,8 +217,8 @@
                       .optionIncludingWindow,
                       CGWindowID(window.windowNumber),
                       [.boundsIgnoreFraming, .nominalResolution]
-                  )
-            else { return nil }
+                  ),
+                  CGFloat(image.width) >= window.frame.width * 0.9 else { return nil }
             return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
         }
 

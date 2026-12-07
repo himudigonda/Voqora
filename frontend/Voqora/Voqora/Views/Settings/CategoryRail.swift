@@ -19,41 +19,54 @@ struct CategoryRailHost<Content: View>: View {
     @EnvironmentObject var vm: DashboardViewModel
     @Environment(\.voqoraTheme) private var theme
 
+    static var compactThreshold: CGFloat {
+        880
+    }
+
+    static func isCompact(width: CGFloat) -> Bool {
+        width < compactThreshold
+    }
+
     var body: some View {
-        HStack(spacing: 0) {
-            rail
-            Rectangle()
-                .fill(theme.outlineVariant)
-                .frame(width: 1)
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        GeometryReader { proxy in
+            let compact = Self.isCompact(width: proxy.size.width)
+            HStack(spacing: 0) {
+                rail(compact: compact)
+                Rectangle()
+                    .fill(theme.outlineVariant)
+                    .frame(width: 1)
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var rail: some View {
+    private func rail(compact: Bool) -> some View {
         ScrollView {
             VStack(spacing: 2) {
-                Text(title)
-                    .font(vm.font(.titleSmall))
-                    .foregroundStyle(theme.onSurfaceVariant)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 8)
-                    .accessibilityAddTraits(.isHeader)
+                if !compact {
+                    Text(title)
+                        .font(vm.font(.titleSmall))
+                        .foregroundStyle(theme.onSurfaceVariant)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 8)
+                        .accessibilityAddTraits(.isHeader)
+                }
                 ForEach(items) { item in
-                    CategoryRailRow(item: item, isSelected: item.key == selectedKey) {
+                    CategoryRailRow(item: item, isSelected: item.key == selectedKey, compact: compact) {
                         vm.selectedTab = item.key
                     }
                 }
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, compact ? 8 : 12)
             .padding(.top, 28)
             .padding(.bottom, 16)
         }
         .scrollIndicators(.never)
         .scrollBounceBehavior(.basedOnSize)
-        .frame(width: 200)
+        .frame(width: compact ? 60 : 200)
         .frame(maxHeight: .infinity)
         .clipped()
     }
@@ -62,6 +75,7 @@ struct CategoryRailHost<Content: View>: View {
 private struct CategoryRailRow: View {
     let item: CategoryRailItem
     let isSelected: Bool
+    var compact = false
     let action: () -> Void
 
     @EnvironmentObject var vm: DashboardViewModel
@@ -76,15 +90,17 @@ private struct CategoryRailRow: View {
                     .font(.system(size: 14, weight: .regular))
                     .frame(width: 20)
                     .accessibilityHidden(true)
-                Text(item.title)
-                    .font(vm.font(isSelected ? .label : .body))
-                    .lineLimit(1)
-                Spacer(minLength: 0)
+                if !compact {
+                    Text(item.title)
+                        .font(vm.font(isSelected ? .label : .body))
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
             }
             .foregroundStyle(isSelected ? theme.onPrimaryContainer : theme.onSurfaceVariant)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, compact ? 0 : 12)
             .frame(height: 36)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: compact ? .center : .leading)
             .background(background, in: Capsule())
             .contentShape(Capsule())
         }
@@ -92,6 +108,7 @@ private struct CategoryRailRow: View {
         .animation(Theme.Motion.selection, value: isSelected)
         .animation(Theme.Motion.hover, value: isHovering)
         .onHover { isHovering = $0 }
+        .help(compact ? item.title : "")
         .accessibilityLabel(item.title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }

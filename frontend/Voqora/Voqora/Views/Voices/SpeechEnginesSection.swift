@@ -82,21 +82,22 @@ private struct EngineCard: View {
     var body: some View {
         VoqoraCard {
             VStack(alignment: .leading, spacing: Theme.Space.item + 4) {
-                HStack(alignment: .top, spacing: Theme.Space.item) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: Theme.Space.item) {
-                            Text(engine.name)
-                                .voqoraFont(.title)
-                                .foregroundStyle(theme.onSurface)
-                            statusChip
+                VStack(alignment: .leading, spacing: 4) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .center, spacing: Theme.Space.item) {
+                            nameRow
+                            Spacer(minLength: Theme.Space.card)
+                            actions
                         }
-                        Text(Self.purpose(for: engine))
-                            .voqoraFont(.body)
-                            .foregroundStyle(theme.onSurfaceVariant)
-                            .fixedSize(horizontal: false, vertical: true)
+                        VStack(alignment: .leading, spacing: Theme.Space.item) {
+                            nameRow
+                            actions
+                        }
                     }
-                    Spacer(minLength: Theme.Space.card)
-                    actions
+                    Text(Self.purpose(for: engine))
+                        .voqoraFont(.body)
+                        .foregroundStyle(theme.onSurfaceVariant)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 facts
                 if engine.downloading {
@@ -123,6 +124,17 @@ private struct EngineCard: View {
             }
         }
         .accessibilityElement(children: .contain)
+    }
+
+    private var nameRow: some View {
+        HStack(spacing: Theme.Space.item) {
+            Text(engine.name)
+                .voqoraFont(.title)
+                .foregroundStyle(theme.onSurface)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+            statusChip
+        }
     }
 
     private var licenseNote: String? {
@@ -156,7 +168,7 @@ private struct EngineCard: View {
             ProgressView()
                 .controlSize(.small)
         } else if engine.installed {
-            HStack(spacing: Theme.Space.item) {
+            FlowLayout(spacing: Theme.Space.item, lineSpacing: Theme.Space.item) {
                 browseButton
                 if engine.id == SpeechEngineID.ming {
                     Button {
@@ -190,7 +202,7 @@ private struct EngineCard: View {
     }
 
     private var facts: some View {
-        HStack(alignment: .top, spacing: Theme.Space.section) {
+        FlowLayout(spacing: Theme.Space.section, lineSpacing: Theme.Space.item) {
             if let size = engine.sizeDescription {
                 fact("Size", size)
             }
@@ -215,7 +227,10 @@ private struct EngineCard: View {
                 .voqoraFont(.label)
                 .foregroundStyle(theme.onSurface)
                 .lineLimit(1)
+                .truncationMode(.tail)
         }
+        .frame(maxWidth: 240, alignment: .leading)
+        .help(value)
     }
 
     private var progress: some View {

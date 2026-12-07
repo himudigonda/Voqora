@@ -158,6 +158,10 @@ struct StatsBooksCard: View {
                     Divider().gridCellColumns(4)
                     ForEach(rows, id: \.id) { row in
                         let info = context.books[row.id]
+                        let progressBar = StatsShareBar(fraction: info?.progress ?? 0, tint: theme.ramp(context.tint, 2), track: theme.track)
+                        let progressValue = Text(info.map { StatsFormat.percent($0.progress) } ?? "—")
+                            .font(vm.font(.bodySmall).monospacedDigit())
+                            .foregroundStyle(theme.secondaryText)
                         GridRow {
                             Text(info?.title ?? "Removed audiobook")
                                 .font(vm.font(.label))
@@ -173,12 +177,16 @@ struct StatsBooksCard: View {
                                     .fixedSize()
                                     .frame(minWidth: 62, alignment: .trailing)
                             }
-                            StatsShareBar(fraction: info?.progress ?? 0, tint: theme.ramp(context.tint, 2), track: theme.track)
-                                .frame(width: 110)
-                            Text(info.map { StatsFormat.percent($0.progress) } ?? "—")
-                                .font(vm.font(.bodySmall).monospacedDigit())
-                                .foregroundStyle(theme.secondaryText)
-                                .frame(width: 40, alignment: .trailing)
+                            ViewThatFits(in: .horizontal) {
+                                HStack(spacing: 10) {
+                                    progressBar.frame(width: 110)
+                                    progressValue.frame(width: 40, alignment: .trailing)
+                                }
+                                VStack(alignment: .trailing, spacing: 2) {
+                                    progressBar.frame(width: 110)
+                                    progressValue
+                                }
+                            }
                         }
                     }
                 }

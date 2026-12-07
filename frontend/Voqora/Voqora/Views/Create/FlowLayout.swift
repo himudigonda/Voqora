@@ -3,6 +3,7 @@ import SwiftUI
 struct FlowLayout: Layout {
     var spacing: CGFloat = 8
     var lineSpacing: CGFloat = 8
+    var isCentered = false
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
         let width = proposal.width ?? .infinity
@@ -15,9 +16,10 @@ struct FlowLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
         let rows = arrange(width: bounds.width, subviews: subviews)
         for row in rows {
+            let inset = isCentered ? max((bounds.width - row.width) / 2, 0) : 0
             for item in row.items {
                 subviews[item.index].place(
-                    at: CGPoint(x: bounds.minX + item.x, y: bounds.minY + row.y),
+                    at: CGPoint(x: bounds.minX + inset + item.x, y: bounds.minY + row.y),
                     proposal: ProposedViewSize(item.size)
                 )
             }

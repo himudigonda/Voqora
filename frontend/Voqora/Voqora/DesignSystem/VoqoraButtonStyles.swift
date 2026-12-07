@@ -31,9 +31,12 @@ private struct VoqoraButtonBody: View {
         configuration.label
             .font(vm.font(kind == .fabExtended ? .titleSmall : .label))
             .labelStyle(VoqoraButtonLabelStyle(spacing: kind == .fabExtended ? 10 : 8))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .foregroundStyle(foreground)
             .padding(.horizontal, horizontalPadding)
             .frame(minWidth: minimumWidth, minHeight: height)
+            .fixedSize(horizontal: isCircle, vertical: isCircle)
             .background(background, in: shape)
             .overlay { stateLayer }
             .overlay {

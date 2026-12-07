@@ -10,6 +10,7 @@ struct ShortcutRow: View {
     var body: some View {
         SettingsRowShell(title: title, detail: detail, systemImage: systemImage) {
             KeyboardShortcuts.Recorder(for: name)
+                .frame(width: 150)
         }
     }
 }

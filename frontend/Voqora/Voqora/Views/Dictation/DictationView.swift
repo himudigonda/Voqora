@@ -22,6 +22,8 @@ struct DictationView: View {
         localeIdentifier.isEmpty ? "System language" : (Locale.current.localizedString(forIdentifier: localeIdentifier) ?? localeIdentifier)
     }
 
+    @State private var dismissedIssue: DictationIssue?
+
     var body: some View {
         let matches = DictationTranscriptStore.matching(transcripts.transcripts, query: searchText)
         PageScaffold(
@@ -34,8 +36,8 @@ struct DictationView: View {
             if !gaps.isEmpty {
                 DictationPermissionCard(gaps: gaps, permissions: permissions)
             }
-            if dictation.phase == .idle, let issue = dictation.issue, issue.settingsPane == nil {
-                SettingsNoticeRow(text: issue.message, kind: .warning)
+            if dictation.phase == .idle, let issue = dictation.issue, issue.settingsPane == nil, issue != dismissedIssue {
+                SettingsNoticeRow(text: issue.message, kind: .warning, onDismiss: { dismissedIssue = issue })
             }
             transcriptSection(matches)
         }
@@ -43,7 +45,12 @@ struct DictationView: View {
         .onAppear(perform: refreshAccess)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refreshAccess() }
         .onChange(of: dictation.phase) { _, _ in refreshAccess() }
-        .onChange(of: dictation.issue) { _, _ in refreshAccess() }
+        .onChange(of: dictation.issue) { _, issue in
+            if issue == nil {
+                dismissedIssue = nil
+            }
+            refreshAccess()
+        }
         .confirmationDialog("Clear Transcripts?", isPresented: $confirmingClear, titleVisibility: .visible) {
             Button("Clear Transcripts", role: .destructive) { transcripts.clear() }
         } message: {
@@ -64,10 +71,12 @@ struct DictationView: View {
                 Text("Recent transcripts")
                     .font(vm.font(.title))
                     .foregroundStyle(theme.onSurface)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: Theme.Space.item)
                 SearchField(text: $searchText, prompt: "Search transcripts")
-                    .frame(width: 240)
+                    .frame(minWidth: 140, maxWidth: 240)
                 PageActionsMenu {
                     Button("Clear Transcripts…", role: .destructive) { confirmingClear = true }
                         .disabled(transcripts.transcripts.isEmpty)
@@ -115,44 +124,59 @@ private struct DictationHeroCard: View {
         dictation.phase != .idle
     }
 
+    private var shortcutBlock: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.item) {
+            Text("Your shortcut")
+                .font(vm.font(.label))
+                .foregroundStyle(theme.onSurfaceVariant)
+            HStack(spacing: 8) {
+                if keycaps.isEmpty {
+                    Text("Not set")
+                        .font(vm.font(.title))
+                        .foregroundStyle(theme.onSurfaceMuted)
+                }
+                ForEach(Array(keycaps.enumerated()), id: \.offset) { _, key in
+                    Keycap(label: key)
+                }
+            }
+            Text("Try it: click into any text field, press the shortcut, say something, then press it again.")
+                .font(vm.font(.bodySmall))
+                .foregroundStyle(theme.onSurfaceVariant)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func statusBlock(alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: Theme.Space.item) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(isActive ? theme.primary : theme.success)
+                    .frame(width: 10, height: 10)
+                Text(DictationStateLabel.title(for: dictation.phase, isTidying: dictation.isTidying))
+                    .font(vm.font(.title))
+                    .foregroundStyle(theme.onSurface)
+                    .lineLimit(1)
+            }
+            .accessibilityElement(children: .combine)
+            StatusChip(text: languageLabel, kind: .info, systemImage: "globe")
+            Button(action: openSettings) {
+                Label("Dictation settings", systemImage: "slider.horizontal.3")
+            }
+            .buttonStyle(.voqoraTonal)
+        }
+    }
+
     var body: some View {
         VoqoraCard {
-            HStack(alignment: .center, spacing: Theme.Space.section) {
-                VStack(alignment: .leading, spacing: Theme.Space.item) {
-                    Text("Your shortcut")
-                        .font(vm.font(.label))
-                        .foregroundStyle(theme.onSurfaceVariant)
-                    HStack(spacing: 8) {
-                        if keycaps.isEmpty {
-                            Text("Not set")
-                                .font(vm.font(.title))
-                                .foregroundStyle(theme.onSurfaceMuted)
-                        }
-                        ForEach(Array(keycaps.enumerated()), id: \.offset) { _, key in
-                            Keycap(label: key)
-                        }
-                    }
-                    Text("Try it: click into any text field, press the shortcut, say something, then press it again.")
-                        .font(vm.font(.bodySmall))
-                        .foregroundStyle(theme.onSurfaceVariant)
-                        .fixedSize(horizontal: false, vertical: true)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: Theme.Space.section) {
+                    shortcutBlock
+                    Spacer(minLength: Theme.Space.card)
+                    statusBlock(alignment: .trailing)
                 }
-                Spacer(minLength: Theme.Space.card)
-                VStack(alignment: .trailing, spacing: Theme.Space.item) {
-                    HStack(spacing: 8) {
-                        Circle()
-                            .fill(isActive ? theme.primary : theme.success)
-                            .frame(width: 10, height: 10)
-                        Text(DictationStateLabel.title(for: dictation.phase, isTidying: dictation.isTidying))
-                            .font(vm.font(.title))
-                            .foregroundStyle(theme.onSurface)
-                    }
-                    .accessibilityElement(children: .combine)
-                    StatusChip(text: languageLabel, kind: .info, systemImage: "globe")
-                    Button(action: openSettings) {
-                        Label("Dictation settings", systemImage: "slider.horizontal.3")
-                    }
-                    .buttonStyle(.voqoraTonal)
+                VStack(alignment: .leading, spacing: Theme.Space.card) {
+                    shortcutBlock
+                    statusBlock(alignment: .leading)
                 }
             }
         }
@@ -190,15 +214,7 @@ private struct DictationPermissionCard: View {
                 .foregroundStyle(theme.onSurface)
             VStack(spacing: Theme.Space.listGap) {
                 ForEach(gaps) { gap in
-                    ListItem(
-                        title: gap.title,
-                        supporting: gap.detail,
-                        leading: { ListItemIcon(systemImage: "exclamationmark.triangle", tint: theme.warning) },
-                        trailing: {
-                            Button(actionTitle(for: gap)) { open(gap) }
-                                .buttonStyle(.voqoraFilled)
-                        }
-                    )
+                    DictationGapRow(gap: gap, actionTitle: actionTitle(for: gap)) { open(gap) }
                 }
             }
             .padding(Theme.Space.listGap)
@@ -216,6 +232,52 @@ private struct DictationPermissionCard: View {
         } else if let url = gap.pane.url {
             NSWorkspace.shared.open(url)
         }
+    }
+}
+
+private struct DictationGapRow: View {
+    @EnvironmentObject var vm: DashboardViewModel
+    @Environment(\.voqoraTheme) private var theme
+    let gap: DictationAccessGap
+    let actionTitle: String
+    let action: () -> Void
+
+    private var texts: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(gap.title)
+                .font(vm.font(.body))
+                .foregroundStyle(theme.onSurface)
+            Text(gap.detail)
+                .font(vm.font(.bodySmall))
+                .foregroundStyle(theme.onSurfaceVariant)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var button: some View {
+        Button(actionTitle, action: action)
+            .buttonStyle(.voqoraFilled)
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 16) {
+            ListItemIcon(systemImage: "exclamationmark.triangle", tint: theme.warning)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 12) {
+                    texts
+                    Spacer(minLength: 12)
+                    button
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    texts
+                    button
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(theme.surfaceContainer, in: RoundedRectangle(cornerRadius: Theme.Shape.md, style: .continuous))
     }
 }
 

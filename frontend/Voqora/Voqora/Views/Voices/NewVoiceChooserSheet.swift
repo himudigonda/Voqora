@@ -43,6 +43,7 @@ struct NewVoiceChooserSheet: View {
                     choose(.clone)
                 }
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

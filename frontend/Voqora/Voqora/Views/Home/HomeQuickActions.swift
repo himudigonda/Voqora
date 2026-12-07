@@ -4,8 +4,6 @@ import SwiftUI
 struct HomeQuickActions: View {
     @EnvironmentObject var vm: DashboardViewModel
 
-    private let columns = [GridItem(.adaptive(minimum: 220), spacing: Theme.Space.item + 4, alignment: .top)]
-
     private var readShortcut: String {
         KeyboardShortcuts.getShortcut(for: .playText)?.description ?? "your read shortcut"
     }
@@ -17,7 +15,7 @@ struct HomeQuickActions: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.item) {
             HomeSectionHeader(title: "Quick actions")
-            LazyVGrid(columns: columns, spacing: Theme.Space.item + 4) {
+            EqualHeightGrid(minColumnWidth: 210, allowedColumns: [4, 2]) {
                 ReadSelectedTextCard(shortcut: readShortcut)
                 OptionCard(
                     title: "New Audiobook",
@@ -102,7 +100,7 @@ private struct ReadSelectedTextCard: View {
             .disabled(!vm.isBackendOnline)
         }
         .padding(Theme.Space.card)
-        .frame(maxWidth: .infinity, minHeight: 148, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 148, maxHeight: .infinity, alignment: .topLeading)
         .voqoraCardBackground(.filled)
     }
 }

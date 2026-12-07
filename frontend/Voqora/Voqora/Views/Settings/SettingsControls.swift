@@ -73,7 +73,7 @@ private struct FieldChrome: ViewModifier {
             .foregroundStyle(theme.onSurface)
             .padding(.horizontal, 14)
             .frame(minHeight: 36)
-            .frame(width: width)
+            .frame(minWidth: width.map { min($0, 120) }, idealWidth: width, maxWidth: width)
             .background(theme.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: Theme.Shape.sm, style: .continuous))
     }
 }

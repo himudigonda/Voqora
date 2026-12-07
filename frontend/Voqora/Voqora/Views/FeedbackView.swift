@@ -39,7 +39,7 @@ struct FeedbackView: View {
     }
 
     private var kindTiles: some View {
-        HStack(spacing: Theme.Space.item + 4) {
+        EqualHeightGrid(minColumnWidth: 170, allowedColumns: [3]) {
             ForEach(FeedbackKind.allCases) { option in
                 OptionCard(
                     title: option.title,
