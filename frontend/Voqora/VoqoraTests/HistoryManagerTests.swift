@@ -101,4 +101,20 @@ final class HistoryManagerTests: XCTestCase {
         let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
         XCTAssertTrue(names.contains { $0.hasPrefix("history.unreadable-") })
     }
+
+    func test_historyThatCannotBeReadIsSetAsideNotOverwritten() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("VoqoraHistoryTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("history.json")
+        try Data("[]".utf8).write(to: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: url.path)
+
+        let history = HistoryManager(storageURL: url)
+        history.log(text: "new", voice: "af_bella")
+
+        let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        XCTAssertTrue(names.contains { $0.hasPrefix("history.unreadable-") })
+    }
 }

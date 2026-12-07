@@ -71,6 +71,30 @@ final class AudiobookCreateFlowTests: XCTestCase {
         vm.cancelUpload()
     }
 
+    func test_importDocument_sendsTheEngineOwningTheBookVoice() async throws {
+        install()
+        let vm = makeVM()
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("import-engine-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let document = directory.appendingPathComponent("story.txt")
+        try Data("Once upon a time.".utf8).write(to: document)
+        let originalBookVoice = vm.defaultBookVoice
+        defer { vm.defaultBookVoice = originalBookVoice }
+        vm.defaultBookVoice = "ming:US_James"
+
+        vm.importDocument(document, defaultVoice: "af_bella", defaultSpeed: 1)
+        await waitUntil { vm.pendingEstimate != nil }
+
+        let upload = try XCTUnwrap(LibraryStubURLProtocol.requests.first { $0.method == "POST" && $0.path == "/audiobook" })
+        let body = String(decoding: upload.body, as: UTF8.self)
+        XCTAssertTrue(body.contains("name=\"voice\"\r\n\r\nming:US_James\r\n"))
+        XCTAssertTrue(body.contains("name=\"engine\"\r\n\r\nming\r\n"))
+        XCTAssertFalse(body.contains("name=\"engine\"\r\n\r\nkokoro\r\n"))
+        vm.cancelUpload()
+    }
+
     func test_updatePendingNarration_reuploadsWithTheNewVoiceSpeedAndDelivery() async throws {
         install()
         let vm = makeVM()

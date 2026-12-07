@@ -75,14 +75,14 @@ struct StatsAISection: View {
                 "Success rate",
                 value: context.current.aiSuccessRate.map { StatsFormat.percent($0) } ?? "—",
                 footnote: "\(ai.totalFailures.formatted()) failed",
-                change: { $0.aiSuccessRate ?? 0 }
+                change: { $0.aiSuccessRate }
             ),
             context.metric(
                 "Average latency",
                 value: ai.averageLatencyMs.map { StatsFormat.latency($0) } ?? "—",
                 footnote: "Time to a finished answer",
                 lowerIsBetter: true,
-                change: { $0.ai.averageLatencyMs ?? 0 }
+                change: { $0.ai.averageLatencyMs }
             ),
             context.metric(
                 "Words processed",

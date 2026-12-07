@@ -88,7 +88,7 @@ class AudioService: NSObject, ObservableObject {
     private var engineIdleTask: Task<Void, Never>?
 
     var canExportLastClip: Bool {
-        !lastAudioData.isEmpty
+        !lastAudioData.isEmpty && !isStreamActive
     }
 
     var hasMedia: Bool {

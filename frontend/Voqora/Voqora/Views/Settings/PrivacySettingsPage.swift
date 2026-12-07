@@ -86,6 +86,11 @@ struct PrivacySettingsPage: View {
         eraseError = nil
         erasingLocalData = true
         Task {
+            guard await identity.retryPendingRemoval() else {
+                erasingLocalData = false
+                eraseError = "Your email is still waiting to be removed from Voqora's server. Connect to the internet and try again so it is not left behind. Nothing was erased."
+                return
+            }
             guard await bookVM.deleteAllBooksForErasure() else {
                 erasingLocalData = false
                 eraseError = "Your audiobook library could not be fully removed. Nothing else was erased. Try again when the local engine is available."

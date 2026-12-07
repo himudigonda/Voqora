@@ -56,6 +56,18 @@ final class AudioServiceStateTests: XCTestCase {
         XCTAssertTrue(AudioService.isSlowEngineCall(milliseconds: 101))
     }
 
+    func test_lastClipIsNotExportableWhileItIsStillStreaming() {
+        let audio = AudioService(startingEngine: false)
+        audio.prepareForStream()
+        audio.playChunk(Data(count: 44) + Data(count: 48000), volume: 1)
+
+        XCTAssertFalse(audio.canExportLastClip)
+
+        audio.finishStream()
+
+        XCTAssertTrue(audio.canExportLastClip)
+    }
+
     func test_stopBeforeAnyAudio_leavesNothingToPlay() {
         let audio = AudioService(startingEngine: false)
         audio.prepareForStream()

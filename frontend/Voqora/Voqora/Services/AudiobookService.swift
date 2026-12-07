@@ -64,7 +64,13 @@ final class AudiobookService: NSObject, @unchecked Sendable {
 
     func delete(_ id: String) async throws {
         let req = try connection.request(path: "audiobook/\(id)", method: "DELETE", timeout: 10)
-        _ = try await session.data(for: req)
+        let (data, response) = try await session.data(for: req)
+        guard let http = response as? HTTPURLResponse,
+              (200 ..< 300).contains(http.statusCode) || http.statusCode == 404
+        else {
+            let detail = (try? JSONDecoder().decode([String: String].self, from: data))?["detail"] ?? "Could not delete audiobook."
+            throw AudiobookServiceError.uploadFailed(detail)
+        }
         let cached = cacheDir.appendingPathComponent("\(id).wav")
         try? FileManager.default.removeItem(at: cached)
     }

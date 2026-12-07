@@ -179,7 +179,7 @@ final class IdentityService: ObservableObject {
 
     static func looksLikeEmail(_ s: String) -> Bool {
         guard s.count >= 3, s.count <= 254 else { return false }
-        let parts = s.split(separator: "@")
+        let parts = s.components(separatedBy: "@")
         guard parts.count == 2 else { return false }
         let local = parts[0], domain = parts[1]
         if local.isEmpty || domain.isEmpty {

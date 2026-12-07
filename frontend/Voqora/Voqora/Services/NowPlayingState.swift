@@ -121,10 +121,11 @@ nonisolated enum PlaybackTrackNavigation {
 
     static func previousStart(in starts: [TimeInterval], before time: TimeInterval) -> TimeInterval {
         let sorted = starts.sorted()
-        if let current = sorted.last(where: { $0 <= time }), time - current > restartThreshold {
+        guard let current = sorted.last(where: { $0 <= time }) else { return 0 }
+        if time - current > restartThreshold {
             return current
         }
-        return sorted.last { $0 < time - 1 } ?? 0
+        return sorted.last { $0 < current } ?? 0
     }
 }
 

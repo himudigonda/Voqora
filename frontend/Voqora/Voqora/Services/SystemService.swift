@@ -91,7 +91,9 @@ final nonisolated class SystemService: @unchecked Sendable {
             for (application, volume) in volumes {
                 _ = runScript("""
                 try
-                    tell application "\(application)" to set sound volume to \(volume)
+                    if application "\(application)" is running then
+                        tell application "\(application)" to set sound volume to \(volume)
+                    end if
                 end try
                 """)
             }

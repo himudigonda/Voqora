@@ -110,7 +110,14 @@ final class GuidedInstallerService: ObservableObject {
                 MetricsService.shared.trackInstallerDownloadStarted()
                 let downloaded = try await download(artifact: artifact)
                 state = .verifying
-                try Self.verify(downloaded, matches: artifact)
+                do {
+                    try await Task.detached(priority: .utility) {
+                        try Self.verify(downloaded, matches: artifact)
+                    }.value
+                } catch {
+                    try? FileManager.default.removeItem(at: downloaded)
+                    throw error
+                }
                 MetricsService.shared.trackInstallerDownloadVerified()
                 let destination = try Self.persist(downloaded, named: artifact.name)
                 guard NSWorkspace.shared.open(destination) else {
@@ -179,6 +186,7 @@ final class GuidedInstallerService: ObservableObject {
             self?.downloadProgress = fraction
         }
         guard let http = response as? HTTPURLResponse, (200 ..< 300).contains(http.statusCode) else {
+            try? FileManager.default.removeItem(at: temporaryURL)
             throw InstallerError.unexpectedResponse
         }
         return temporaryURL
@@ -217,7 +225,7 @@ final class GuidedInstallerService: ObservableObject {
         }
     }
 
-    static func verify(_ fileURL: URL, matches artifact: ReleaseArtifact) throws {
+    nonisolated static func verify(_ fileURL: URL, matches artifact: ReleaseArtifact) throws {
         let values = try fileURL.resourceValues(forKeys: [.fileSizeKey])
         guard Int64(values.fileSize ?? -1) == artifact.byteCount else {
             throw InstallerError.fileSizeMismatch
@@ -261,7 +269,7 @@ final class GuidedInstallerService: ObservableObject {
         return hash
     }
 
-    private static func sha256Hex(of fileURL: URL) throws -> String {
+    private nonisolated static func sha256Hex(of fileURL: URL) throws -> String {
         let handle = try FileHandle(forReadingFrom: fileURL)
         defer { try? handle.close() }
         var hasher = SHA256()

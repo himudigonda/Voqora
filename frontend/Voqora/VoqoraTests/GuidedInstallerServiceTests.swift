@@ -48,6 +48,16 @@ final class GuidedInstallerServiceTests: XCTestCase {
         }
     }
 
+    func testVerificationRunsOffTheMainActor() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data("voqora".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        let good = SHA256.hash(data: Data("voqora".utf8)).map { String(format: "%02x", $0) }.joined()
+        let matching = GuidedInstallerService.ReleaseArtifact(version: "1.0.0", name: "Voqora.dmg", downloadURL: GuidedInstallerService.releasePageURL, byteCount: 6, sha256: good)
+        try await Task.detached { try GuidedInstallerService.verify(file, matches: matching) }.value
+    }
+
     func testRejectsAssetsOutsideTheOfficialReleaseOrWithUnsafeNames() {
         let hash = String(repeating: "a", count: 64)
         func payload(name: String, url: String, digest: String = "sha256:\(String(repeating: "a", count: 64))") -> Data {

@@ -9,11 +9,13 @@ private final class FakeBlendService: VoiceBlendServing {
     var listError: Error?
     var saveError: Error?
     var deleteError: Error?
+    var onList: (@MainActor () async throws -> Void)?
     private(set) var created: [VoiceBlendRequest] = []
     private(set) var deletedIDs: [String] = []
     private(set) var previewed: [VoiceBlendPreviewRequest] = []
 
     func list() async throws -> VoiceBlendList {
+        try await onList?()
         if let listError {
             throw listError
         }
@@ -34,7 +36,11 @@ private final class FakeBlendService: VoiceBlendServing {
         if let saveError {
             throw saveError
         }
-        return VoiceBlendStoreTests.makeBlend(id: id, name: request.name, voices: request.components.map(\.voice))
+        let blend = VoiceBlendStoreTests.makeBlend(id: id, name: request.name, voices: request.components.map(\.voice))
+        if let index = blends.firstIndex(where: { $0.id == id }) {
+            blends[index] = blend
+        }
+        return blend
     }
 
     func delete(id: String) async throws {
@@ -184,9 +190,46 @@ final class VoiceBlendStoreTests: XCTestCase {
         service.deleteError = BackendAPIError.rejected(statusCode: 404, message: "Voice blend not found.")
         let store = makeStore(service)
         await store.refresh()
+        service.blends = []
 
         try await store.delete(blend)
 
+        XCTAssertTrue(store.blends.isEmpty)
+        XCTAssertEqual(store.state, .loaded)
+    }
+
+    func test_saveWhileLoadingStillEndsLoaded() async {
+        let service = FakeBlendService()
+        service.blends = [Self.makeBlend(id: Self.firstID, name: "Duo", voices: ["af_bella", "am_adam"])]
+        let store = makeStore(service)
+        var interleaved = false
+        service.onList = { [weak store] in
+            guard !interleaved, let store else { return }
+            interleaved = true
+            try await store.save(VoiceBlendDraft(name: "Trio"), editing: nil)
+        }
+
+        await store.refresh()
+
+        XCTAssertEqual(store.state, .loaded)
+        XCTAssertEqual(store.blends.map(\.name), ["Duo", "Trio"])
+    }
+
+    func test_deleteWhileLoadingStillEndsLoaded() async {
+        let service = FakeBlendService()
+        let blend = Self.makeBlend(id: Self.firstID, name: "Duo", voices: ["af_bella", "am_adam"])
+        service.blends = [blend]
+        let store = makeStore(service)
+        var interleaved = false
+        service.onList = { [weak store] in
+            guard !interleaved, let store else { return }
+            interleaved = true
+            try await store.delete(blend)
+        }
+
+        await store.refresh()
+
+        XCTAssertEqual(store.state, .loaded)
         XCTAssertTrue(store.blends.isEmpty)
     }
 

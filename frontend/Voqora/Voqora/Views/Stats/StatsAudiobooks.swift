@@ -123,7 +123,7 @@ struct StatsAudiobooksSection: View {
                 "Render speed",
                 value: current.renderSpeed.map { StatsFormat.factor($0) } ?? "—",
                 footnote: "Audio per second rendered",
-                change: { $0.renderSpeed ?? 0 }
+                change: { $0.renderSpeed }
             ),
         ]
     }

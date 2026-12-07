@@ -9,6 +9,7 @@ private final class FakeSpeechEngineService: SpeechEngineServing {
     var installError: Error?
     var uninstallError: Error?
     var downloadSteps: [Double] = []
+    var installGate: (() async -> Void)?
     private(set) var installed: [String] = []
     private(set) var uninstalled: [String] = []
     private(set) var listCalls = 0
@@ -27,6 +28,7 @@ private final class FakeSpeechEngineService: SpeechEngineServing {
     }
 
     func install(id: String) async throws -> SpeechEngine {
+        await installGate?()
         if let installError {
             throw installError
         }
@@ -131,6 +133,23 @@ final class SpeechEngineStoreTests: XCTestCase {
         XCTAssertEqual(supertonic?.installed, true)
         XCTAssertEqual(supertonic?.downloading, false)
         XCTAssertEqual(store.supertonicVoices.count, 2)
+    }
+
+    func test_doubleClickedInstallSendsOneRequest() async {
+        let (store, fake) = makeStore()
+        await store.refresh()
+        fake.installGate = {
+            for _ in 0 ..< 5 {
+                await Task.yield()
+            }
+        }
+
+        async let first: Void = store.install("supertonic")
+        async let second: Void = store.install("supertonic")
+        _ = await (first, second)
+        store.stopPolling()
+
+        XCTAssertEqual(fake.installed, ["supertonic"])
     }
 
     func test_installFailureSurfacesAMessageAndLeavesTheEngineAlone() async {

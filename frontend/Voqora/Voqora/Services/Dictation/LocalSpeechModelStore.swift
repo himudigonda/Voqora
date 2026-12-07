@@ -187,7 +187,7 @@ final class LocalSpeechModelStore: ObservableObject {
             }
             return models
         } catch {
-            if revision == startedRevision, !(error is CancellationError) {
+            if revision == startedRevision, !isDownloading, !(error is CancellationError) {
                 VoqoraLog.warn("LocalSpeechModelStore", "Speech model failed to load", ["model": model.rawValue, "error": "\(error)"])
                 state = .loadFailed(error.localizedDescription)
             }

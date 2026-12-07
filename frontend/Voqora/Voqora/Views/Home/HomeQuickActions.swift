@@ -7,7 +7,7 @@ struct HomeQuickActions: View {
     private let columns = [GridItem(.adaptive(minimum: 220), spacing: Theme.Space.item + 4, alignment: .top)]
 
     private var readShortcut: String {
-        KeyboardShortcuts.getShortcut(for: .playText)?.description ?? "⌘⇧."
+        KeyboardShortcuts.getShortcut(for: .playText)?.description ?? "your read shortcut"
     }
 
     private var dictationShortcut: String {

@@ -104,6 +104,13 @@ final class NowPlayingStateTests: XCTestCase {
         XCTAssertEqual(PlaybackTrackNavigation.previousStart(in: [], before: 7), 0)
     }
 
+    func test_trackNavigationGoesToThePreviousTrackWhenJustPastATrackStart() {
+        let starts: [TimeInterval] = [0, 10, 20]
+
+        XCTAssertEqual(PlaybackTrackNavigation.previousStart(in: starts, before: 12), 0)
+        XCTAssertEqual(PlaybackTrackNavigation.previousStart(in: starts, before: 21.5), 10)
+    }
+
     func test_mediaKeysPreferenceDefaultsToOn() throws {
         let suiteName = "NowPlayingStateTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))

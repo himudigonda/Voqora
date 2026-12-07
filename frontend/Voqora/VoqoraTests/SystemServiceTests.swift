@@ -60,6 +60,7 @@ final class SystemServiceTests: XCTestCase {
         service.waitUntilIdleForTesting()
 
         XCTAssertTrue(scripts.value.last?.contains("set sound volume to 40") ?? false)
+        XCTAssertTrue(scripts.value.last?.contains("is running") ?? false)
     }
 }
 

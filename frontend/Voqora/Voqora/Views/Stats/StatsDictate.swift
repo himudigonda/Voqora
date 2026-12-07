@@ -122,7 +122,7 @@ struct StatsDictationSection: View {
                 "Words per minute",
                 value: dictation.wordsPerMinute.map { "\(Int($0.rounded()))" } ?? "—",
                 footnote: "Speaking pace, timed sessions",
-                change: { $0.dictation.wordsPerMinute ?? 0 }
+                change: { $0.dictation.wordsPerMinute }
             ),
             context.metric(
                 "Time saved",

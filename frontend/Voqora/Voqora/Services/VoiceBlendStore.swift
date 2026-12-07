@@ -109,7 +109,7 @@ final class VoiceBlendStore: ObservableObject {
         } else {
             blends.append(saved)
         }
-        refreshGeneration &+= 1
+        await load()
         revision &+= 1
         VoqoraLog.info("VoiceBlendStore", id == nil ? "Voice blend created" : "Voice blend updated", ["components": "\(saved.components.count)"])
         return saved
@@ -126,7 +126,7 @@ final class VoiceBlendStore: ObservableObject {
             throw error
         }
         blends.removeAll { $0.id == blend.id }
-        refreshGeneration &+= 1
+        await load()
         revision &+= 1
         VoqoraLog.info("VoiceBlendStore", "Voice blend deleted")
     }

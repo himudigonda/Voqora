@@ -196,6 +196,13 @@ struct AudiobookPlayerView: View {
                 action: EmptyStateAction(title: "Try Again") { bookVM.loadTranscript(for: book.bookID) }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case (false, _) where !bookVM.isLoadingAudio:
+            EmptyStateView(
+                symbol: "play.circle",
+                title: "Not Playing",
+                message: "Press play to load this audiobook and its transcript."
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         default:
             VStack(spacing: 10) {
                 ProgressView().controlSize(.small)

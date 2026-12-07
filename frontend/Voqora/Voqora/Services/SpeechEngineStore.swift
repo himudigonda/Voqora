@@ -66,7 +66,11 @@ final class SpeechEngineStore: ObservableObject {
         }
     }
 
+    private var installsInFlight: Set<String> = []
+
     func install(_ id: String) async {
+        guard installsInFlight.insert(id).inserted else { return }
+        defer { installsInFlight.remove(id) }
         actionError = nil
         do {
             try await replace(service.install(id: id))

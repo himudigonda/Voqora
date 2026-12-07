@@ -33,13 +33,15 @@ struct StatsContext {
         value: String,
         footnote: String,
         lowerIsBetter: Bool = false,
-        change: ((PeriodAggregate) -> Double)? = nil
+        change: ((PeriodAggregate) -> Double?)? = nil
     ) -> StatsHeroMetricModel {
         StatsHeroMetricModel(
             title: title,
             value: value,
             footnote: footnote,
-            change: change.flatMap { data.change($0) },
+            change: change.flatMap { transform in
+                transform(data.current) == nil ? nil : data.change { transform($0) ?? 0 }
+            },
             lowerIsBetter: lowerIsBetter
         )
     }

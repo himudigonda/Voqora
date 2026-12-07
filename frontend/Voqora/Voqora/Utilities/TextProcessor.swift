@@ -21,11 +21,7 @@ enum TextProcessor {
         result = result.replacingOccurrences(of: "([a-zA-Z])-\\s+[\\r\\n]+([a-zA-Z])", with: "$1$2", options: .regularExpression)
 
         if options.fixLigatures {
-            result = result.replacingOccurrences(of: "f i", with: "fi")
-            result = result.replacingOccurrences(of: "f l", with: "fl")
-            result = result.replacingOccurrences(of: "f f", with: "ff")
-            result = result.replacingOccurrences(of: "n t", with: "nt")
-            result = result.replacingOccurrences(of: "f j", with: "fj")
+            result = result.replacingOccurrences(of: "(?<![A-Za-z])f (?=[iflj][a-z])", with: "f", options: .regularExpression)
         }
 
         if options.cleanURLs {

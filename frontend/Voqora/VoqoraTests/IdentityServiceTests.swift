@@ -155,6 +155,8 @@ final class IdentityServiceTests: XCTestCase {
         XCTAssertFalse(IdentityService.looksLikeEmail("white space@bad.com"))
         XCTAssertFalse(IdentityService.looksLikeEmail("@nope.com"))
         XCTAssertFalse(IdentityService.looksLikeEmail("nope@"))
+        XCTAssertFalse(IdentityService.looksLikeEmail("two@@at.com"))
+        XCTAssertFalse(IdentityService.looksLikeEmail("a@b.com@"))
     }
 
     func test_clearEmail_resetsState() {

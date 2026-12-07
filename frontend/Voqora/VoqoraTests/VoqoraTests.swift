@@ -22,6 +22,12 @@ final class VoqoraTests: XCTestCase {
         XCTAssertEqual(output, "The fish and the fly")
     }
 
+    func testFixLigaturesLeavesOrdinaryWordsIntact() {
+        let input = "Turn in the report if it is done, then the f ile on top."
+        let options = TextProcessor.Options(cleanURLs: false, cleanHandles: false, fixLigatures: true, expandAbbr: false)
+        XCTAssertEqual(TextProcessor.sanitize(input, options: options), "Turn in the report if it is done, then the file on top.")
+    }
+
     func testTextSanitization_CleanHandles() {
         let input = "Hello @user123 and @test_account"
         let options = TextProcessor.Options(cleanURLs: false, cleanHandles: true, fixLigatures: false, expandAbbr: false)

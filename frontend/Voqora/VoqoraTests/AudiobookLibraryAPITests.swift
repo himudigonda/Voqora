@@ -107,6 +107,26 @@ final class AudiobookLibraryAPITests: XCTestCase {
         }
     }
 
+    func test_delete_throwsWhenBackendFailsToRemoveTheBook() async {
+        LibraryStubURLProtocol.install { _ in .json(500, #"{"detail":"Disk is full."}"#) }
+
+        do {
+            try await LibraryStubURLProtocol.makeService().delete("book")
+            XCTFail("A 500 must throw")
+        } catch {
+            XCTAssertEqual((error as? AudiobookServiceError)?.errorDescription, "Disk is full.")
+        }
+        XCTAssertEqual(LibraryStubURLProtocol.requests.first?.method, "DELETE")
+    }
+
+    func test_delete_treatsAlreadyMissingBookAsDeleted() async throws {
+        LibraryStubURLProtocol.install { _ in .json(404, #"{"detail":"Not found."}"#) }
+
+        try await LibraryStubURLProtocol.makeService().delete("book")
+
+        XCTAssertEqual(LibraryStubURLProtocol.requests.first?.path, "/audiobook/book")
+    }
+
     func test_transcript_requestsWordTimingsAndDecodesThem() async throws {
         LibraryStubURLProtocol.install { _ in .json(200, LibraryFixtures.transcript(includeWords: true)) }
 

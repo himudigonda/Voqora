@@ -201,15 +201,32 @@ struct AuthenticatedBackendImage<Content: View, Placeholder: View>: View {
                 return
             }
             image = nil
-            guard let request = try? BackendConnection.shared.request(path: path),
-                  let (data, response) = try? await URLSession.shared.data(for: request),
-                  let http = response as? HTTPURLResponse,
-                  (200 ..< 300).contains(http.statusCode),
-                  let decoded = NSImage(data: data)
-            else { return }
-            Self.cache.setObject(decoded, forKey: path as NSString)
-            image = decoded
+            for attempt in 1 ... Self.maxAttempts {
+                if let decoded = await Self.fetch(path: path) {
+                    Self.cache.setObject(decoded, forKey: path as NSString)
+                    image = decoded
+                    return
+                }
+                guard attempt < Self.maxAttempts else { return }
+                try? await Task.sleep(for: .seconds(attempt))
+                if Task.isCancelled {
+                    return
+                }
+            }
         }
+    }
+
+    private static var maxAttempts: Int {
+        5
+    }
+
+    private static func fetch(path: String) async -> NSImage? {
+        guard let request = try? BackendConnection.shared.request(path: path),
+              let (data, response) = try? await URLSession.shared.data(for: request),
+              let http = response as? HTTPURLResponse,
+              (200 ..< 300).contains(http.statusCode)
+        else { return nil }
+        return NSImage(data: data)
     }
 }
 

@@ -52,6 +52,20 @@ final class DashboardViewModelTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: "selectedVoice"), "bf_emma")
     }
 
+    func test_voiceDefaultsMigration_keepsEngineVoicesAcrossLaunch() throws {
+        let suiteName = "DashboardViewModelTests.engineVoices.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.discardTestSuite(suiteName) }
+
+        defaults.set(7, forKey: "voiceDefaultsMigrationVersion")
+        defaults.set("ming:US_James", forKey: "selectedVoice")
+        defaults.set("supertonic:M1", forKey: "defaultBookVoice")
+
+        XCTAssertFalse(DashboardViewModel.applyVoiceDefaultsMigrationIfNeeded(defaults: defaults))
+        XCTAssertEqual(defaults.string(forKey: "selectedVoice"), "ming:US_James")
+        XCTAssertEqual(defaults.string(forKey: "defaultBookVoice"), "supertonic:M1")
+    }
+
     private func makeVM() -> DashboardViewModel {
         DashboardViewModel(
             backend: BackendService(),

@@ -12,7 +12,7 @@ class DashboardViewModel: ObservableObject {
     private static let supportedVoiceIDs: Set<String> = Set(voiceCatalog.map(\.id))
 
     private static func isSupportedVoice(_ id: String) -> Bool {
-        supportedVoiceIDs.contains(id) || VoiceBlendRules.isBlendID(id)
+        supportedVoiceIDs.contains(id) || VoiceBlendRules.isBlendID(id) || SpeechEngineID.isDownloadableEngineVoice(id)
     }
 
     static func applyVoiceDefaultsMigrationIfNeeded(defaults: UserDefaults = .standard) -> Bool {
@@ -807,7 +807,7 @@ class DashboardViewModel: ObservableObject {
                     VoqoraLog.error("DashboardViewModel", "Backend crash detected, cancelling in-flight stream", ["status": "\(status)"])
                     currentSpeakTask?.cancel()
                     currentSpeakTask = nil
-                    if status == .speaking || status == .thinking {
+                    if status == .speaking || status == .paused || status == .thinking {
                         status = .ready
                     }
                     if let avm = audiobookVM, avm.nowPlaying != nil {

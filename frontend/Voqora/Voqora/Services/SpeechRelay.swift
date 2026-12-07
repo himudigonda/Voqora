@@ -126,6 +126,7 @@ final class SpeechRelayPlayer {
     private let sleep: Sleep
     private var pending: [RelaySpeakCommand] = []
     private var drainTask: Task<Void, Never>?
+    private var replaceTask: Task<Void, Never>?
     private var isStartingRelayedSpeech = false
 
     init(
@@ -160,7 +161,10 @@ final class SpeechRelayPlayer {
             switch command.mode {
             case .replace:
                 clearQueue()
-                Task { await begin(command) }
+                replaceTask = Task { [weak self] in
+                    guard !Task.isCancelled else { return }
+                    await self?.begin(command)
+                }
             case .queue:
                 pending.append(command)
                 startDrainingIfNeeded()
@@ -168,6 +172,8 @@ final class SpeechRelayPlayer {
         case .stop:
             VoqoraLog.info("SpeechRelay", "Stopping speech for local API request")
             clearQueue()
+            replaceTask?.cancel()
+            replaceTask = nil
             speaker.stopPlayback()
         }
     }

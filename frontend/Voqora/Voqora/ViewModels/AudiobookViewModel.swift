@@ -507,11 +507,12 @@ final class AudiobookViewModel: ObservableObject {
         }
         do {
             let staged = try AudiobookImportStaging.stageDocument(from: url)
+            let voice = importVoice(fallback: defaultVoice)
             presentEstimate(
                 for: staged,
-                voice: importVoice(fallback: defaultVoice),
+                voice: voice,
                 speed: importSpeed(fallback: defaultSpeed),
-                engine: "kokoro"
+                engine: SpeechEngineID.engine(forVoice: voice)
             )
         } catch {
             showToast("Could not prepare that document: \(error.localizedDescription)", kind: .error)

@@ -93,12 +93,14 @@ class HistoryManager: ObservableObject {
     }
 
     private func loadHistory() {
-        guard FileManager.default.fileExists(atPath: storageURL.path) else { return }
-        guard let data = try? Data(contentsOf: storageURL) else {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: storageURL.path, isDirectory: &isDirectory) else { return }
+        guard !isDirectory.boolValue else {
             persistenceError = "Existing history could not be loaded. New speech still works."
             return
         }
         do {
+            let data = try Data(contentsOf: storageURL)
             history = try JSONDecoder().decode([LossyEntry].self, from: data).compactMap(\.entry)
         } catch {
             let backup = storageURL.deletingPathExtension()
