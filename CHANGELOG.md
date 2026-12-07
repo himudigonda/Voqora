@@ -1,5 +1,31 @@
 # Changelog
 
+## [2.1.13] - Internal build (unreleased) - 2026-12-07
+
+### Changed
+
+- Every page fits an 800 x 600 window: page headers, settings rows, engine cards, chips and buttons wrap or stack instead of clipping
+- Settings switches to an icon rail in narrow windows
+- Quick actions and feedback cards keep even heights
+- The Stats footer says a daily total is shared when analytics is on
+
+### Fixed
+
+- Dictation no longer types a phrase twice when the recognizer revises it after a pause
+- Removing the selected dictation model switches dictation back to Apple
+- The dictation notice can be dismissed
+- Speech volume and pause length update live
+- A failed engine list in setup offers Try Again instead of spinning
+- A finished book leaves Up Next and keeps its Finished state
+- Deleting a book clears its saved position
+- A podcast brief drops a book that was deleted
+- The audiobook form keeps its state when you switch tabs
+- Script edits show Saved only after the file is written
+- Large imports and draft saves no longer block the window
+- History keeps starred items within a limit and saves on quit
+- Stats are computed once per change instead of on every redraw
+- Cover images that do not exist are not retried
+
 ## [2.1.12] - Internal build (unreleased) - 2026-12-07
 
 ### Fixed

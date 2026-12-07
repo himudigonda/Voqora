@@ -8,8 +8,8 @@ you still need to get through the material, but do not want to keep staring at
 it.
 
 - **Private, on-device speech.** Your text is turned into speech on your Mac,
-  never on a server, and it works offline. Optional engines download once,
-  then run offline too.
+  never on a server, and it works offline. Kokoro ships in the app; Supertonic
+  and Ming (with voice cloning) download once, then run offline too.
 - **Unlimited.** No character quotas, no credits, no subscription.
 - **Smarter audiobooks with your AI provider.** Connect OpenAI, Anthropic, xAI,
   Groq, Cerebras, Google Gemini, OpenRouter, Ollama, LM Studio, or your own
@@ -39,6 +39,25 @@ Voqora as it exists today.
 > [issues](https://github.com/himudigonda/Voqora/issues), and pull requests are
 > all welcome; see [Contributing](docs/CONTRIBUTING.md).
 
+<table>
+  <tr>
+    <td><img src="assets/screenshots/dashboard-stats.png" alt="Dashboard Stats with time saved per product and minutes listened by day"></td>
+    <td><img src="assets/screenshots/voices.png" alt="Browse Voices with Kokoro, Supertonic and Ming voices and language filters"></td>
+  </tr>
+  <tr>
+    <td align="center">Dashboard: Overview, History, and Stats kept on your Mac</td>
+    <td align="center">Voices from Kokoro, Supertonic, and Ming</td>
+  </tr>
+  <tr>
+    <td><img src="assets/screenshots/create-podcast.png" alt="Create a two-host podcast from a document or pasted text"></td>
+    <td><img src="assets/screenshots/settings-engines.png" alt="Settings for installing and removing speech engines"></td>
+  </tr>
+  <tr>
+    <td align="center">Create audiobooks, podcasts, and scripts</td>
+    <td align="center">Install the engines you want, all running offline</td>
+  </tr>
+</table>
+
 ## Start here
 
 <p>
@@ -65,13 +84,14 @@ a screen.
 | Make long reading portable | A resumable document-to-audiobook workflow. |
 | Follow along | A transcript that highlights the sentence being read. Click any sentence to jump there. |
 | Find your place in a long book | Sections, scrub previews with the chapter name, and a sleep timer that stops at the end of a section. |
-| Tune the experience | Voice, speed, volume, History (stored on your Mac), and WAV export. |
+| Tune the experience | Voice, speed, volume, pause length, and WAV export. |
+| See what you listened to | A Dashboard with an overview, searchable History, and Stats, all stored on your Mac. |
 | Listen as much as you want | An on-device speech engine for Apple silicon, with no usage limits. |
 | Turn books and web pages into audio | EPUB, PDF, Word, HTML, text, and web links, exported as M4B with chapters, MP3, or subtitles. |
-| Make it sound like yours | Voice blends, a pronunciation dictionary, and pause length. |
+| Make it sound like yours | Voice blends, cloned voices with Ming, and a pronunciation dictionary. |
 | Understand what you read | AI summaries, questions with citations, quizzes, flashcards, and two-voice podcasts in Create. |
 | Read anything on screen | Speak Text on Screen, Speak Clipboard, Services, Shortcuts actions, and media keys. |
-| Talk instead of type | On-device dictation into any app. |
+| Talk instead of type | On-device dictation into any app, with Apple, Parakeet, or Bark engines. |
 | Plug Voqora into other tools | An optional local API for apps and AI agents, Audiobookshelf upload, and a Chrome and Edge extension. |
 
 ### Shortcuts
@@ -94,7 +114,7 @@ summarizing a selection.
 ```mermaid
 flowchart LR
     A["Select text or add a document"] --> B["Voqora for macOS"]
-    B --> C["Bundled local speech engine"]
+    B --> C["Local speech engine: Kokoro, Supertonic, or Ming"]
     C --> D["Audio playback or audiobook"]
     E["Optional document cleanup with your AI provider"] -. only when chosen .-> B
 ```
@@ -107,7 +127,8 @@ for cleaner text from messy PDFs and scanned pages.
 
 The visible action is one shortcut. The work behind it is a deliberately small
 native system: SwiftUI and AppKit for the Mac experience, a bundled local
-FastAPI service for speech, Kokoro ONNX for synthesis, and streaming audio
+FastAPI service for speech, Kokoro ONNX by default with Supertonic and Ming as
+optional engines, and streaming audio
 playback so listening can begin before a longer passage has fully rendered.
 
 That split is intentional. A browser tab can make sound. A useful desktop
@@ -146,6 +167,11 @@ open /Applications/Voqora.app
 
 That command removes macOS's downloaded-file quarantine marker from that one
 installed copy of Voqora. Do not use it on software you do not trust.
+
+Reading the selected text and pasting dictation need one permission. On macOS
+27.3 and later, turn Voqora on under **System Settings -> Privacy & Security ->
+System & App Protection Override**; on earlier versions the same switch is under
+**Accessibility**. Setup links straight to the right pane.
 
 ## Build from source
 
