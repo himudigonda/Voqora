@@ -52,6 +52,7 @@ _HTML_TAG_RE = re.compile(
     r"</?(?:" + _HTML_ELEMENTS + r")(?:\s[^<>\n]*)?/?>", re.IGNORECASE
 )
 _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+_CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
 
 _AUTOLINK_RE = re.compile(r"<(?:https?://|mailto:)[^<>\s]*>")
 
@@ -322,6 +323,20 @@ def _skip_indented_code(lines: list[str], i: int) -> int:
     return j
 
 
+_CODE_LINE_RE = re.compile(
+    r"[{};]\s*$|=>|==|!=|::|->|\w\(.*\)\s*:?\s*$|^\s*(?:def|class|return|import|from|"
+    r"if|elif|else|for|while|try|except|function|const|let|var|public|private|#include)\b"
+)
+
+
+def _looks_like_code(block: list[str]) -> bool:
+    content = [line for line in block if line.strip()]
+    if not content:
+        return False
+    hits = sum(1 for line in content if _CODE_LINE_RE.search(line))
+    return hits * 2 >= len(content)
+
+
 _SENTENCE_END = ".!?:;\"')]”’"
 
 
@@ -369,7 +384,9 @@ def strip_markdown_for_narration(text: str) -> str:
     if not text:
         return text
 
-    unescaped = html.unescape(text)
+    unescaped = _CONTROL_RE.sub(
+        lambda m: " " if m.group() in "\x0b\x0c" else "", html.unescape(text)
+    )
     unescaped = _HTML_COMMENT_RE.sub("", unescaped)
     unescaped = "\n".join(
         _BR_RE.sub(
@@ -410,8 +427,12 @@ def strip_markdown_for_narration(text: str) -> str:
             and not _UNORDERED_ITEM_RE.match(line)
             and not _ORDERED_ITEM_RE.match(line)
         ):
-            i = _skip_indented_code(lines, i)
-            continue
+            end = _skip_indented_code(lines, i)
+            if _looks_like_code(lines[i:end]):
+                i = end
+                continue
+            lines[i:end] = [block_line.lstrip(" \t") for block_line in lines[i:end]]
+            line = lines[i]
 
         if _LINK_DEF_LINE_RE.match(line):
             i += 1

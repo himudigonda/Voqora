@@ -101,7 +101,7 @@ class HostRequest(BaseModel):
     @classmethod
     def require_known_voice(cls, value: str) -> str:
         if not is_known_voice(value):
-            raise ValueError(f"unknown voice: {value}")
+            raise ValueError("unknown voice")
         if not is_kokoro_voice(value):
             raise ValueError(PODCAST_KOKORO_ONLY_MESSAGE)
         return value
@@ -119,7 +119,7 @@ class ScriptRequest(BaseModel):
     @classmethod
     def require_known_language(cls, value: str) -> str:
         if value not in _LANGUAGE_CODES:
-            raise ValueError(f"unsupported language: {value}")
+            raise ValueError("unsupported language")
         return value
 
     @field_validator("title")

@@ -165,10 +165,12 @@ class AudiobookStore:
                 try:
                     with open(legacy, encoding="utf-8") as f:
                         meta = json.load(f)
+                    if not isinstance(meta, dict) or not meta.get("book_id"):
+                        raise ValueError("legacy meta is not a book record")
                     cls._upsert_row(conn, meta)
                     os.remove(legacy)
                     log.info("store.legacy_meta_migrated", extra={"book_id": entry})
-                except (OSError, json.JSONDecodeError):
+                except (OSError, TypeError, ValueError):
                     log.warning(
                         "store.bad_legacy_meta",
                         extra={"book_id": entry, "failure_code": "legacy_meta_invalid"},

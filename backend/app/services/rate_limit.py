@@ -12,7 +12,12 @@ class TokenBucket:
         refill_per_second: float,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        if capacity < 1 or refill_per_second <= 0:
+        if (
+            not math.isfinite(capacity)
+            or capacity < 1
+            or not math.isfinite(refill_per_second)
+            or refill_per_second <= 0
+        ):
             raise ValueError("capacity and refill rate must be positive")
         self._capacity = float(capacity)
         self._refill_per_second = refill_per_second

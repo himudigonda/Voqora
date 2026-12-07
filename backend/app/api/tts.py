@@ -47,7 +47,7 @@ _MAX_BOOK_ID_CHARS = 32
 
 def _require_known_voice(value: str | None) -> str | None:
     if value is not None and not is_known_voice(value):
-        raise ValueError(f"unknown voice: {value}")
+        raise ValueError("unknown voice")
     return value
 
 
@@ -81,7 +81,7 @@ class SpeakRequest(BaseModel):
             and value not in _LANGUAGE_CODES
             and ming_language(value) is None
         ):
-            raise ValueError(f"unsupported language: {value}")
+            raise ValueError("unsupported language")
         return value
 
     @model_validator(mode="after")
@@ -91,7 +91,7 @@ class SpeakRequest(BaseModel):
             and self.lang not in _LANGUAGE_CODES
             and voice_spec(self.voice).engine != MING
         ):
-            raise ValueError(f"unsupported language: {self.lang}")
+            raise ValueError("unsupported language")
         return self
 
     @field_validator("text")

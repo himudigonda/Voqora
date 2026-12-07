@@ -1,10 +1,15 @@
 import asyncio
 import logging
+import math
 import os
 from contextlib import asynccontextmanager
 
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.ai import router as ai_router
 from app.api.article import router as article_router
@@ -112,7 +117,39 @@ async def lifespan(app: FastAPI):
     await _AS.shutdown(grace_seconds=2.0)
 
 
+def _json_safe(value):
+    if isinstance(value, float) and not math.isfinite(value):
+        return repr(value)
+    if isinstance(value, str):
+        return value.encode("utf-8", "backslashreplace").decode("utf-8")
+    if isinstance(value, dict):
+        return {_json_safe(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_json_safe(item) for item in value]
+    return value
+
+
+async def _validation_error_handler(
+    request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=422, content={"detail": _json_safe(jsonable_encoder(exc.errors()))}
+    )
+
+
+async def _http_error_handler(
+    request: Request, exc: StarletteHTTPException
+) -> JSONResponse:
+    return JSONResponse(
+        {"detail": _json_safe(exc.detail)},
+        status_code=exc.status_code,
+        headers=exc.headers,
+    )
+
+
 app = FastAPI(title=settings.PROJECT_NAME, version=settings.VERSION, lifespan=lifespan)
+app.add_exception_handler(RequestValidationError, _validation_error_handler)
+app.add_exception_handler(StarletteHTTPException, _http_error_handler)
 app.add_middleware(CorrelationMiddleware)
 # Starlette middleware is LIFO: IPC auth must be added last to run first.
 app.add_middleware(RejectBrowserOriginMiddleware)

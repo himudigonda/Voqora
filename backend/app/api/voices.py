@@ -94,7 +94,7 @@ class BlendPreviewRequest(BaseModel):
     @classmethod
     def require_known_lang(cls, value: str | None) -> str | None:
         if value is not None and value not in _LANGUAGE_CODES:
-            raise ValueError(f"unsupported language: {value}")
+            raise ValueError("unsupported language")
         return value
 
     @model_validator(mode="after")

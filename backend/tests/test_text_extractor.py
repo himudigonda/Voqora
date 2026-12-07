@@ -474,3 +474,16 @@ def test_atomic_writes_leave_no_tmp_files(tmp_path):
     TextExtractor._atomic_write_bytes(target + ".bin", b"bytes")
 
     assert sorted(os.listdir(tmp_path / "pages")) == ["001.txt", "001.txt.bin"]
+
+
+@pytest.mark.parametrize(
+    "payload", [b"", b"not a zip at all" * 50], ids=["zero-byte", "not-a-zip"]
+)
+def test_damaged_docx_raises_import_error(tmp_path, payload):
+    from app.services.import_limits import ImportLimitError
+
+    path = tmp_path / "damaged.docx"
+    path.write_bytes(payload)
+
+    with pytest.raises(ImportLimitError):
+        TextExtractor.read_text(str(path))

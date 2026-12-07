@@ -3,6 +3,9 @@ from __future__ import annotations
 import io
 import os
 
+import pytest
+
+from app.services.import_limits import ImportLimitError
 from app.services.pdf_extractor import PDFExtractor
 
 
@@ -169,3 +172,17 @@ def test_page_has_images_is_false_out_of_range_and_for_unreadable_files(tmp_path
     assert PDFExtractor.page_has_images(path, 0) is False
     assert PDFExtractor.page_has_images(path, 5) is False
     assert PDFExtractor.page_has_images(str(tmp_path / "missing.pdf"), 1) is False
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [b"%PDF-1.4\n", b"%PDF-1.4\n%%EOF\n", b"%PDF-1.4\n" + b"A" * 4096],
+)
+def test_damaged_pdf_raises_import_error_not_parser_internals(tmp_path, payload):
+    path = tmp_path / "damaged.pdf"
+    path.write_bytes(payload)
+
+    with pytest.raises(ImportLimitError):
+        PDFExtractor.page_count(str(path))
+    with pytest.raises(ImportLimitError):
+        PDFExtractor.read_page_texts(str(path))

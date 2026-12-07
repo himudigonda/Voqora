@@ -74,7 +74,7 @@ _RATE_WINDOW_S = 60.0
 
 def _require_language(value: str | None) -> str | None:
     if value is not None and value not in _LANGUAGE_CODES:
-        raise ValueError(f"unsupported language: {value}")
+        raise ValueError("unsupported language")
     return value
 
 

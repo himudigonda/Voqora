@@ -257,7 +257,18 @@ def test_token_bucket_tolerates_clock_going_backwards() -> None:
     assert not bucket.try_acquire()
 
 
-@pytest.mark.parametrize("capacity,rate", [(0, 1.0), (1, 0.0), (1, -1.0)])
+@pytest.mark.parametrize(
+    "capacity,rate",
+    [
+        (0, 1.0),
+        (1, 0.0),
+        (1, -1.0),
+        (1, float("nan")),
+        (1, float("inf")),
+        (float("nan"), 1.0),
+        (float("inf"), 1.0),
+    ],
+)
 def test_token_bucket_rejects_invalid_configuration(capacity: int, rate: float) -> None:
     with pytest.raises(ValueError):
         TokenBucket(capacity, rate)

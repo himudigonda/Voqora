@@ -12,6 +12,11 @@ from app.services.text_normalizer import strip_markdown_for_narration
 from app.services.voice_blends import is_blend_id
 from app.services.voices import is_known_voice, is_kokoro_voice
 
+
+def _printable(value: str) -> str:
+    return value.encode("utf-8", "replace").decode("utf-8")
+
+
 PODCAST_KIND = "podcast"
 
 MAX_SPEAKERS = 4
@@ -39,7 +44,7 @@ def _require_voice(value: str, info: ValidationInfo) -> str:
         return value
     if is_blend_id(value) and (info.context or {}).get("stored"):
         return value
-    raise ValueError(f"unknown voice: {value}")
+    raise ValueError(f"unknown voice: {_printable(value)}")
 
 
 class Speaker(BaseModel):

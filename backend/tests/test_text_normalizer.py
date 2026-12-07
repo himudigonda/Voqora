@@ -431,3 +431,30 @@ def test_br_inside_a_table_cell_keeps_the_row_together():
         "A is x y, B is 2.",
         "End of table.",
     ]
+
+
+@pytest.mark.parametrize(
+    "source,survives",
+    [
+        ("Hello\x00world tail", "Helloworld tail"),
+        ("Hello\x07there", "Hellothere"),
+        ("Page one.\x0cPage two.", "Page one. Page two."),
+        ("Ansi \x1b[31mred\x1b[0m done", "Ansi [31mred[0m done"),
+    ],
+)
+def test_control_characters_are_not_narrated(source, survives):
+    out = strip_markdown_for_narration(source)
+    assert not any(ord(c) < 32 and c not in "\n\t" for c in out)
+    assert out == survives
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "Chapter One\n\n\tIt was a dark night. The wind howled.\n\tShe ran home.",
+        "Chapter One\n\n    It was a dark night, and the wind howled all along the coast.",
+    ],
+)
+def test_indented_prose_paragraphs_are_narrated(source):
+    out = strip_markdown_for_narration(source)
+    assert "dark night" in out

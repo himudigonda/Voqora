@@ -19,6 +19,11 @@ from app.services.audiobook_store import _now_iso
 from app.services.json_store import JsonDocument
 from app.services.languages import espeak_lang_for_voice, is_valid_voice
 
+
+def _printable(value: str) -> str:
+    return value.encode("utf-8", "replace").decode("utf-8")
+
+
 log = get_logger(__name__)
 
 BLEND_ID_PREFIX = "blend:"
@@ -126,9 +131,9 @@ def validate_components(
     validated: list[BlendComponent] = []
     for voice, weight in components:
         if not is_valid_voice(voice):
-            raise ValueError(f"unknown voice: {voice}")
+            raise ValueError(f"unknown voice: {_printable(voice)}")
         if voice in seen:
-            raise ValueError(f"voice listed twice: {voice}")
+            raise ValueError(f"voice listed twice: {_printable(voice)}")
         if not (math.isfinite(weight) and MIN_WEIGHT <= weight <= MAX_WEIGHT):
             raise ValueError(f"weights must be between {MIN_WEIGHT} and {MAX_WEIGHT}")
         seen.add(voice)
@@ -251,10 +256,13 @@ class VoiceBlendStore:
     def _read(self) -> dict[str, VoiceBlend]:
         blends: dict[str, VoiceBlend] = {}
         skipped = 0
-        for record in self._document.load().get("blends") or []:
+        records = self._document.load().get("blends")
+        if not isinstance(records, list):
+            records = []
+        for record in records:
             try:
                 blend = _blend_from_record(record)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 skipped += 1
                 continue
             if blend.id not in blends and len(blends) < MAX_BLENDS:

@@ -359,7 +359,10 @@ class PronunciationStore:
         payload = self._document.load()
         entries: dict[str, PronunciationEntry] = {}
         skipped = 0
-        for record in payload.get("entries") or []:
+        records = payload.get("entries")
+        if not isinstance(records, list):
+            records = []
+        for record in records:
             try:
                 entry = _entry_from_record(record)
             except (TypeError, ValueError):

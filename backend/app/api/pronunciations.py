@@ -58,6 +58,13 @@ class PronunciationTestRequest(BaseModel):
     text: str = Field(min_length=1, max_length=_MAX_TEST_TEXT_CHARS)
     book_id: str | None = Field(default=None, max_length=_SCOPE_MAX_CHARS)
 
+    @field_validator("text")
+    @classmethod
+    def require_meaningful_text(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("text must not be blank")
+        return value
+
     @field_validator("book_id")
     @classmethod
     def require_valid_book_id(cls, value: str | None) -> str | None:

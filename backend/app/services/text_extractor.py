@@ -21,11 +21,13 @@ from app.core.config import settings
 from app.core.logging import get_logger
 from app.services.audiobook_store import AudiobookStore
 from app.services.epub_reader import read_epub_document, read_epub_member
+from app.services.import_limits import ImportLimitError
 from app.services.markup_text import MarkupDocument, read_html_document, table_block
 from app.services.text_normalizer import strip_markdown_for_narration
 
 log = get_logger(__name__)
 
+DOCX_DAMAGED = "This DOCX is damaged and cannot be opened."
 COVER_VERSION = b"voqora-text-cover-2"
 COVER_FONTS = (
     ("/System/Library/Fonts/HelveticaNeue.ttc", 0),
@@ -121,7 +123,10 @@ class TextExtractor:
         from docx.table import Table
         from docx.text.paragraph import Paragraph
 
-        doc = Document(source_path)
+        try:
+            doc = Document(source_path)
+        except Exception as exc:
+            raise ImportLimitError(DOCX_DAMAGED) from exc
         blocks: list[tuple[str, str]] = []
         for child in doc.element.body.iterchildren():
             if child.tag == qn("w:p"):

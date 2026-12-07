@@ -19,12 +19,21 @@ from PIL import Image
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.services.audiobook_store import AudiobookStore
+from app.services.import_limits import ImportLimitError
 
 log = get_logger(__name__)
 
+PDF_DAMAGED = "This PDF is damaged and cannot be opened."
 
 # PDFium is not thread-safe; every pdfium/pdfplumber render call must hold this.
 _PDFIUM_LOCK = threading.RLock()
+
+
+def _open_pdfium(pdf_path: str) -> pdfium.PdfDocument:
+    try:
+        return pdfium.PdfDocument(pdf_path)
+    except pdfium.PdfiumError as exc:
+        raise ImportLimitError(PDF_DAMAGED) from exc
 
 
 class PDFExtractor:
@@ -32,14 +41,18 @@ class PDFExtractor:
 
     @classmethod
     def page_count(cls, pdf_path: str) -> int:
-        with pdfplumber.open(pdf_path) as pdf:
-            for page in pdf.pages:
-                pixels = int(page.width * 200 / 72) * int(page.height * 200 / 72)
-                if pixels > settings.MAX_PDF_RASTER_PIXELS:
-                    raise ValueError(
-                        "This PDF has a page that is too large to render safely."
-                    )
-            return len(pdf.pages)
+        try:
+            with pdfplumber.open(pdf_path) as pdf:
+                sizes = [(page.width, page.height) for page in pdf.pages]
+        except Exception as exc:
+            raise ImportLimitError(PDF_DAMAGED) from exc
+        for width, height in sizes:
+            pixels = int(width * 200 / 72) * int(height * 200 / 72)
+            if pixels > settings.MAX_PDF_RASTER_PIXELS:
+                raise ValueError(
+                    "This PDF has a page that is too large to render safely."
+                )
+        return len(sizes)
 
     @classmethod
     def is_image_only(cls, pdf_path: str) -> bool:
@@ -88,7 +101,7 @@ class PDFExtractor:
     @classmethod
     def _sample_texts(cls, pdf_path: str) -> list[str]:
         with _PDFIUM_LOCK:
-            doc = pdfium.PdfDocument(pdf_path)
+            doc = _open_pdfium(pdf_path)
             try:
                 n = len(doc)
             finally:
@@ -106,7 +119,7 @@ class PDFExtractor:
         """Text of the requested pages (all by default) in content order, with
         pdfium's line-end hyphen markers resolved against their vocabulary."""
         with _PDFIUM_LOCK:
-            doc = pdfium.PdfDocument(pdf_path)
+            doc = _open_pdfium(pdf_path)
             try:
                 wanted = (
                     range(len(doc))
