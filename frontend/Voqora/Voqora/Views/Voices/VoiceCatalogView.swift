@@ -77,6 +77,14 @@ struct VoiceCatalogView: View {
             }
         }
         .onDisappear { stopPreviews() }
+        .onAppear(perform: consumePendingEngine)
+        .onChange(of: vm.pendingCatalogEngine) { _, _ in consumePendingEngine() }
+    }
+
+    private func consumePendingEngine() {
+        guard let engineID = vm.pendingCatalogEngine else { return }
+        vm.pendingCatalogEngine = nil
+        selectEngine(engineID)
     }
 
     private var filterRow: some View {

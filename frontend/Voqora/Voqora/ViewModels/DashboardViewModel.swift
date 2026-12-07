@@ -62,6 +62,8 @@ class DashboardViewModel: ObservableObject {
         }
     }
 
+    @Published var pendingCatalogEngine: String?
+
     @Published private(set) var actionFeedback: String?
 
     weak var audiobookVM: AudiobookViewModel?
@@ -325,6 +327,7 @@ class DashboardViewModel: ObservableObject {
         speechFollower = TranscriptFollower(audio: audio)
 
         setupBindings()
+        setupEngineWarmup()
         if startsBackgroundWork {
             startBackgroundWork()
         }
@@ -339,6 +342,20 @@ class DashboardViewModel: ObservableObject {
         backgroundWorkStarted = true
         startHeartbeat()
         startPrewarmObservers()
+    }
+
+    private func setupEngineWarmup() {
+        Publishers.CombineLatest($selectedVoice, $isBackendOnline)
+            .map { voice, isOnline in isOnline ? voice : nil }
+            .removeDuplicates()
+            .compactMap(\.self)
+            .filter { SpeechEngineID.engine(forVoice: $0) == SpeechEngineID.ming }
+            .debounce(for: .milliseconds(300), scheduler: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                Task { await self.backend.warmEngine(SpeechEngineID.ming) }
+            }
+            .store(in: &cancellables)
     }
 
     private func setupBindings() {

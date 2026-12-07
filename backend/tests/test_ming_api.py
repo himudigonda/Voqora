@@ -147,6 +147,41 @@ def test_install_endpoint_starts_the_ming_install():
     start.assert_called_once_with()
 
 
+def test_warm_endpoint_loads_an_installed_engine_in_the_background(installed):
+    with patch.object(EngineManager, "ensure_loaded", new=AsyncMock()) as ensure:
+        response = client.post("/engine/ming/warm")
+    assert response.status_code == 202
+    assert response.json() == {"status": "warming", "engine": "ming"}
+    ensure.assert_awaited_once_with("ming")
+
+
+def test_warm_endpoint_conflicts_when_the_engine_is_not_installed():
+    from app.services.ming_installer import MingInstaller
+
+    with (
+        patch.object(MingInstaller, "is_installed", return_value=False),
+        patch.object(EngineManager, "ensure_loaded", new=AsyncMock()) as ensure,
+    ):
+        response = client.post("/engine/ming/warm")
+    assert response.status_code == 409
+    assert response.json()["code"] == "engine_not_installed"
+    ensure.assert_not_awaited()
+
+
+def test_warm_endpoint_rejects_unknown_engines():
+    assert client.post("/engine/nope/warm").status_code == 404
+
+
+def test_warm_endpoint_accepts_a_failed_worker_start_without_raising(installed):
+    failure = EngineWorkerError("worker did not start")
+    with patch.object(
+        EngineManager, "ensure_loaded", new=AsyncMock(side_effect=failure)
+    ) as ensure:
+        response = client.post("/engine/ming/warm")
+    assert response.status_code == 202
+    ensure.assert_awaited_once_with("ming")
+
+
 def test_uninstall_removes_ming_and_stops_the_worker(installed):
     from app.services.ming_installer import MingInstaller
 

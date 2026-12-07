@@ -151,12 +151,13 @@ private struct EngineCard: View {
     @ViewBuilder
     private var actions: some View {
         if engine.isBuiltIn {
-            EmptyView()
+            browseButton
         } else if engine.downloading {
             ProgressView()
                 .controlSize(.small)
         } else if engine.installed {
             HStack(spacing: Theme.Space.item) {
+                browseButton
                 if engine.id == SpeechEngineID.ming {
                     Button {
                         vm.selectedTab = VoicesPage.myVoices.tab
@@ -176,6 +177,16 @@ private struct EngineCard: View {
             .buttonStyle(.voqoraFilled)
             .disabled(!isOnline)
         }
+    }
+
+    private var browseButton: some View {
+        Button {
+            vm.pendingCatalogEngine = engine.id
+            vm.selectedTab = VoicesPage.catalog.tab
+        } label: {
+            Label("Browse Voices", systemImage: "square.grid.2x2.fill")
+        }
+        .buttonStyle(.voqoraOutlined)
     }
 
     private var facts: some View {

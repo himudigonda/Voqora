@@ -177,6 +177,25 @@ async def install_engine(engine_id: str):
         raise HTTPException(status_code=404, detail=f"Unknown engine: {engine_id}")
 
 
+async def _warm_engine(engine_id: str) -> None:
+    try:
+        await EngineManager.ensure_loaded(engine_id)
+    except Exception:
+        log.error("engine.warm_failed", extra={"engine": engine_id}, exc_info=True)
+
+
+@router.post("/engine/{engine_id}/warm", status_code=202)
+async def warm_engine(engine_id: str, background_tasks: BackgroundTasks):
+    try:
+        EngineManager.require_installed(engine_id)
+    except UnknownEngineError:
+        raise HTTPException(status_code=404, detail=f"Unknown engine: {engine_id}")
+    except EngineNotInstalledError as error:
+        raise ApiError(409, str(error), "engine_not_installed") from error
+    background_tasks.add_task(_warm_engine, engine_id)
+    return {"status": "warming", "engine": engine_id}
+
+
 @router.delete("/engine/{engine_id}")
 async def uninstall_engine(engine_id: str):
     try:

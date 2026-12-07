@@ -1,8 +1,11 @@
 import AppKit
 import Combine
 import Foundation
+import OSLog
 
 final class BackendService: NSObject, @unchecked Sendable {
+    private static let engineLog = Logger(subsystem: "me.himudigonda.Voqora", category: "engine")
+
     enum LogExportError: LocalizedError {
         case noLogsAvailable
         case couldNotSave
@@ -30,6 +33,7 @@ final class BackendService: NSObject, @unchecked Sendable {
     private let executableOverride: URL?
     private let applicationSupportOverride: URL?
     private let connection: BackendConnection
+    private let warmSession: URLSession
     var isLaunching: Bool {
         stateQueue.sync { _isLaunching }
     }
@@ -93,11 +97,13 @@ final class BackendService: NSObject, @unchecked Sendable {
     init(
         executableOverride: URL? = nil,
         applicationSupportOverride: URL? = nil,
-        connection: BackendConnection = .shared
+        connection: BackendConnection = .shared,
+        warmSession: URLSession = .shared
     ) {
         self.executableOverride = executableOverride
         self.applicationSupportOverride = applicationSupportOverride
         self.connection = connection
+        self.warmSession = warmSession
         super.init()
     }
 
@@ -368,6 +374,20 @@ final class BackendService: NSObject, @unchecked Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try? JSONSerialization.data(withJSONObject: ["pause_scale": PauseScale.clamped(pauseScale)])
         _ = try? await URLSession.shared.data(for: request)
+    }
+
+    func warmEngine(_ engine: String) async {
+        do {
+            let request = try connection.request(path: "engine/\(engine)/warm", method: "POST", timeout: 2)
+            let (_, response) = try await warmSession.data(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+            guard status == 202 else {
+                Self.engineLog.error("warm \(engine, privacy: .public) status=\(status, privacy: .public)")
+                return
+            }
+        } catch {
+            Self.engineLog.error("warm \(engine, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     func streamAudio(

@@ -77,6 +77,65 @@ final class DashboardViewModelTests: XCTestCase {
         )
     }
 
+    private func makeWarmupVM() -> DashboardViewModel {
+        DashboardViewModel(
+            backend: BackendService(
+                connection: BackendConnection(baseURL: TestLinks.url("http://127.0.0.1:9"), token: "warm-token"),
+                warmSession: LibraryStubURLProtocol.makeSession()
+            ),
+            system: SystemService(),
+            audio: AudioService(),
+            history: HistoryManager(),
+            startsBackgroundWork: false,
+            defaults: testDefaults
+        )
+    }
+
+    private func warmRequests() -> [LibraryStubURLProtocol.Recorded] {
+        LibraryStubURLProtocol.requests.filter { $0.method == "POST" && $0.path.hasSuffix("/warm") }
+    }
+
+    private func waitForWarmRequests(_ count: Int) async {
+        var attempts = 0
+        while warmRequests().count < count, attempts < 100 {
+            attempts += 1
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+    }
+
+    func test_selectingMingVoiceWarmsTheEngineOnce() async {
+        LibraryStubURLProtocol.install { _ in .json(202, #"{"status":"warming","engine":"ming"}"#) }
+        defer { LibraryStubURLProtocol.reset() }
+        let vm = makeWarmupVM()
+        vm.isBackendOnline = true
+        vm.selectedVoice = "ming:US_James"
+        await waitForWarmRequests(1)
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertEqual(warmRequests().map(\.path), ["/engine/ming/warm"])
+    }
+
+    func test_rapidMingVoiceChangesSendOneWarmRequest() async {
+        LibraryStubURLProtocol.install { _ in .json(202, #"{"status":"warming","engine":"ming"}"#) }
+        defer { LibraryStubURLProtocol.reset() }
+        let vm = makeWarmupVM()
+        vm.isBackendOnline = true
+        vm.selectedVoice = "ming:US_James"
+        vm.selectedVoice = "ming:custom:travel"
+        await waitForWarmRequests(1)
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertEqual(warmRequests().count, 1)
+    }
+
+    func test_selectingKokoroVoiceSendsNoWarmRequest() async {
+        LibraryStubURLProtocol.install { _ in .json(202, #"{"status":"warming","engine":"ming"}"#) }
+        defer { LibraryStubURLProtocol.reset() }
+        let vm = makeWarmupVM()
+        vm.isBackendOnline = true
+        vm.selectedVoice = "af_heart"
+        try? await Task.sleep(nanoseconds: 600_000_000)
+        XCTAssertTrue(warmRequests().isEmpty)
+    }
+
     func test_fastFailedBackendDoesNotRetainDeadProcessOwnership() {
         let temporarySupport = FileManager.default.temporaryDirectory
             .appendingPathComponent("voqora-backend-fast-exit-\(UUID().uuidString)", isDirectory: true)
