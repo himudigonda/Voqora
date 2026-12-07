@@ -84,6 +84,27 @@ final class LegacyRestartTests: XCTestCase {
         XCTAssertTrue(text.contains("Hey we need to ship"))
     }
 
+    func test_aFinalThatRepeatsAPartialCommittedByAHeuristicRestartDoesNotDuplicateIt() {
+        XCTAssertEqual(
+            ledgerText(["Hello there my friend how are you", "Hello there"], final: "Hello there my friend how are you"),
+            "Hello there my friend how are you"
+        )
+    }
+
+    func test_aFinalThatRepeatsTheCommittedUtteranceKeepsOnlyTheNewWords() {
+        XCTAssertEqual(
+            ledgerText(["Thank you.", "Okay so we", "Okay so we start"], final: "Thank you. Okay so we start"),
+            "Thank you. Okay so we start"
+        )
+    }
+
+    func test_aShorterFinalDoesNotRepeatThePrefixItCovers() {
+        XCTAssertEqual(
+            ledgerText(["Hello there my friend how are you"], final: "Hello there"),
+            "Hello there my friend how are you"
+        )
+    }
+
     func test_aSmallRevisionIsNotARestartDespiteTheLengthClause() {
         XCTAssertFalse(LegacyTranscriptSegmenter.isRestart(previous: "There are a lot", next: "Their a lot"))
     }

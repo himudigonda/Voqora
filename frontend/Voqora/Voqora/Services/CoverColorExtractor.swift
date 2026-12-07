@@ -46,13 +46,17 @@ final class CoverColorExtractor {
         let height = 32
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
         let colorSpace = CGColorSpaceCreateDeviceRGB()
-        guard let ctx = CGContext(
-            data: &pixels, width: width, height: height,
-            bitsPerComponent: 8, bytesPerRow: width * 4,
-            space: colorSpace,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return Palette.textTertiary }
-        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: target.width, height: target.height))
+        let rendered = pixels.withUnsafeMutableBytes { raw -> Bool in
+            guard let ctx = CGContext(
+                data: raw.baseAddress, width: width, height: height,
+                bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: target.width, height: target.height))
+            return true
+        }
+        guard rendered else { return Palette.textTertiary }
 
         var rSum: Double = 0, gSum: Double = 0, bSum: Double = 0, weightSum: Double = 0
         for i in stride(from: 0, to: pixels.count, by: 4) {

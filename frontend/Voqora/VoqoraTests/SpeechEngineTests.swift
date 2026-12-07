@@ -304,4 +304,22 @@ final class SpeechEngineTests: XCTestCase {
 
         XCTAssertEqual(LanguageDetector.voiceForText(spanish, fallback: "ming:US_James"), "ming:US_James")
     }
+
+    func test_aMalformedVoiceEmotionOrCapabilityKeepsTheRest() throws {
+        let json = """
+        {"engines":[{"id":"ming","name":"Ming","installed":true,
+          "voices":[{"id":"ming:US_A","name":"A","gender":"f"},{"id":"ming:US_B"},
+                    {"id":"ming:US_C","name":"C","gender":"m","emotions":["calm",3,"warm"]}],
+          "capabilities":["stream",7,"preview"]},
+          {"id":"supertonic","name":"Supertonic","installed":false,"voices":"not a list"}]}
+        """
+        let list = try JSONDecoder().decode(SpeechEngineList.self, from: Data(json.utf8))
+
+        let ming = try XCTUnwrap(list.engines.first)
+        XCTAssertEqual(ming.voices.map(\.id), ["ming:US_A", "ming:US_C"])
+        XCTAssertEqual(ming.voices.last?.emotions, ["calm", "warm"])
+        XCTAssertEqual(ming.capabilities, ["stream", "preview"])
+        XCTAssertEqual(list.engines.map(\.id), ["ming", "supertonic"])
+        XCTAssertEqual(list.engines.last?.voices, [])
+    }
 }

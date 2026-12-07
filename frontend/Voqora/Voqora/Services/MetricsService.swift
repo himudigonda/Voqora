@@ -275,7 +275,7 @@ actor MetricsService {
             let (_, response) = try await Self.session.data(for: request)
             guard let http = response as? HTTPURLResponse else { return }
             if Self.isPermanentRejection(http.statusCode) {
-                outbox.removeFirst(min(batch.count, outbox.count))
+                dropSent(batch)
                 persistOutbox()
                 recordFailure()
                 await MainActor.run {
@@ -292,7 +292,7 @@ actor MetricsService {
             }
             consecutiveFailures = 0
             nextFlushAllowed = .distantPast
-            outbox.removeFirst(min(batch.count, outbox.count))
+            dropSent(batch)
             persistOutbox()
             await MainActor.run {
                 VoqoraLog.debug("MetricsService", "Flushed batch", ["events": "\(batch.count)", "statusCode": "\(http.statusCode)"])
@@ -303,6 +303,11 @@ actor MetricsService {
                 VoqoraLog.error("MetricsService", "Flush failed", ["failureCode": "telemetry_flush_failed"])
             }
         }
+    }
+
+    private func dropSent(_ batch: [Event]) {
+        let sent = Set(batch.map(\.id))
+        outbox.removeAll { sent.contains($0.id) }
     }
 
     nonisolated static let maxBatchBytes = 64 * 1024

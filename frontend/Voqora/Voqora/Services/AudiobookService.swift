@@ -411,6 +411,7 @@ final class AudiobookService: NSObject, @unchecked Sendable {
                                       let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
                                 else { continue }
                                 consecutiveFailures = 0
+                                attempt = 0
                                 continuation.yield(obj)
                                 if Self.endsEventStream(obj) {
                                     sawTerminal = true

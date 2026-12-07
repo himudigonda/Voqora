@@ -189,8 +189,7 @@ struct TranscriptInserter: TranscriptInserting {
             return .copied
         }
         guard await wasRead(reads) else {
-            leaveTranscript(text, ifUnchangedSince: transcriptChange)
-            return .copied
+            return leaveTranscript(text, ifUnchangedSince: transcriptChange)
         }
         let readAt = now()
         let deadline = max(readAt + restoreDelay, sentAt + minimumRestoreDelay)
@@ -205,14 +204,16 @@ struct TranscriptInserter: TranscriptInserting {
         return .pasted
     }
 
-    private func leaveTranscript(_ text: String, ifUnchangedSince change: Int) {
+    private func leaveTranscript(_ text: String, ifUnchangedSince change: Int) -> DictationInsertionOutcome {
         guard pasteboard.changeCount == change else {
             DictationTrace.event("insert.clipboard", ["state": "newer_left_unread"])
-            return
+            VoqoraLog.warn("TranscriptInserter", "The target never read the paste and the clipboard changed; transcript not inserted")
+            return .notInserted
         }
         pasteboard.write(text, transient: false)
         DictationTrace.event("insert.clipboard", ["state": "transcript_left_unread"])
         VoqoraLog.warn("TranscriptInserter", "The target never read the paste; transcript left on the clipboard")
+        return .copied
     }
 
     private func wasRead(_ reads: AsyncStream<Void>) async -> Bool {

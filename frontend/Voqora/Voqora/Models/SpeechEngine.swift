@@ -87,7 +87,7 @@ nonisolated struct SpeechEngineVoice: Decodable, Identifiable, Hashable, Sendabl
         gender = try container.decodeIfPresent(String.self, forKey: .gender) ?? ""
         lang = try container.decodeIfPresent(String.self, forKey: .lang) ?? ""
         description = try container.decodeIfPresent(String.self, forKey: .description)
-        emotions = (try? container.decodeIfPresent([String].self, forKey: .emotions)) ?? []
+        emotions = (try? container.decodeIfPresent([LossyDecodable<String>].self, forKey: .emotions))?.compactMap(\.value) ?? []
         custom = try container.decodeIfPresent(Bool.self, forKey: .custom) ?? SpeechEngineID.isCustomMingVoice(id)
     }
 
@@ -160,10 +160,10 @@ nonisolated struct SpeechEngine: Decodable, Identifiable, Hashable, Sendable {
         sizeBytes = try container.decodeIfPresent(Int64.self, forKey: .sizeBytes) ?? 0
         license = try container.decodeIfPresent(String.self, forKey: .license) ?? ""
         languages = try container.decodeIfPresent([String].self, forKey: .languages) ?? []
-        voices = (try? container.decodeIfPresent([SpeechEngineVoice].self, forKey: .voices)) ?? []
+        voices = (try? container.decodeIfPresent([LossyDecodable<SpeechEngineVoice>].self, forKey: .voices))?.compactMap(\.value) ?? []
         error = try container.decodeIfPresent(String.self, forKey: .error)
         notice = try container.decodeIfPresent(String.self, forKey: .notice)
-        capabilities = (try? container.decodeIfPresent([String].self, forKey: .capabilities)) ?? []
+        capabilities = (try? container.decodeIfPresent([LossyDecodable<String>].self, forKey: .capabilities))?.compactMap(\.value) ?? []
     }
 
     init(
@@ -225,19 +225,19 @@ nonisolated struct SpeechEngineList: Decodable, Equatable, Sendable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        engines = try container.decodeIfPresent([LossyEngine].self, forKey: .engines)?.compactMap(\.engine) ?? []
+        engines = try container.decodeIfPresent([LossyDecodable<SpeechEngine>].self, forKey: .engines)?.compactMap(\.value) ?? []
     }
 
     enum CodingKeys: String, CodingKey {
         case engines
     }
+}
 
-    private struct LossyEngine: Decodable {
-        let engine: SpeechEngine?
+nonisolated struct LossyDecodable<Value: Decodable & Sendable>: Decodable, Sendable {
+    let value: Value?
 
-        init(from decoder: Decoder) throws {
-            engine = try? SpeechEngine(from: decoder)
-        }
+    init(from decoder: Decoder) throws {
+        value = try? Value(from: decoder)
     }
 }
 

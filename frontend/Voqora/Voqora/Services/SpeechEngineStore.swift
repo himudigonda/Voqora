@@ -14,6 +14,7 @@ final class SpeechEngineStore: ObservableObject {
     private let pollInterval: Duration
     private let directory: EngineVoiceDirectory
     private var pollTask: Task<Void, Never>?
+    private var generation = 0
     static let maxPollInterval: Duration = .seconds(30)
 
     init(
@@ -53,8 +54,11 @@ final class SpeechEngineStore: ObservableObject {
 
     @discardableResult
     func refresh() async -> Bool {
+        let request = nextGeneration()
         do {
-            try await apply(service.list())
+            let latest = try await service.list()
+            guard request == generation else { return true }
+            apply(latest)
             state = .loaded
             return true
         } catch {
@@ -110,8 +114,15 @@ final class SpeechEngineStore: ObservableObject {
                 delay = reached ? pollInterval : min(delay * 2, Self.maxPollInterval)
                 try? await Task.sleep(for: delay)
             }
-            self?.pollTask = nil
+            if !Task.isCancelled {
+                self?.pollTask = nil
+            }
         }
+    }
+
+    private func nextGeneration() -> Int {
+        generation &+= 1
+        return generation
     }
 
     private func apply(_ latest: [SpeechEngine]) {
@@ -122,6 +133,7 @@ final class SpeechEngineStore: ObservableObject {
     }
 
     private func replace(_ updated: SpeechEngine) {
+        _ = nextGeneration()
         var next = engines
         if let index = next.firstIndex(where: { $0.id == updated.id }) {
             next[index] = updated

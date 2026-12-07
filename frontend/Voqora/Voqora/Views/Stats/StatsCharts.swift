@@ -215,10 +215,11 @@ struct StatsHourBars: View {
 
     var body: some View {
         let peak = hours.max() ?? 0
+        let peakHour = peak > 0 ? hours.firstIndex(of: peak) : nil
         Chart {
             ForEach(0 ..< 24, id: \.self) { hour in
                 BarMark(x: .value("Hour", hour), y: .value("Minutes", hours[hour] / 60), width: .fixed(16))
-                    .foregroundStyle(hour == hours.firstIndex(of: peak) ? tint : tint.opacity(0.5))
+                    .foregroundStyle(hour == peakHour ? tint : tint.opacity(0.5))
                     .cornerRadius(2)
             }
         }

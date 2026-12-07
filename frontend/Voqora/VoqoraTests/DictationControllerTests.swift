@@ -982,6 +982,18 @@ final class DictationControllerTests: XCTestCase {
         XCTAssertEqual(sounds.played, [.dictationStart, .dictationError])
     }
 
+    func test_aTranscriptThatNeverReachedTheClipboardIsReportedAsNotInserted() async {
+        inserter.outcome = .notInserted
+
+        await dictate("Hello")
+
+        XCTAssertEqual(controller.issue, .insertionFailed)
+        XCTAssertEqual(controller.issue?.message, "Couldn't insert the transcript. It's saved in Dictation history.")
+        XCTAssertNotNil(controller.transcripts.transcripts.first)
+        XCTAssertEqual(controller.outcome, .copied)
+        XCTAssertEqual(sounds.played, [.dictationStart, .dictationError])
+    }
+
     func test_aFailedStartPlaysOnlyTheErrorSound() async {
         authorizer.microphone = .denied
 

@@ -99,7 +99,7 @@ struct PodcastBrief: Equatable {
             } else if !seenNames.insert(name.lowercased()).inserted {
                 hasDuplicate = true
             }
-            if host.voice.isEmpty {
+            if host.voice.isEmpty || !StudioVoiceCatalog.isAvailable(host.voice, blends: blends) {
                 issues.append(.missingVoice(host: index))
             } else if !StudioVoiceCatalog.speaks(host.voice, language: language, blends: blends) {
                 issues.append(.voiceLanguage(host: index, language: language))

@@ -183,6 +183,13 @@ struct StatsTimeSavedCard: View {
         let emptyText: String
     }
 
+    private func savingCaption(_ model: SavingModel) -> String {
+        if model.saved >= 60 {
+            return "saved \(StatsFormat.duration(model.saved))"
+        }
+        return model.took - model.wouldTake >= 60 ? "took longer" : "about even"
+    }
+
     private func saving(_ model: SavingModel, ink: Color) -> some View {
         let peak = max(model.wouldTake, model.took, 1)
         let tint = model.product.tint(in: context.theme)
@@ -201,7 +208,7 @@ struct StatsTimeSavedCard: View {
                         .font(vm.font(.label))
                     Spacer(minLength: 8)
                     if !model.isEmpty {
-                        Text(model.saved >= 60 ? "saved \(StatsFormat.duration(model.saved))" : "about even")
+                        Text(savingCaption(model))
                             .font(vm.font(.label).monospacedDigit())
                     }
                     Image(systemName: "chevron.right")

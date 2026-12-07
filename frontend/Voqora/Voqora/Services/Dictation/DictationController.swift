@@ -269,7 +269,7 @@ final class DictationController: ObservableObject {
         issue = nil
         tidyFailure = nil
         tidiedWords = nil
-        outcome = delivered
+        settle(delivered)
         playOutcomeSound(delivered)
         VoqoraLog.info("Dictation", "Pasted the last transcript again", ["outcome": delivered.rawValue])
         hud?.show()
@@ -489,8 +489,18 @@ final class DictationController: ObservableObject {
         dependencies.sounds.play(sound)
     }
 
+    private func settle(_ delivered: DictationInsertionOutcome) {
+        if delivered == .notInserted {
+            issue = .insertionFailed
+            outcome = .copied
+        } else {
+            outcome = delivered
+        }
+    }
+
     private func playOutcomeSound(_ delivered: DictationInsertionOutcome) {
-        play(delivered == .copiedNeedsAccessibility ? .dictationError : .dictationInserted)
+        let failed = delivered == .copiedNeedsAccessibility || delivered == .notInserted
+        play(failed ? .dictationError : .dictationInserted)
     }
 
     private func saveToHistory(_ text: String, rawText: String?) {
@@ -665,12 +675,12 @@ final class DictationController: ObservableObject {
             ? await finishLiveInsertion(text)
             : await deliver(tidy, mode: preferences.insertionMode, target: target)
         VoqoraLog.info("Dictation", "Transcript delivered", ["chars": "\(tidy.count)", "outcome": delivered.rawValue])
-        outcome = delivered
+        settle(delivered)
         live = nil
         playOutcomeSound(delivered)
         closeTrace(outcome: delivered == .pasted ? "inserted" : "copied")
         await send(.insertionFinished)
-        let needsAttention = delivered.settingsPane != nil || delivered == .copiedAppChanged || tidyFailure != nil
+        let needsAttention = delivered.settingsPane != nil || delivered == .copiedAppChanged || delivered == .notInserted || tidyFailure != nil
         hud?.hide(after: needsAttention ? Self.actionableIssueDisplaySeconds : Self.outcomeDisplaySeconds)
     }
 
@@ -758,7 +768,7 @@ final class DictationController: ObservableObject {
         guard !remaining.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .pasted }
         if let stopped = current.stopOutcome {
             _ = await dependencies.inserter.insert(text.trimmingCharacters(in: .whitespacesAndNewlines), mode: .copy)
-            return stopped == .pasted ? .copied : stopped
+            return stopped == .pasted || stopped == .notInserted ? .copied : stopped
         }
         if !current.deliveredText.isEmpty, dependencies.frontmostApplication() != current.target {
             VoqoraLog.info("Dictation", "Frontmost app changed during live insertion; copying the whole transcript")

@@ -53,8 +53,12 @@ enum StudioVoiceCatalog {
         return blends.first { $0.id == voiceID }?.lang
     }
 
+    static func isAvailable(_ voiceID: String, blends: [PodcastVoiceBlend]) -> Bool {
+        languageCode(for: voiceID, blends: blends) != nil
+    }
+
     static func speaks(_ voiceID: String, language: PodcastLanguage, blends: [PodcastVoiceBlend]) -> Bool {
-        guard let code = languageCode(for: voiceID, blends: blends) else { return true }
+        guard let code = languageCode(for: voiceID, blends: blends) else { return false }
         return sameLanguage(code, language.rawValue)
     }
 

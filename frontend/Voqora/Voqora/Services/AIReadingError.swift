@@ -84,12 +84,12 @@ nonisolated enum AIReadingErrorMapper {
         let detail = (body?["detail"] as? String).flatMap { $0.isEmpty ? nil : preferencesWording($0) }
         let code = body?["code"] as? String
         if let code {
-            return error(code: code, detail: detail)
+            return error(code: code, statusCode: statusCode, detail: detail)
         }
         return error(statusCode: statusCode, detail: detail)
     }
 
-    private static func error(code: String, detail: String?) -> AIReadingError {
+    private static func error(code: String, statusCode: Int, detail: String?) -> AIReadingError {
         func make(_ kind: AIReadingError.Kind, _ fallback: String) -> AIReadingError {
             AIReadingError(kind: kind, message: detail ?? fallback, code: code)
         }
@@ -124,7 +124,7 @@ nonisolated enum AIReadingErrorMapper {
         case let providerCode where providerCode.hasPrefix("llm_"):
             return make(.provider, "Your AI provider could not finish the request. Try again.")
         default:
-            return make(.failed, "The AI request failed. Try again.")
+            return error(statusCode: statusCode, detail: detail)
         }
     }
 

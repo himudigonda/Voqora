@@ -42,6 +42,8 @@ struct DictationView: View {
         .navigationTitle("Dictation")
         .onAppear(perform: refreshAccess)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refreshAccess() }
+        .onChange(of: dictation.phase) { _, _ in refreshAccess() }
+        .onChange(of: dictation.issue) { _, _ in refreshAccess() }
         .confirmationDialog("Clear Transcripts?", isPresented: $confirmingClear, titleVisibility: .visible) {
             Button("Clear Transcripts", role: .destructive) { transcripts.clear() }
         } message: {

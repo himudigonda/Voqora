@@ -115,7 +115,10 @@ final class AudiobookViewModel: ObservableObject {
 
     @AppStorage("defaultBookSpeed") var defaultBookSpeed: Double = 1.0
     @AppStorage("audiobookPlaybackRate") private var playbackRate: Double = 1.0
-    @AppStorage("defaultBookVoice") var defaultBookVoice: String = "af_bella"
+    @AppStorage("defaultBookVoice") var defaultBookVoice: String = "af_bella" {
+        didSet { objectWillChange.send() }
+    }
+
     @AppStorage("defaultBookPauseScale") var defaultBookPauseScale: Double = PauseScale.standard
     @AppStorage("lastPlayedBookID") var lastPlayedBookID: String = ""
 
@@ -953,7 +956,7 @@ final class AudiobookViewModel: ObservableObject {
         pendingPlaybackBookID != nil
     }
 
-    func play(_ book: Audiobook) {
+    func play(_ book: Audiobook, startingAt position: TimeInterval? = nil) {
         guard !isLoadingAudio || pendingPlaybackBookID != book.bookID else { return }
 
         if nowPlaying?.bookID == book.bookID {
@@ -991,7 +994,7 @@ final class AudiobookViewModel: ObservableObject {
                 try audio.loadAndPlayWAV(
                     at: url,
                     sessionID: book.bookID,
-                    startingAt: savedTime > 2.0 ? savedTime : 0
+                    startingAt: position ?? (savedTime > 2.0 ? savedTime : 0)
                 )
                 audio.setPlaybackRate(Float(playbackRate))
                 nowPlaying = book

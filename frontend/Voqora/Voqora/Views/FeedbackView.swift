@@ -131,12 +131,16 @@ struct FeedbackView: View {
         .transition(.opacity)
     }
 
+    private var replyAddress: String {
+        email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
     private var thanks: some View {
         VoqoraCard {
             EmptyStateView(
                 symbol: "checkmark",
                 title: "Got it. Thank you.",
-                message: email.isEmpty ? "Your note is on its way." : "If it needs a reply, I'll write to \(email.lowercased()).",
+                message: replyAddress.isEmpty ? "Your note is on its way." : "If it needs a reply, I'll write to \(replyAddress).",
                 action: EmptyStateAction(title: "Send another") {
                     sent = false
                     messageFocused = true

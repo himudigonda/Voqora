@@ -47,7 +47,10 @@ struct ProviderConnectForm: View {
             }
         }
         .onAppear(perform: prefill)
-        .onDisappear { checkTask?.cancel() }
+        .onDisappear {
+            checkTask?.cancel()
+            checking = false
+        }
     }
 
     private var connectSheet: some View {
@@ -240,9 +243,9 @@ struct ProviderConnectForm: View {
     private func check(saving: Bool) async {
         checking = true
         errorMessage = nil
-        defer { checking = false }
         let result = await providers.verify(draft)
         guard !Task.isCancelled else { return }
+        checking = false
         if !result.models.isEmpty {
             models = result.models
         }

@@ -37,12 +37,12 @@ final class AppUpdater: NSObject, ObservableObject, SPUUpdaterDelegate {
         guard Self.shouldCheckGitHubRelease(lastChecked: last, minimumInterval: Self.launchCheckMinimumInterval) else {
             return
         }
-        await checkGitHubReleaseForUpdate()
+        await checkGitHubReleaseForUpdate(reportsFailure: false)
     }
 
     func checkGitHubReleaseForUpdateIfStale() async {
         guard Self.shouldCheckGitHubRelease(lastChecked: lastGitHubCheck) else { return }
-        await checkGitHubReleaseForUpdate()
+        await checkGitHubReleaseForUpdate(reportsFailure: false)
     }
 
     private struct GitHubReleaseTag: Decodable {
@@ -50,13 +50,15 @@ final class AppUpdater: NSObject, ObservableObject, SPUUpdaterDelegate {
         enum CodingKeys: String, CodingKey { case tagName = "tag_name" }
     }
 
-    func checkGitHubReleaseForUpdate() async {
+    func checkGitHubReleaseForUpdate(reportsFailure: Bool = true) async {
         guard NSClassFromString("XCTestCase") == nil,
               let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
               !isCheckingForUpdates
         else { return }
         isCheckingForUpdates = true
-        updateStatusMessage = nil
+        if reportsFailure {
+            updateStatusMessage = nil
+        }
         defer { isCheckingForUpdates = false }
         var request = URLRequest(url: Self.latestReleaseAPIURL)
         request.timeoutInterval = 12
@@ -66,7 +68,9 @@ final class AppUpdater: NSObject, ObservableObject, SPUUpdaterDelegate {
               let http = response as? HTTPURLResponse, (200 ..< 300).contains(http.statusCode),
               let release = try? JSONDecoder().decode(GitHubReleaseTag.self, from: data)
         else {
-            updateStatusMessage = Self.checkFailedMessage
+            if reportsFailure {
+                updateStatusMessage = Self.checkFailedMessage
+            }
             return
         }
         lastGitHubCheck = Date()

@@ -21,9 +21,12 @@ nonisolated enum DictationIssue: String, Error, Sendable {
     case localModelUnavailable = "parakeet_unavailable"
     case localModelNotInstalled = "local_model_not_installed"
     case nothingHeard = "nothing_heard"
+    case insertionFailed = "insertion_failed"
 
     var message: String {
         switch self {
+        case .insertionFailed:
+            "Couldn't insert the transcript. It's saved in Dictation history."
         case .microphoneDenied:
             "Voqora needs microphone access to dictate. Turn it on in System Settings, then try again."
         case .speechRecognitionDenied:
@@ -61,6 +64,7 @@ nonisolated enum DictationInsertionOutcome: String, Sendable {
     case copied
     case copiedNeedsAccessibility = "copied_needs_accessibility"
     case copiedAppChanged = "copied_app_changed"
+    case notInserted = "not_inserted"
     case cancelledSaved = "cancelled_saved"
 
     var message: String {
@@ -69,6 +73,7 @@ nonisolated enum DictationInsertionOutcome: String, Sendable {
         case .copied: "Copied to the clipboard"
         case .copiedNeedsAccessibility: "Copied to the clipboard. Allow Accessibility so Voqora can paste for you."
         case .copiedAppChanged: "Copied to the clipboard. You switched apps, so Voqora didn't paste."
+        case .notInserted: DictationIssue.insertionFailed.message
         case .cancelledSaved: "Cancelled. Saved to history."
         }
     }

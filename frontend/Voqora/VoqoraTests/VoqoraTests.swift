@@ -42,6 +42,13 @@ final class VoqoraTests: XCTestCase {
         XCTAssertEqual(output, "Visit street James versus the park etcetera")
     }
 
+    func testTextSanitization_NumberedAbbreviationsNeedANumber() {
+        let input = "J. P. Morgan said no. See p. 12, No. 5 and sec. 4."
+        let options = TextProcessor.Options(cleanURLs: false, cleanHandles: false, fixLigatures: false, expandAbbr: true)
+        let output = TextProcessor.sanitize(input, options: options)
+        XCTAssertEqual(output, "J. P. Morgan said no. See page 12, number 5 and section 4.")
+    }
+
     func testTextSanitization_MultipleSpaces() {
         let input = "This    has  too many    spaces."
         let options = TextProcessor.Options(cleanURLs: false, cleanHandles: false, fixLigatures: false, expandAbbr: false)

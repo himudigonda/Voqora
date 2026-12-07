@@ -513,6 +513,9 @@ class AudioService: NSObject, ObservableObject {
     func loadAndPlayWAV(at url: URL, sessionID: String? = nil, startingAt seconds: TimeInterval = 0) throws {
         stop()
         let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
+        if engineConfigured, !engine.isRunning {
+            try timedEngineCall("engine.start") { try engine.start() }
+        }
         currentAudioFile = file
         audiobookSampleRate = file.processingFormat.sampleRate
         audiobookTotalFrames = file.length
@@ -520,9 +523,6 @@ class AudioService: NSObject, ObservableObject {
         lastAudioData = Data()
         activeSessionID = sessionID
         hasStrippedHeader = true
-        if engineConfigured, !engine.isRunning {
-            try timedEngineCall("engine.start") { try engine.start() }
-        }
         playerNode.volume = volume
         reposition(to: seconds, play: true)
     }

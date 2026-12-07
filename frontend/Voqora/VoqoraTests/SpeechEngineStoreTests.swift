@@ -10,6 +10,7 @@ private final class FakeSpeechEngineService: SpeechEngineServing {
     var uninstallError: Error?
     var downloadSteps: [Double] = []
     var installGate: (() async -> Void)?
+    var listGate: (() async -> Void)?
     private(set) var installed: [String] = []
     private(set) var uninstalled: [String] = []
     private(set) var listCalls = 0
@@ -24,7 +25,9 @@ private final class FakeSpeechEngineService: SpeechEngineServing {
             throw listError
         }
         advanceDownload()
-        return engines
+        let snapshot = engines
+        await listGate?()
+        return snapshot
     }
 
     func install(id: String) async throws -> SpeechEngine {
@@ -263,5 +266,40 @@ final class SpeechEngineStoreTests: XCTestCase {
 
         XCTAssertLessThan(fake.listCalls, 20)
         XCTAssertGreaterThan(fake.listCalls, 2)
+    }
+
+    func test_anOlderRefreshResponseDoesNotOverwriteANewerOne() async {
+        let (store, fake) = makeStore()
+        var release: CheckedContinuation<Void, Never>?
+        fake.listGate = { await withCheckedContinuation { release = $0 } }
+        let stale = Task { await store.refresh() }
+        while release == nil {
+            await Task.yield()
+        }
+
+        fake.listGate = nil
+        fake.engines = [SpeechEngineTests.kokoro, SpeechEngineTests.supertonic()]
+        await store.refresh()
+        release?.resume()
+        await stale.value
+
+        XCTAssertEqual(store.engine(id: "supertonic")?.installed, true)
+    }
+
+    func test_aStalePollerDoesNotClearTheHandleOfANewerOne() async throws {
+        let (store, fake) = makeStore()
+        fake.downloadSteps = Array(repeating: 0.5, count: 100_000)
+        await store.install("supertonic")
+        store.stopPolling()
+        await store.install("supertonic")
+        try await Task.sleep(for: .milliseconds(20))
+
+        store.stopPolling()
+        let callsAfterStop = fake.listCalls
+        try await Task.sleep(for: .milliseconds(50))
+
+        XCTAssertLessThanOrEqual(fake.listCalls - callsAfterStop, 1)
+        fake.downloadSteps = []
+        store.stopPolling()
     }
 }

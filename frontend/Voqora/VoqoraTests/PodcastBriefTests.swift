@@ -124,7 +124,17 @@ final class PodcastBriefTests: XCTestCase {
         XCTAssertEqual(StudioVoiceCatalog.displayName(for: "blend:warm", blends: blends), "Warm")
         XCTAssertEqual(StudioVoiceCatalog.displayName(for: "blend:gone", blends: blends), "Custom blend")
         XCTAssertEqual(StudioVoiceCatalog.displayName(for: "am_adam", blends: blends), "Adam")
-        XCTAssertTrue(StudioVoiceCatalog.speaks("blend:gone", language: .hindi, blends: blends))
+        XCTAssertFalse(StudioVoiceCatalog.speaks("blend:gone", language: .hindi, blends: blends))
+    }
+
+    func test_aDeletedBlendVoiceFailsValidationAndIsReplaced() {
+        var brief = textBrief()
+        brief.hosts[0].voice = "blend:gone"
+
+        XCTAssertEqual(brief.issues(blends: []), [.missingVoice(host: 0)])
+        XCTAssertNil(brief.request(blends: []))
+        brief.applyLanguage(.spanish, blends: [])
+        XCTAssertNotEqual(brief.hosts[0].voice, "blend:gone")
     }
 
     func test_suggestedVoiceFollowsTheFirstSpeakersLanguage() {

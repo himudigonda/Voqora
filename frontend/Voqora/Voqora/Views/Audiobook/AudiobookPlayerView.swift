@@ -221,9 +221,10 @@ private struct AudiobookTitle: View {
     let book: Audiobook
 
     var body: some View {
+        let time = bookVM.nowPlaying?.bookID == book.bookID ? audio.currentTime : 0
         PlayerTitle(
             title: book.displayTitle,
-            subtitle: book.subtitle(at: audio.currentTime, chapters: bookVM.chapters(for: book)),
+            subtitle: book.subtitle(at: time, chapters: bookVM.chapters(for: book)),
             byline: book.displayAuthor.map { "by \($0)" }
         )
     }
@@ -339,7 +340,9 @@ private struct PlayerSecondaryControls: View {
     private var sleepMenu: some View {
         Menu {
             ForEach(AudiobookViewModel.SleepDuration.allCases) { option in
-                Button(option.menuTitle) { bookVM.startSleepTimer(option, currentBook: book) }
+                if option != .endOfSection || !bookVM.chapters(for: book).isEmpty {
+                    Button(option.menuTitle) { bookVM.startSleepTimer(option, currentBook: book) }
+                }
             }
             if sleepIsArmed {
                 Divider()
@@ -400,7 +403,10 @@ private struct PlayerChaptersList: View {
                             isCurrent: section.id == currentID,
                             isPlaying: audio.isPlaying
                         ) {
-                            guard isCurrentBook else { return }
+                            guard isCurrentBook else {
+                                bookVM.play(book, startingAt: section.startTime)
+                                return
+                            }
                             bookVM.seek(toSeconds: section.startTime)
                             if !audio.isPlaying {
                                 audio.resume()

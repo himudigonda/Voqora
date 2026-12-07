@@ -233,14 +233,16 @@ final class BackendService: NSObject, @unchecked Sendable {
                 let elapsedMs = Int(Date().timeIntervalSince(started) * 1000)
                 VoqoraLog.info("BackendService", "Runtime integrity verified", ["verifyMs": "\(elapsedMs)"])
             }
-            // stop() can run during runtime verification; launching then would leak an untracked process.
-            let stillWanted = stateQueue.sync { self.process === p }
+            let stillWanted = try stateQueue.sync { () throws -> Bool in
+                guard self.process === p else { return false }
+                try p.run()
+                return true
+            }
             guard stillWanted else {
                 VoqoraLog.info("BackendService", "Launch abandoned: stopped during verification")
                 stateQueue.sync { _isLaunching = false }
                 return
             }
-            try p.run()
             stateQueue.sync {
                 if self.process === p {
                     self._isLaunching = false
@@ -275,7 +277,7 @@ final class BackendService: NSObject, @unchecked Sendable {
             processPipe?.fileHandleForReading.readabilityHandler = nil
             try? logFileHandle?.close()
             logFileHandle = nil
-            if let running = process {
+            if let running = process, running.isRunning {
                 running.terminate()
                 DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5) {
                     if running.isRunning {

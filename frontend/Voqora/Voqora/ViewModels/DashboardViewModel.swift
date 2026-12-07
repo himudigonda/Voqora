@@ -76,7 +76,10 @@ class DashboardViewModel: ObservableObject {
     }
 
     @AppStorage("autoDetectLanguage") var autoDetectLanguage = false
-    @AppStorage("speechSpeed") var speechSpeed = 1.0
+    @AppStorage("speechSpeed") var speechSpeed = 1.0 {
+        didSet { objectWillChange.send() }
+    }
+
     private(set) var clipSpeed = 1.0
     @AppStorage("speechVolume") var speechVolume = 1.0
     @AppStorage("speechPauseScale") var speechPauseScale = PauseScale.standard

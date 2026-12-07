@@ -158,7 +158,7 @@ final class TranscriptInserterTests: XCTestCase {
 
         let outcome = await makeInserter().insert("Dictated words", mode: .paste)
 
-        XCTAssertEqual(outcome, .copied)
+        XCTAssertEqual(outcome, .notInserted)
         XCTAssertEqual(pasteboard.text, "Copied meanwhile")
     }
 

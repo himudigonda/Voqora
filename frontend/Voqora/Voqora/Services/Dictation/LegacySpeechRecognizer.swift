@@ -4,6 +4,7 @@ import Speech
 
 nonisolated struct LegacyTranscriptSegmenter: Equatable, Sendable {
     private(set) var current = ""
+    private var committedInTask = ""
 
     mutating func ingest(_ partial: String) -> [SpeechRecognitionEvent] {
         let next = partial.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -11,6 +12,7 @@ nonisolated struct LegacyTranscriptSegmenter: Equatable, Sendable {
         var events: [SpeechRecognitionEvent] = []
         if Self.isRestart(previous: current, next: next) {
             events.append(.finalized(current))
+            committedInTask += " " + current
         }
         current = next
         events.append(.volatile(next))
@@ -18,21 +20,56 @@ nonisolated struct LegacyTranscriptSegmenter: Equatable, Sendable {
     }
 
     mutating func finalize(_ text: String) -> [SpeechRecognitionEvent] {
-        let last = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let full = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let last = uncommitted(full)
+        let isSeparateUtterance = !last.isEmpty
+            && Self.isRestart(previous: current, next: last)
+            && !Self.isSameUtterance(current, last)
         var events: [SpeechRecognitionEvent] = []
-        if last.isEmpty || Self.isRestart(previous: current, next: last), !current.isEmpty {
+        if !current.isEmpty, full.isEmpty || isSeparateUtterance {
             events.append(.finalized(current))
         }
-        if !last.isEmpty {
+        if !last.isEmpty || !full.isEmpty {
             events.append(.finalized(last))
         }
-        current = ""
+        reset()
         return events
     }
 
     mutating func flush() -> [SpeechRecognitionEvent] {
-        defer { current = "" }
-        return current.isEmpty ? [] : [.finalized(current)]
+        let events: [SpeechRecognitionEvent] = current.isEmpty ? [] : [.finalized(current)]
+        reset()
+        return events
+    }
+
+    private mutating func reset() {
+        current = ""
+        committedInTask = ""
+    }
+
+    private func uncommitted(_ text: String) -> String {
+        let covered = Self.normalized(committedInTask)
+        guard !covered.isEmpty else { return text }
+        var matched = 0
+        var index = text.startIndex
+        while index < text.endIndex, matched < covered.count {
+            if text[index].isLetter || text[index].isNumber {
+                matched += 1
+            }
+            index = text.index(after: index)
+        }
+        guard matched == covered.count, Self.normalized(String(text[..<index])) == covered else { return text }
+        while index < text.endIndex, !(text[index].isLetter || text[index].isNumber) {
+            index = text.index(after: index)
+        }
+        return String(text[index...])
+    }
+
+    private static func isSameUtterance(_ lhs: String, _ rhs: String) -> Bool {
+        let left = normalized(lhs)
+        let right = normalized(rhs)
+        guard !left.isEmpty, !right.isEmpty else { return false }
+        return left.hasPrefix(right) || right.hasPrefix(left)
     }
 
     static let restartSimilarityThreshold = 0.4

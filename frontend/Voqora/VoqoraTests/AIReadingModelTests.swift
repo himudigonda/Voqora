@@ -68,6 +68,18 @@ final class AIReadingErrorMapperTests: XCTestCase {
         XCTAssertEqual(error.kind, .timeout)
         XCTAssertEqual(error.message, "The AI request took too long. Try again.")
     }
+
+    func test_genericStatusCodesFallBackToTheStatusMapping() {
+        XCTAssertEqual(
+            map(422, #"{"detail": "x", "code": "invalid_request"}"#),
+            map(422, #"{"detail": "x"}"#)
+        )
+        XCTAssertEqual(
+            map(413, #"{"detail": "Too big.", "code": "too_large"}"#),
+            map(413, #"{"detail": "Too big."}"#)
+        )
+        XCTAssertEqual(map(413, #"{"detail": "Too big.", "code": "too_large"}"#).kind, .tooLarge)
+    }
 }
 
 final class AIStudySessionTests: XCTestCase {

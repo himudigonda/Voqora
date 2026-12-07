@@ -54,9 +54,11 @@ enum TextProcessor {
                 "pp.": "pages",
                 "p.": "page",
             ]
+            let needsNumberAfter: Set = ["no.", "p.", "sec."]
             for (k, v) in abbr {
                 let escapedKey = k.replacingOccurrences(of: ".", with: "\\.")
-                let pattern = "\\b\(escapedKey)"
+                let lookahead = needsNumberAfter.contains(k) ? "(?=\\s*\\d)" : ""
+                let pattern = "\\b\(escapedKey)\(lookahead)"
 
                 if let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) {
                     result = regex.stringByReplacingMatches(

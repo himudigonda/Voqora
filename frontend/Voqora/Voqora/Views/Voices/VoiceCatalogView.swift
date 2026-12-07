@@ -8,6 +8,7 @@ struct VoiceCatalogView: View {
     @State private var filter = VoiceCatalogFilter.all
     @State private var language: String?
     @State private var query = ""
+    @State private var enginePreviewVoice: String?
 
     private var sections: [VoiceCatalogSection] {
         VoiceCatalogBuilder.sections(engines: store.engines, filter: filter, language: language, query: query)
@@ -54,7 +55,7 @@ struct VoiceCatalogView: View {
                             ForEach(section.entries) { entry in
                                 CatalogVoiceCard(
                                     entry: entry,
-                                    isPlaying: player.playingVoice == entry.id,
+                                    isPlaying: isPreviewing(entry),
                                     toggleSample: { toggleSample(entry) },
                                     filterEngine: { selectEngine(entry.engineID) }
                                 )
@@ -70,12 +71,12 @@ struct VoiceCatalogView: View {
             }
         }
         .onChange(of: filter) { _, _ in
-            player.stop()
+            stopPreviews()
             if let language, !languages.contains(language) {
                 self.language = nil
             }
         }
-        .onDisappear { player.stop() }
+        .onDisappear { stopPreviews() }
     }
 
     private var filterRow: some View {
@@ -110,7 +111,9 @@ struct VoiceCatalogView: View {
             return "No voices match “\(needle)”. Try a name or a language."
         }
         if !installable.isEmpty {
-            return "Install \(filter.title) above to see its voices."
+            return filter == .all
+                ? "Install a voice engine above to see more voices."
+                : "Install \(filter.title) above to see its voices."
         }
         return vm.isBackendOnline ? "Voices appear once the engines have loaded." : "Voices appear once Voqora has started."
     }
@@ -119,12 +122,31 @@ struct VoiceCatalogView: View {
         filter = VoiceCatalogFilter(rawValue: engineID) ?? .all
     }
 
+    private func isPreviewing(_ entry: VoiceCatalogEntry) -> Bool {
+        player.playingVoice == entry.id || (enginePreviewVoice == entry.id && isSpeechActive)
+    }
+
+    private var isSpeechActive: Bool {
+        vm.status == .thinking || vm.status == .speaking
+    }
+
+    private func stopPreviews() {
+        player.stop()
+        if enginePreviewVoice != nil {
+            enginePreviewVoice = nil
+            if isSpeechActive {
+                vm.stopPlayback()
+            }
+        }
+    }
+
     private func toggleSample(_ entry: VoiceCatalogEntry) {
+        let wasPlaying = isPreviewing(entry)
+        stopPreviews()
+        guard !wasPlaying else { return }
         if entry.engineVoice != nil {
-            player.stop()
+            enginePreviewVoice = entry.id
             Task { await SpeechSource.$current.withValue(.sample) { await vm.speak(text: DashboardViewModel.sampleSentence(forVoice: entry.id), voice: entry.id) } }
-        } else if player.playingVoice == entry.id {
-            player.stop()
         } else {
             player.play(voice: entry.id, speed: vm.speechSpeed)
         }

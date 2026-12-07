@@ -340,7 +340,7 @@ private struct PodcastSummaryCard: View {
                 .buttonStyle(.voqoraOutlined)
                 .frame(maxWidth: .infinity)
         } else {
-            if case let .failed(message) = model.state {
+            if case let .failed(message) = model.state, !showsIssueList {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
                     .voqoraFont(.bodySmall)
                     .foregroundStyle(theme.danger)
@@ -361,10 +361,14 @@ private struct PodcastSummaryCard: View {
         }
     }
 
+    private var showsIssueList: Bool {
+        model.showsIssues && !model.issues(blends: studio.blends).isEmpty
+    }
+
     @ViewBuilder
     private var issueList: some View {
         let issues = model.issues(blends: studio.blends)
-        if model.showsIssues, issues.count > 1 {
+        if showsIssueList {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(issues, id: \.self) { issue in
                     Label(issue.message, systemImage: "exclamationmark.circle")
