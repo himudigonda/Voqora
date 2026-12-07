@@ -189,13 +189,10 @@ struct OnboardingView: View {
         case .welcome: OnboardingCopy.welcomeTitle
         case .privacy: OnboardingCopy.privacyTitle
         case .permissions: OnboardingCopy.permissionsTitle
-        case .engine: OnboardingCopy.engineTitle
         case .voice: OnboardingCopy.voiceTitle
         case .shortcuts: OnboardingCopy.shortcutsTitle
         case .dictation: OnboardingCopy.dictationTitle
-        case .audiobooks: OnboardingCopy.audiobooksTitle
         case .ai: OnboardingCopy.aiTitle
-        case .appearance: OnboardingCopy.appearanceTitle
         case .done: OnboardingCopy.doneTitle
         }
     }
@@ -205,13 +202,10 @@ struct OnboardingView: View {
         case .welcome: OnboardingCopy.welcomeBody
         case .privacy: OnboardingCopy.privacyBody
         case .permissions: OnboardingCopy.permissionsBody
-        case .engine: OnboardingCopy.engineBody
         case .voice: OnboardingCopy.voiceBody
         case .shortcuts: OnboardingCopy.shortcutsBody
         case .dictation: OnboardingCopy.dictationBody
-        case .audiobooks: OnboardingCopy.audiobooksBody
         case .ai: OnboardingCopy.aiBody
-        case .appearance: OnboardingCopy.appearanceBody
         case .done: OnboardingCopy.doneBody
         }
     }
@@ -222,18 +216,21 @@ struct OnboardingView: View {
         case .welcome: welcome
         case .privacy: OnboardingPrivacyStep(identityDraft: $identityDraft)
         case .permissions: OnboardingPermissionsStep()
-        case .engine: OnboardingEngineStep()
-        case .voice: SpeakingVoiceSections()
+        case .voice:
+            VStack(alignment: .leading, spacing: Theme.Space.section) {
+                OnboardingEngineStep()
+                SpeakingVoiceSections()
+                AudiobookDefaultsSections()
+            }
         case .shortcuts: OnboardingShortcutsStep()
         case .dictation: OnboardingDictationStep()
-        case .audiobooks: AudiobookDefaultsSections()
         case .ai: OnboardingAIStep()
-        case .appearance:
+        case .done:
             VStack(alignment: .leading, spacing: Theme.Space.section) {
                 AppearancePreviewCard()
                 AppearanceLookSection()
+                OnboardingSummaryStep(jump: go(to:), openSettings: finish(openingTab:))
             }
-        case .done: OnboardingSummaryStep(jump: go(to:), openSettings: finish(openingTab:))
         }
     }
 

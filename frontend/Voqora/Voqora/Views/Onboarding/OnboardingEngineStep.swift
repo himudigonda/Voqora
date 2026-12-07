@@ -14,6 +14,20 @@ nonisolated enum OnboardingEngineChoice {
         let builtIn = engine.voices.filter { !$0.custom }
         return (builtIn.first { $0.lang.lowercased().hasPrefix("en") } ?? builtIn.first ?? engine.voices.first)?.id
     }
+
+    nonisolated enum PendingInstall: Equatable {
+        case waiting
+        case installed(SpeechEngine)
+        case failed
+    }
+
+    static func pendingInstall(_ engineID: String, in engines: [SpeechEngine]) -> PendingInstall {
+        guard let engine = SpeechEngineCatalog.engine(engineID, in: engines), !engine.downloading else { return .waiting }
+        if engine.installed {
+            return .installed(engine)
+        }
+        return engine.error == nil ? .waiting : .failed
+    }
 }
 
 struct OnboardingEngineStep: View {
@@ -66,9 +80,16 @@ struct OnboardingEngineStep: View {
             }
         }
         .onChange(of: store.revision) { _, _ in
-            guard let pending = pendingEngine, let engine = store.engine(id: pending), engine.installed else { return }
-            pendingEngine = nil
-            select(engine)
+            guard let pending = pendingEngine else { return }
+            switch OnboardingEngineChoice.pendingInstall(pending, in: store.engines) {
+            case .waiting:
+                return
+            case .failed:
+                pendingEngine = nil
+            case let .installed(engine):
+                pendingEngine = nil
+                select(engine)
+            }
         }
     }
 
@@ -92,7 +113,12 @@ struct OnboardingEngineStep: View {
 
     private func install(_ engine: SpeechEngine) {
         pendingEngine = engine.id
-        Task { await store.install(engine.id) }
+        Task {
+            await store.install(engine.id)
+            if store.actionError != nil, pendingEngine == engine.id {
+                pendingEngine = nil
+            }
+        }
     }
 }
 

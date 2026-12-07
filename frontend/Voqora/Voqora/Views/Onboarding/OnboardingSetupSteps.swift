@@ -69,11 +69,10 @@ struct OnboardingSummaryStep: View {
             ListGroup {
                 shortcutRow(title: "Speak selection", name: .playText)
                 shortcutRow(title: "Dictation", name: .toggleDictation)
-                row(.engine, title: "Speech engine", value: engineName(forVoice: vm.selectedVoice))
+                row(.voice, title: "Speech engine", value: engineName(forVoice: vm.selectedVoice))
                 row(.voice, title: "Speaking voice", value: "\(voiceName(vm.selectedVoice)) · \(PlayerSpeedMenu.label(vm.speechSpeed))")
-                row(.audiobooks, title: "Narration voice", value: "\(voiceName(bookVM.defaultBookVoice)) · \(PlayerSpeedMenu.label(bookVM.defaultBookSpeed))")
+                row(.voice, title: "Narration voice", value: "\(voiceName(bookVM.defaultBookVoice)) · \(PlayerSpeedMenu.label(bookVM.defaultBookSpeed))")
                 row(.ai, title: "AI provider", value: providers.activeProvider?.displayName ?? "None. Narration still works.")
-                row(.appearance, title: "Appearance", value: "\(vm.appTheme.capitalized) · \(vm.accentColorID.displayName)")
             }
             ListGroup {
                 ListItem(

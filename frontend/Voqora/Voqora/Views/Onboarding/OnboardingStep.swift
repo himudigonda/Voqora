@@ -4,13 +4,10 @@ enum OnboardingStep: Int, CaseIterable, Identifiable {
     case welcome
     case privacy
     case permissions
-    case engine
     case voice
     case shortcuts
     case dictation
-    case audiobooks
     case ai
-    case appearance
     case done
 
     var id: Int {
@@ -22,13 +19,10 @@ enum OnboardingStep: Int, CaseIterable, Identifiable {
         case .welcome: "welcome"
         case .privacy: "privacy"
         case .permissions: "permissions"
-        case .engine: "engine"
         case .voice: "voice"
         case .shortcuts: "shortcuts"
         case .dictation: "dictation"
-        case .audiobooks: "audiobooks"
         case .ai: "ai"
-        case .appearance: "appearance"
         case .done: "done"
         }
     }
@@ -38,13 +32,10 @@ enum OnboardingStep: Int, CaseIterable, Identifiable {
         case .welcome: "Welcome"
         case .privacy: "Privacy"
         case .permissions: "Permissions"
-        case .engine: "Speech Engine"
         case .voice: "Voice"
         case .shortcuts: "Shortcuts"
         case .dictation: "Dictation"
-        case .audiobooks: "Audiobooks"
         case .ai: "AI Provider"
-        case .appearance: "Appearance"
         case .done: "Finish"
         }
     }
@@ -54,13 +45,10 @@ enum OnboardingStep: Int, CaseIterable, Identifiable {
         case .welcome: "hand.wave.fill"
         case .privacy: "lock.shield.fill"
         case .permissions: "hand.tap.fill"
-        case .engine: "cpu.fill"
         case .voice: "waveform"
         case .shortcuts: "command"
         case .dictation: "mic.fill"
-        case .audiobooks: "books.vertical.fill"
         case .ai: "sparkles"
-        case .appearance: "paintpalette.fill"
         case .done: "checkmark.seal.fill"
         }
     }
@@ -68,21 +56,31 @@ enum OnboardingStep: Int, CaseIterable, Identifiable {
     var group: String {
         switch self {
         case .welcome, .privacy, .permissions: Self.groups[0]
-        case .engine, .voice, .shortcuts, .dictation, .audiobooks, .ai: Self.groups[1]
-        case .appearance, .done: Self.groups[2]
+        case .voice, .shortcuts, .dictation, .ai: Self.groups[1]
+        case .done: Self.groups[2]
         }
     }
 
     var isOptional: Bool {
         switch self {
-        case .privacy, .dictation, .audiobooks, .ai: true
+        case .privacy, .dictation, .ai: true
         default: false
         }
     }
 
     static let groups = ["Get started", "Set up", "Make it yours"]
 
+    private static let legacyKeys: [String: OnboardingStep] = [
+        "engine": .voice,
+        "audiobooks": .voice,
+        "appearance": .done,
+    ]
+
     init?(key: String) {
+        if let legacy = Self.legacyKeys[key] {
+            self = legacy
+            return
+        }
         guard let match = Self.allCases.first(where: { $0.key == key }) else { return nil }
         self = match
     }

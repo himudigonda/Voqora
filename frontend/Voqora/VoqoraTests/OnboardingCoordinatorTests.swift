@@ -115,7 +115,7 @@ final class OnboardingCoordinatorTests: XCTestCase {
         XCTAssertNil(coord.resumeStepKey)
         XCTAssertNil(defaults.object(forKey: OnboardingCoordinator.legacyStepKey))
         let unseen = OnboardingStep.allCases.filter { !coord.seenStepKeys.contains($0.key) }
-        XCTAssertEqual(unseen, [.privacy, .engine, .dictation, .audiobooks, .ai, .done])
+        XCTAssertEqual(unseen, [.privacy, .dictation, .ai, .done])
     }
 
     func test_unfinishedV5Upgrade_fullReplay() {

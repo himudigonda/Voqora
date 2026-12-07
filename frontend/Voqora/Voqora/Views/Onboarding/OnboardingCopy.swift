@@ -47,8 +47,6 @@ enum OnboardingCopy {
     static let dictationBody = "Optional. Speak instead of typing in any app. Allow the microphone and speech recognition to start."
     static let dictationServerNote = "Server recognition stays off. You can allow it in Settings › Dictation."
 
-    static let engineTitle = "Choose a Speech Engine"
-    static let engineBody = "Engines turn text into speech on your Mac. Pick the one Voqora uses by default. You can mix engines later, per voice."
     static let engineLoading = "Loading speech engines…"
     static let engineOffline = "Speech engines appear once Voqora has started. You can continue and choose later in Settings › Engines."
     static let engineRecommendedBadge = "Recommended"
@@ -71,11 +69,9 @@ enum OnboardingCopy {
         }
     }
 
-    static let voiceTitle = "Pick Your Voice"
-    static let voiceBody = "This voice reads the text you select. Play a sample, then tune how it sounds."
-
-    static let audiobooksTitle = "Audiobook Defaults"
-    static let audiobooksBody = "Optional. New audiobooks start with these settings. You can change them for each book when you create it."
+    static let voiceTitle = "Pick Your Voices"
+    static let voiceBody = "Pick the engine that speaks for Voqora, the voice that reads your selection, and the narration voice for audiobooks. "
+        + "You can mix engines later, per voice."
 
     static let aiTitle = "Connect an AI Provider"
     static let aiBody = "Optional. An AI provider tidies messy PDFs, reads scanned pages and powers summaries, quizzes and translation. "
@@ -84,11 +80,8 @@ enum OnboardingCopy {
     static let aiChooseLabel = "Choose a provider"
     static let aiSkipButton = "Skip for Now"
 
-    static let appearanceTitle = "Make It Yours"
-    static let appearanceBody = "Choose how Voqora looks. Every change previews instantly."
-
     static let doneTitle = "You're All Set"
-    static let doneBody = "Here's how Voqora is set up. You can change any of this in Settings."
+    static let doneBody = "Choose how Voqora looks, then review your setup. You can change any of this in Settings."
     static let checklistTitle = "Still to do"
     static let checklistFooter = "Each item opens the Settings page where you can finish it."
     static let checklistEmpty = "Everything is set up."

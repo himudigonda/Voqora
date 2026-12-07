@@ -17,14 +17,27 @@ final class OnboardingStepTests: XCTestCase {
     func test_rawValuesFollowPlannedOrder() {
         XCTAssertEqual(
             OnboardingStep.allCases.map(\.key),
-            ["welcome", "privacy", "permissions", "engine", "voice", "shortcuts", "dictation", "audiobooks", "ai", "appearance", "done"]
+            ["welcome", "privacy", "permissions", "voice", "shortcuts", "dictation", "ai", "done"]
         )
-        XCTAssertEqual(OnboardingStep.allCases.map(\.rawValue), Array(0 ... 10))
+        XCTAssertEqual(OnboardingStep.allCases.map(\.rawValue), Array(0 ... 7))
     }
 
     func test_optionalSteps() {
         let optional = OnboardingStep.allCases.filter(\.isOptional)
-        XCTAssertEqual(Set(optional), [.privacy, .dictation, .audiobooks, .ai])
+        XCTAssertEqual(Set(optional), [.privacy, .dictation, .ai])
+    }
+
+    func test_legacyKeysResolveToSurvivingSteps() {
+        XCTAssertEqual(OnboardingStep(key: "engine"), .voice)
+        XCTAssertEqual(OnboardingStep(key: "audiobooks"), .voice)
+        XCTAssertEqual(OnboardingStep(key: "appearance"), .done)
+        XCTAssertNil(OnboardingStep(key: "retired-step"))
+    }
+
+    func test_voiceStepCountsAsSeenOnlyWhenVoiceKeyIsSeen() {
+        let legacyEngineOnly: Set = ["welcome", "privacy", "permissions", "engine"]
+        XCTAssertEqual(OnboardingStep.firstUnseen(in: legacyEngineOnly), .voice)
+        XCTAssertEqual(OnboardingStep.firstUnseen(in: legacyEngineOnly.union(["voice"])), .shortcuts)
     }
 
     func test_version6Keys_areAllRealStepKeys() {
