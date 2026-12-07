@@ -28,7 +28,6 @@ struct MyVoicesView: View {
             }
             voicesContent
         }
-        .navigationTitle(VoicesPage.myVoices.title)
         .sheet(item: $sheet) { current in
             sheetContent(current)
                 .voqoraSheetContent(vm)

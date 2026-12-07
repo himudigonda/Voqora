@@ -91,7 +91,6 @@ struct StatsView: View {
         )
         .animation(Theme.Motion.selection, value: range)
         .animation(Theme.Motion.selection, value: product)
-        .navigationTitle("Stats")
         .confirmationDialog("Reset Stats?", isPresented: $confirmingReset, titleVisibility: .visible) {
             Button("Reset Stats", role: .destructive) { stats.reset() }
         } message: {

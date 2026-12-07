@@ -89,7 +89,7 @@ private struct ReadSelectedTextCard: View {
                 Text("Read selected text")
                     .font(vm.font(.title))
                     .foregroundStyle(theme.onSurface)
-                Text("Select text in any app, then press \(shortcut).")
+                Text("Select text in any app, then press \(shortcut) to hear it.")
                     .font(vm.font(.body))
                     .foregroundStyle(theme.onSurfaceVariant)
                     .fixedSize(horizontal: false, vertical: true)

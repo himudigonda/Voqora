@@ -47,6 +47,7 @@ struct VoqoraWindow: View {
             ZStack(alignment: .bottom) {
                 detailContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .environment(\.pageHub, PageHub.owning(vm.selectedTab))
                     .safeAreaInset(edge: .bottom, spacing: 0) { miniPlayer }
                     .onDrop(of: [.fileURL], isTargeted: $globalDropHovering) { providers in
                         if vm.selectedTab == TabKey.inbox {
@@ -267,6 +268,6 @@ private extension VoqoraWindow {
 
 extension VoqoraWindow {
     static func title(forTab tab: String?) -> String {
-        TabKey.title(for: tab)
+        PageHub.owning(tab)?.title ?? TabKey.title(for: tab)
     }
 }

@@ -64,7 +64,6 @@ struct VoiceCatalogView: View {
                 }
             }
         }
-        .navigationTitle(VoicesPage.catalog.title)
         .task(id: vm.isBackendOnline) {
             if vm.isBackendOnline {
                 await store.refresh()

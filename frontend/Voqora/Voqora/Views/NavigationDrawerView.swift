@@ -1,11 +1,5 @@
 import SwiftUI
 
-private struct DrawerPage {
-    let tab: String
-    let title: String
-    let icon: String
-}
-
 struct NavigationDrawerView: View {
     @EnvironmentObject var vm: DashboardViewModel
     @EnvironmentObject var inbox: InboxViewModel
@@ -13,10 +7,17 @@ struct NavigationDrawerView: View {
     private static let titlebarClearance: CGFloat = 40
 
     static func highlightedKey(for tab: String?) -> String? {
-        switch TabKey.canonical(tab) {
-        case TabKey.createScriptEditor: TabKey.createScripts
-        case TabKey.booksPlayer: TabKey.books
-        default: TabKey.canonical(tab)
+        let key = TabKey.canonical(tab)
+        if TabKey.isCreate(key) {
+            return TabKey.createAudiobook
+        }
+        if let key, VoicesPage(tab: key) != nil {
+            return VoicesPage.catalog.tab
+        }
+        switch key {
+        case TabKey.booksPlayer: return TabKey.books
+        case TabKey.history, TabKey.stats: return TabKey.home
+        default: return key
         }
     }
 
@@ -37,13 +38,12 @@ struct NavigationDrawerView: View {
             Color.clear.frame(height: Self.titlebarClearance)
             ScrollView {
                 VStack(spacing: 2) {
-                    item("Home", icon: "house", tab: TabKey.home)
+                    item("Dashboard", icon: "house", tab: TabKey.home)
                     item("Library", icon: "books.vertical", tab: TabKey.books)
                     item("Inbox", icon: "tray", tab: TabKey.inbox, badge: inbox.count(for: .unread))
-                    createGroup
-                    voicesGroup
+                    item("Create", icon: "wand.and.stars", tab: TabKey.createAudiobook)
+                    item("Voices", icon: "person.wave.2", tab: VoicesPage.catalog.tab)
                     item("Dictation", icon: "mic", tab: TabKey.dictation)
-                    activityGroup
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 12)
@@ -82,53 +82,11 @@ struct NavigationDrawerView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private var createGroup: some View {
-        group("Create", icon: "wand.and.stars", storageKey: "drawer.create", pages: [
-            DrawerPage(tab: TabKey.createAudiobook, title: "New Audiobook", icon: "book"),
-            DrawerPage(tab: TabKey.createPodcast, title: "New Podcast", icon: "waveform.and.mic"),
-            DrawerPage(tab: TabKey.createScripts, title: "Scripts", icon: "doc.text"),
-        ])
-    }
-
-    private var voicesGroup: some View {
-        let pages = VoicesPage.allCases.map { page in
-            DrawerPage(tab: page.tab, title: page.drawerTitle, icon: page.icon)
-        }
-        return group("Voices", icon: "person.wave.2", storageKey: "drawer.voices", pages: pages)
-    }
-
-    private var activityGroup: some View {
-        group("Activity", icon: "chart.bar", storageKey: "drawer.activity", pages: [
-            DrawerPage(tab: TabKey.history, title: "History", icon: "clock.arrow.circlepath"),
-            DrawerPage(tab: TabKey.stats, title: "Stats", icon: "chart.bar"),
-        ])
-    }
-
-    private func group(
-        _ title: String,
-        icon: String,
-        storageKey: String,
-        defaultExpanded: Bool = true,
-        pages: [DrawerPage]
-    ) -> some View {
-        NavDrawerGroup(
-            title: title,
-            systemImage: icon,
-            storageKey: storageKey,
-            isActive: pages.contains { $0.tab == key },
-            defaultExpanded: defaultExpanded
-        ) {
-            ForEach(pages, id: \.tab) { page in
-                item(page.title, icon: page.icon, tab: page.tab, indent: 12)
-            }
-        }
-    }
-
-    private func item(_ title: String, icon: String, tab: String, badge: Int? = nil, indent: CGFloat = 0) -> some View {
-        NavDrawerItem(title: title, systemImage: icon, isSelected: key == tab, badge: badge, indent: indent) {
+    private func item(_ title: String, icon: String, tab: String, badge: Int? = nil) -> some View {
+        NavDrawerItem(title: title, systemImage: icon, isSelected: key == tab, badge: badge) {
             if tab == TabKey.books {
                 vm.showLibrary()
-            } else {
+            } else if key != tab {
                 vm.selectedTab = tab
             }
         }

@@ -19,10 +19,15 @@ final class CreateRoutingTests: XCTestCase {
     }
 
     func test_drawerHighlightsTheParentOfChildPages() {
-        XCTAssertEqual(NavigationDrawerView.highlightedKey(for: TabKey.createScriptEditor), TabKey.createScripts)
+        XCTAssertEqual(NavigationDrawerView.highlightedKey(for: TabKey.createScriptEditor), TabKey.createAudiobook)
         XCTAssertEqual(NavigationDrawerView.highlightedKey(for: TabKey.booksPlayer), TabKey.books)
-        XCTAssertEqual(NavigationDrawerView.highlightedKey(for: TabKey.createPodcast), TabKey.createPodcast)
-        XCTAssertEqual(NavigationDrawerView.highlightedKey(for: "studio"), TabKey.createScripts)
+        XCTAssertEqual(NavigationDrawerView.highlightedKey(for: TabKey.createPodcast), TabKey.createAudiobook)
+        XCTAssertEqual(NavigationDrawerView.highlightedKey(for: TabKey.createScripts), TabKey.createAudiobook)
+        XCTAssertEqual(NavigationDrawerView.highlightedKey(for: "studio"), TabKey.createAudiobook)
+        XCTAssertEqual(NavigationDrawerView.highlightedKey(for: TabKey.history), TabKey.home)
+        XCTAssertEqual(NavigationDrawerView.highlightedKey(for: TabKey.stats), TabKey.home)
+        XCTAssertEqual(NavigationDrawerView.highlightedKey(for: VoicesPage.myVoices.tab), VoicesPage.catalog.tab)
+        XCTAssertEqual(NavigationDrawerView.highlightedKey(for: VoicesPage.pronunciations.tab), VoicesPage.catalog.tab)
         XCTAssertNil(NavigationDrawerView.highlightedKey(for: nil))
     }
 

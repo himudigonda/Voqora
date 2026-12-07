@@ -73,7 +73,6 @@ struct PronunciationsView: View {
             controls
             entriesSection
         }
-        .navigationTitle(VoicesPage.pronunciations.title)
         .sheet(item: $editor) { target in
             PronunciationEditorSheet(
                 store: store,

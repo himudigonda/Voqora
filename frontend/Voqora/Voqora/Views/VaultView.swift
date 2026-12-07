@@ -50,7 +50,6 @@ struct VaultView: View {
                 }
             }
         }
-        .navigationTitle("History")
         .sheet(item: $selectedEntry) { entry in
             VaultEntryDetailView(entry: entry)
                 .environmentObject(dashboardVM)
@@ -187,7 +186,7 @@ struct VaultEntryRow: View {
     }
 
     private func play() {
-        Task { await SpeechSource.$current.withValue(.history) { await dashboardVM.speak(text: entry.text) } }
+        dashboardVM.replay(entry)
         dashboardVM.selectedTab = TabKey.home
     }
 }
@@ -236,6 +235,12 @@ struct VaultEntryDetailView: View {
                 }
             }
         }
+    }
+}
+
+extension DashboardViewModel {
+    func replay(_ entry: HistoryEntry) {
+        Task { await SpeechSource.$current.withValue(.history) { await self.speak(text: entry.text) } }
     }
 }
 

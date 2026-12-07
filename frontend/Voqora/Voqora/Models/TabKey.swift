@@ -53,7 +53,7 @@ enum TabKey {
     }
 
     static func title(for key: String?) -> String {
-        guard let key = canonical(key) else { return "Home" }
+        guard let key = canonical(key) else { return PageHub.dashboard.title }
         if let tab = settingsTab(for: key) {
             return tab.title
         }
@@ -61,6 +61,7 @@ enum TabKey {
             return page.title
         }
         switch key {
+        case home: return PageHub.dashboard.title
         case createAudiobook: return "New Audiobook"
         case createPodcast: return "New Podcast"
         case createScripts, createScriptEditor: return "Scripts"
@@ -71,7 +72,7 @@ enum TabKey {
         case stats: return "Stats"
         case about: return "About"
         case feedback: return "Send Feedback"
-        default: return "Home"
+        default: return PageHub.dashboard.title
         }
     }
 }

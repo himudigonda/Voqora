@@ -399,7 +399,7 @@ class DashboardViewModel: ObservableObject {
                 if failures >= 2 {
                     showTransientError("Voqora couldn't read text from \(frontAppName). Some apps (games, custom-rendered viewers) don't support this.")
                 } else {
-                    showTransientError("Select text in any app, then press \(Self.speakShortcutLabel).")
+                    showTransientError("Select text in any app, then press \(Self.speakShortcutLabel) to hear it.")
                 }
             }
             return
@@ -656,7 +656,7 @@ class DashboardViewModel: ObservableObject {
             return
         }
         if audio.duration == 0 {
-            showTransientError("Nothing to play. Select text and press \(Self.speakShortcutLabel).")
+            showTransientError("Nothing to play. Select text and press \(Self.speakShortcutLabel) to hear it.")
         } else {
             if !audio.isPlaying {
                 applySpeechRate()

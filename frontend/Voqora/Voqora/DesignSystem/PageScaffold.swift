@@ -8,6 +8,7 @@ struct PageBackAction {
 struct PageScaffold<Accessory: View, Tabs: View, Content: View>: View {
     @EnvironmentObject var vm: DashboardViewModel
     @Environment(\.voqoraTheme) private var theme
+    @Environment(\.pageHub) private var pageHub
 
     let title: String
     let subtitle: String?
@@ -77,21 +78,32 @@ struct PageScaffold<Accessory: View, Tabs: View, Content: View>: View {
             }
             HStack(alignment: .top, spacing: Theme.Space.card) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(title)
+                    Text(pageHub?.title ?? title)
                         .font(vm.font(.display))
                         .foregroundStyle(theme.onSurface)
                         .accessibilityAddTraits(.isHeader)
-                    if let subtitle {
-                        Text(subtitle)
-                            .font(vm.font(.body))
-                            .foregroundStyle(theme.onSurfaceVariant)
-                            .fixedSize(horizontal: false, vertical: true)
+                    if pageHub == nil {
+                        subtitleText
                     }
                 }
                 Spacer(minLength: Theme.Space.card)
                 accessory
             }
+            if let pageHub {
+                PageHubTabs(hub: pageHub)
+                subtitleText
+            }
             tabs
+        }
+    }
+
+    @ViewBuilder
+    private var subtitleText: some View {
+        if let subtitle {
+            Text(subtitle)
+                .font(vm.font(.body))
+                .foregroundStyle(theme.onSurfaceVariant)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -132,6 +144,65 @@ extension PageScaffold where Accessory == EmptyView, Tabs == EmptyView {
         @ViewBuilder content: () -> Content
     ) {
         self.init(title: title, subtitle: subtitle, scrolls: scrolls, accessory: { EmptyView() }, tabs: { EmptyView() }, content: content)
+    }
+}
+
+private struct PageHubTabs: View {
+    @EnvironmentObject var vm: DashboardViewModel
+    @Environment(\.voqoraTheme) private var theme
+    let hub: PageHub
+
+    var body: some View {
+        let selected = hub.selectedKey(for: vm.selectedTab)
+        HStack(spacing: Theme.Space.card) {
+            ForEach(hub.entries) { entry in
+                PageHubTab(title: entry.title, systemImage: entry.systemImage, isSelected: entry.tab == selected) {
+                    vm.selectedTab = entry.tab
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(alignment: .bottom) {
+            Rectangle()
+                .fill(theme.outlineVariant)
+                .frame(height: 1)
+        }
+    }
+}
+
+private struct PageHubTab: View {
+    @EnvironmentObject var vm: DashboardViewModel
+    @Environment(\.voqoraTheme) private var theme
+    @State private var isHovering = false
+
+    let title: String
+    let systemImage: String
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 11, weight: .medium))
+                Text(title)
+                    .font(vm.font(.label))
+            }
+            .foregroundStyle(isSelected || isHovering ? theme.onSurface : theme.onSurfaceVariant)
+            .animation(Theme.Motion.hover, value: isHovering)
+            .padding(.vertical, 10)
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(theme.primary)
+                    .frame(height: 2)
+                    .opacity(isSelected ? 1 : 0)
+            }
+            .animation(Theme.Motion.selection, value: isSelected)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovering = $0 }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

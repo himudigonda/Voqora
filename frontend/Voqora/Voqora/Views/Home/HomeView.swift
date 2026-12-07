@@ -6,16 +6,17 @@ struct HomeView: View {
     @EnvironmentObject var permissions: PermissionsService
 
     var body: some View {
-        PageScaffold(title: "Home", subtitle: "Listen, create, and pick up where you left off.") {
+        PageScaffold(title: "Dashboard", subtitle: "Listen, create, and pick up where you left off.") {
             VStack(alignment: .leading, spacing: Theme.Space.section) {
                 HomeNotices()
                 hero
                 HomeQuickActions()
+                HomeThisWeek()
+                HomeRecentSpeech()
                 HomeRecentlyAdded()
             }
         }
         .overlay(alignment: .top) { HomeStatusMessage() }
-        .navigationTitle("Home")
     }
 
     @ViewBuilder
