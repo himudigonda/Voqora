@@ -33,6 +33,28 @@ final class PodcastBriefTests: XCTestCase {
         XCTAssertEqual(library.request(blends: [])?.source, .book(String(repeating: "a", count: 32)))
     }
 
+    func test_clearMissingBookDropsALibraryItemThatWasDeleted() {
+        var brief = PodcastBrief()
+        brief.sourceKind = .library
+        brief.bookID = String(repeating: "a", count: 32)
+
+        brief.clearMissingBook(in: [String(repeating: "b", count: 32)])
+
+        XCTAssertNil(brief.bookID)
+        XCTAssertEqual(brief.issues(blends: []), [.missingBook])
+    }
+
+    func test_clearMissingBookKeepsALibraryItemThatStillExists() {
+        var brief = PodcastBrief()
+        brief.sourceKind = .library
+        brief.bookID = String(repeating: "a", count: 32)
+
+        brief.clearMissingBook(in: [String(repeating: "a", count: 32), String(repeating: "b", count: 32)])
+
+        XCTAssertEqual(brief.bookID, String(repeating: "a", count: 32))
+        XCTAssertEqual(brief.issues(blends: []), [])
+    }
+
     func test_sourceTextIsCapped() {
         let brief = textBrief(String(repeating: "a", count: PodcastLimits.sourceCharacters + 1))
 

@@ -5,14 +5,19 @@ import Speech
 nonisolated struct LegacyTranscriptSegmenter: Equatable, Sendable {
     private(set) var current = ""
     private var committedInTask = ""
+    private var lastCommitted = ""
 
     mutating func ingest(_ partial: String) -> [SpeechRecognitionEvent] {
         let next = partial.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !next.isEmpty else { return [] }
         var events: [SpeechRecognitionEvent] = []
         if Self.isRestart(previous: current, next: next) {
-            events.append(.finalized(current))
-            committedInTask += " " + current
+            let fresh = committable(current)
+            if !fresh.isEmpty {
+                events.append(.finalized(fresh))
+                committedInTask += " " + fresh
+                lastCommitted = current
+            }
         }
         current = next
         events.append(.volatile(next))
@@ -26,8 +31,9 @@ nonisolated struct LegacyTranscriptSegmenter: Equatable, Sendable {
             && Self.isRestart(previous: current, next: last)
             && !Self.isSameUtterance(current, last)
         var events: [SpeechRecognitionEvent] = []
-        if !current.isEmpty, full.isEmpty || isSeparateUtterance {
-            events.append(.finalized(current))
+        let fresh = committable(current)
+        if !fresh.isEmpty, full.isEmpty || isSeparateUtterance {
+            events.append(.finalized(fresh))
         }
         if !last.isEmpty || !full.isEmpty {
             events.append(.finalized(last))
@@ -37,7 +43,8 @@ nonisolated struct LegacyTranscriptSegmenter: Equatable, Sendable {
     }
 
     mutating func flush() -> [SpeechRecognitionEvent] {
-        let events: [SpeechRecognitionEvent] = current.isEmpty ? [] : [.finalized(current)]
+        let fresh = committable(current)
+        let events: [SpeechRecognitionEvent] = fresh.isEmpty ? [] : [.finalized(fresh)]
         reset()
         return events
     }
@@ -45,10 +52,24 @@ nonisolated struct LegacyTranscriptSegmenter: Equatable, Sendable {
     private mutating func reset() {
         current = ""
         committedInTask = ""
+        lastCommitted = ""
+    }
+
+    private func committable(_ text: String) -> String {
+        let revised = Self.normalized(text)
+        guard !revised.isEmpty else { return "" }
+        if Self.normalized(lastCommitted).hasPrefix(revised) {
+            return ""
+        }
+        return Self.removing(prefix: lastCommitted, from: text)
     }
 
     private func uncommitted(_ text: String) -> String {
-        let covered = Self.normalized(committedInTask)
+        Self.removing(prefix: committedInTask, from: text)
+    }
+
+    private static func removing(prefix: String, from text: String) -> String {
+        let covered = normalized(prefix)
         guard !covered.isEmpty else { return text }
         var matched = 0
         var index = text.startIndex
@@ -58,7 +79,7 @@ nonisolated struct LegacyTranscriptSegmenter: Equatable, Sendable {
             }
             index = text.index(after: index)
         }
-        guard matched == covered.count, Self.normalized(String(text[..<index])) == covered else { return text }
+        guard matched == covered.count, normalized(String(text[..<index])) == covered else { return text }
         while index < text.endIndex, !(text[index].isLetter || text[index].isNumber) {
             index = text.index(after: index)
         }

@@ -265,8 +265,8 @@ struct Contributions: Equatable {
         return 1
     }
 
-    static func make(ledger: UsageLedger, weeks: Int, now: Date, calendar: Calendar) -> Contributions {
-        let grid = UsageSummary.heatmap(ledger: ledger, weeks: weeks, now: now, calendar: calendar)
+    static func make(days: [Date: DayUsage], weeks: Int, now: Date, calendar: Calendar) -> Contributions {
+        let grid = heatmap(days: days, weeks: weeks, now: now, calendar: calendar)
         let peak = grid.joined().filter { !$0.isFuture }.map(\.minutes).max() ?? 0
         var cells: [ContributionCell] = []
         var labels: [MonthLabel] = []
@@ -292,6 +292,36 @@ struct Contributions: Equatable {
             labels.removeFirst()
         }
         return Contributions(weeks: weeks, cells: cells, monthLabels: labels, activeDays: active)
+    }
+
+    static func heatmap(days: [Date: DayUsage], weeks: Int, now: Date, calendar: Calendar) -> [[HeatmapDay]] {
+        let today = calendar.startOfDay(for: now)
+        let weekday = (calendar.component(.weekday, from: today) + 5) % 7
+        let thisMonday = calendar.shifting(today, .day, -weekday)
+        let firstMonday = calendar.shifting(thisMonday, .weekOfYear, -(weeks - 1))
+        return (0 ..< weeks).map { week in
+            (0 ..< 7).map { offset in
+                let date = calendar.shifting(firstMonday, .day, week * 7 + offset)
+                let day = days[calendar.startOfDay(for: date)]
+                return HeatmapDay(
+                    date: date,
+                    minutes: (day?.activeSeconds ?? 0) / 60,
+                    isActive: day?.isActive ?? false,
+                    isFuture: date > today
+                )
+            }
+        }
+    }
+}
+
+struct HeatmapDay: Identifiable, Equatable {
+    let date: Date
+    let minutes: Double
+    let isActive: Bool
+    let isFuture: Bool
+
+    var id: Date {
+        date
     }
 }
 
@@ -339,7 +369,12 @@ struct StatsAggregates: Equatable {
     }
 
     func change(_ value: (PeriodAggregate) -> Double) -> Double? {
-        UsageSummary.change(value(current), previous.map(value))
+        Self.change(value(current), previous.map(value))
+    }
+
+    static func change(_ current: Double, _ previous: Double?) -> Double? {
+        guard let previous, previous > 0 else { return nil }
+        return (current - previous) / previous
     }
 
     var peakHour: Int? {
@@ -387,6 +422,10 @@ struct StatsAggregates: Equatable {
         let dated: [(date: Date, day: DayUsage)] = ledger.days
             .compactMap { key, day in UsageLedger.date(forKey: key, calendar: calendar).map { ($0, day) } }
             .sorted { $0.date < $1.date }
+        let days = Dictionary(
+            dated.map { (calendar.startOfDay(for: $0.date), $0.day) },
+            uniquingKeysWith: { _, latest in latest }
+        )
 
         var current = PeriodAggregate()
         var previous = previousInterval.map { _ in PeriodAggregate() }
@@ -462,11 +501,11 @@ struct StatsAggregates: Equatable {
             .map { EngineRow(id: $0.key, usage: $0.value, share: Double($0.value.uses) / Double(totalUses)) }
             .sorted { ($0.usage.uses, $1.id) > ($1.usage.uses, $0.id) }
 
-        let streaks = UsageSummary.streaks(ledger: ledger, now: now, calendar: calendar)
+        let streaks = Self.streaks(days: days, now: now, calendar: calendar)
         let today = calendar.startOfDay(for: now)
         let recentWeek = (0 ..< 7).reversed().map { offset -> Bool in
             let date = calendar.shifting(today, .day, -offset)
-            return ledger.days[UsageLedger.dayKey(for: date, calendar: calendar)]?.isActive ?? false
+            return days[date]?.isActive ?? false
         }
         let dayCount = max(1, Int((interval.duration / 86400).rounded()))
 
@@ -483,7 +522,7 @@ struct StatsAggregates: Equatable {
             readAloudHourWeekday: readAloudHourWeekday,
             audiobookHourWeekday: audiobookHourWeekday,
             dictationHourWeekday: dictationHourWeekday,
-            contributions: Contributions.make(ledger: ledger, weeks: contributionWeeks, now: now, calendar: calendar),
+            contributions: Contributions.make(days: days, weeks: contributionWeeks, now: now, calendar: calendar),
             currentStreak: streaks.current,
             longestStreak: streaks.longest,
             recentWeek: recentWeek,
@@ -633,6 +672,33 @@ extension StatsAggregates {
         guard let comparison = change({ $0[keyPath: value] }), let label = range.comparisonLabel else { return [] }
         let percent = Int((abs(comparison) * 100).rounded())
         return [percent == 0 ? "\(subject) is steady \(label)." : "\(subject) is \(comparison > 0 ? "up" : "down") \(percent) percent \(label)."]
+    }
+
+    static func streaks(days: [Date: DayUsage], now: Date, calendar: Calendar) -> (current: Int, longest: Int) {
+        let active = Set(days.filter(\.value.isActive).keys)
+        guard !active.isEmpty else { return (0, 0) }
+        var longest = 0
+        var run = 0
+        var previous: Date?
+        for date in active.sorted() {
+            if let previous, calendar.date(byAdding: .day, value: 1, to: previous) == date {
+                run += 1
+            } else {
+                run = 1
+            }
+            longest = max(longest, run)
+            previous = date
+        }
+        var current = 0
+        var cursor = calendar.startOfDay(for: now)
+        if !active.contains(cursor) {
+            cursor = calendar.shifting(cursor, .day, -1)
+        }
+        while active.contains(cursor) {
+            current += 1
+            cursor = calendar.shifting(cursor, .day, -1)
+        }
+        return (current, longest)
     }
 
     static func spokenDuration(_ seconds: Double) -> String {

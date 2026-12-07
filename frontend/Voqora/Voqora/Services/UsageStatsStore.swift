@@ -9,7 +9,10 @@ final class UsageStatsStore: ObservableObject {
             : nil
     )
 
-    @Published private(set) var ledger = UsageLedger()
+    @Published private(set) var ledger = UsageLedger() {
+        didSet { ledgerRevision += 1 }
+    }
+
     @Published private(set) var persistenceError: String?
 
     let calendar: Calendar
@@ -20,11 +23,20 @@ final class UsageStatsStore: ObservableObject {
     private var lastListeningTick: Date?
     private var pendingListening: Double = 0
     private var isErased = false
+    private var ledgerRevision = 0
+    private var aggregateCache: [StatsRange: CachedAggregates] = [:]
+    private(set) var aggregateBuildCount = 0
     #if DEBUG
         private(set) var isDemo = false
     #endif
     static let maxTickGap: TimeInterval = 5
     static let listeningCommitSeconds: Double = 15
+
+    private struct CachedAggregates {
+        let revision: Int
+        let day: Date
+        let value: StatsAggregates
+    }
 
     private static func defaultStorageURL() -> URL {
         let bundleID = Bundle.main.bundleIdentifier ?? "com.himudigonda.Voqora"
@@ -45,6 +57,17 @@ final class UsageStatsStore: ObservableObject {
             }
         #endif
         load()
+    }
+
+    func aggregates(for range: StatsRange, now: Date = Date()) -> StatsAggregates {
+        let day = calendar.startOfDay(for: now)
+        if let cached = aggregateCache[range], cached.revision == ledgerRevision, cached.day == day {
+            return cached.value
+        }
+        aggregateBuildCount += 1
+        let value = StatsAggregates.make(ledger: ledger, range: range, now: now, calendar: calendar)
+        aggregateCache[range] = CachedAggregates(revision: ledgerRevision, day: day, value: value)
+        return value
     }
 
     func recordSpeech(text: String, voice: String, speed: Double, audioSeconds: Double, run: SpeechRun? = nil, at date: Date = Date()) {

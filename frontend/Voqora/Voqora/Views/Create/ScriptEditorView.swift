@@ -18,7 +18,7 @@ struct ScriptEditorView: View {
         let issues = editor.issues
         PageScaffold(
             title: "Edit Script",
-            subtitle: "\(summary) · \(editor.hasUnsavedChanges ? "Editing…" : "Saved on this Mac")",
+            subtitle: "\(summary) · \(saveStatus)",
             accessory: { actions }
         ) {
             VStack(alignment: .leading, spacing: Theme.Space.section) {
@@ -48,6 +48,10 @@ struct ScriptEditorView: View {
         let minutes = max(1, Int((editor.script.estimatedAudioSeconds / 60).rounded()))
         let speakers = editor.script.speakers.count
         return "\(speakers) \(speakers == 1 ? "speaker" : "speakers") · about \(minutes) min of audio"
+    }
+
+    private var saveStatus: String {
+        editor.storageError ?? (editor.hasUnsavedChanges ? "Editing…" : "Saved on this Mac")
     }
 
     private var actions: some View {
@@ -100,7 +104,6 @@ struct ScriptEditorView: View {
     }
 
     private func turnsSection(issues: [PodcastScriptIssue]) -> some View {
-        let positions = Dictionary(uniqueKeysWithValues: editor.script.turns.enumerated().map { ($1.id, $0) })
         let issuesByTurn = PodcastScriptValidator.issuesByTurn(issues)
         return VStack(alignment: .leading, spacing: Theme.Space.item) {
             Text("Script · \(editor.script.turns.count) of \(PodcastLimits.turns.upperBound) turns")
@@ -109,10 +112,9 @@ struct ScriptEditorView: View {
                 .padding(.horizontal, 4)
                 .accessibilityAddTraits(.isHeader)
             LazyVStack(alignment: .leading, spacing: Theme.Space.item) {
-                ForEach(editor.script.turns) { turn in
-                    let index = positions[turn.id] ?? 0
+                ForEach(Array(editor.script.turns.enumerated()), id: \.element.id) { index, turn in
                     ScriptTurnCard(
-                        turn: turnBinding(turn),
+                        turn: turnBinding(at: index, fallback: turn),
                         index: index,
                         speakers: editor.script.speakers,
                         issues: issuesByTurn[index] ?? [],
@@ -148,13 +150,12 @@ struct ScriptEditorView: View {
         )
     }
 
-    private func turnBinding(_ turn: PodcastTurn) -> Binding<PodcastTurn> {
+    private func turnBinding(at index: Int, fallback: PodcastTurn) -> Binding<PodcastTurn> {
         Binding(
-            get: { editor.script.turns.first { $0.id == turn.id } ?? turn },
+            get: { editor.script.turns.indices.contains(index) ? editor.script.turns[index] : fallback },
             set: { updated in
-                if let index = editor.script.turns.firstIndex(where: { $0.id == turn.id }) {
-                    editor.script.turns[index] = updated
-                }
+                guard editor.script.turns.indices.contains(index), editor.script.turns[index].id == updated.id else { return }
+                editor.script.turns[index] = updated
             }
         )
     }

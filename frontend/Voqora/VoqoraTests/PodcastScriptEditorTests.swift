@@ -22,10 +22,14 @@ final class PodcastScriptEditorTests: XCTestCase {
         super.tearDown()
     }
 
-    private func makeEditor(script: PodcastScript? = nil, autosave: UInt64 = 60_000_000_000) -> PodcastScriptEditor {
+    private func makeEditor(
+        script: PodcastScript? = nil,
+        autosave: UInt64 = 60_000_000_000,
+        store: StudioDraftStore? = nil
+    ) -> PodcastScriptEditor {
         PodcastScriptEditor(
             draft: PodcastDraft(script: script ?? StudioFixtures.script()),
-            store: store,
+            store: store ?? self.store,
             service: service,
             library: library.hooks,
             autosaveDelayNanoseconds: autosave
@@ -65,10 +69,7 @@ final class PodcastScriptEditorTests: XCTestCase {
         let editor = makeEditor(script: StudioFixtures.script(turns: 3))
         let ids = editor.script.turns.map(\.id)
 
-        editor.moveTurns(fromOffsets: IndexSet(integer: 2), toOffset: 0)
-        XCTAssertEqual(editor.script.turns.map(\.id), [ids[2], ids[0], ids[1]])
-
-        editor.moveTurn(ids[2], by: 1)
+        editor.moveTurn(ids[2], by: -1)
         XCTAssertEqual(editor.script.turns.map(\.id), [ids[0], ids[2], ids[1]])
 
         editor.moveTurn(ids[0], by: -1)
@@ -111,11 +112,25 @@ final class PodcastScriptEditorTests: XCTestCase {
         XCTAssertNil(editor.script.turns[1].section)
     }
 
-    func test_saveWritesTheDraftAndClearsUnsavedFlag() {
+    func test_issuesStayCurrentAsTheScriptChanges() {
+        let editor = makeEditor()
+        XCTAssertTrue(editor.issues.isEmpty)
+
+        editor.script.turns[0].text = " "
+        XCTAssertTrue(editor.issues.contains(.emptyTurn(turn: 0)))
+        XCTAssertFalse(editor.canRender)
+
+        editor.script.turns[0].text = "Fine."
+        XCTAssertTrue(editor.issues.isEmpty)
+        XCTAssertTrue(editor.canRender)
+    }
+
+    func test_saveWritesTheDraftAndClearsUnsavedFlagOnceTheStoreWrites() async {
         let editor = makeEditor()
         editor.script.title = "Edited"
 
-        XCTAssertTrue(editor.save())
+        editor.save()
+        await StudioFixtures.waitUntil { !editor.hasUnsavedChanges }
 
         XCTAssertFalse(editor.hasUnsavedChanges)
         XCTAssertEqual(store.draft(withID: editor.id)?.script.title, "Edited")
@@ -130,15 +145,32 @@ final class PodcastScriptEditorTests: XCTestCase {
         XCTAssertEqual(store.draft(withID: editor.id)?.script.title, "Autosaved")
     }
 
-    func test_autosaveStagesInTheStoreAndLeavesTheFileToTheStoreDebounce() async {
-        let editor = makeEditor(autosave: 1_000_000)
+    func test_autosaveKeepsUnsavedUntilTheStoreWritesTheFile() async {
+        let slowStore = StudioDraftStore(storageURL: url, writeDelayNanoseconds: 60_000_000_000)
+        let editor = makeEditor(autosave: 1_000_000, store: slowStore)
 
         editor.script.title = "Staged"
-        await StudioFixtures.waitUntil { !editor.hasUnsavedChanges }
+        await StudioFixtures.waitUntil { slowStore.draft(withID: editor.id)?.script.title == "Staged" }
 
+        XCTAssertTrue(editor.hasUnsavedChanges)
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
-        store.flush()
+        slowStore.flush()
+        XCTAssertFalse(editor.hasUnsavedChanges)
         XCTAssertEqual(StudioDraftStore(storageURL: url).draft(withID: editor.id)?.script.title, "Staged")
+    }
+
+    func test_failedWriteKeepsTheEditorUnsavedAndShowsTheStoreError() async throws {
+        try Data("blocked".utf8).write(to: url.deletingLastPathComponent())
+        let blockedStore = StudioDraftStore(storageURL: url, writeDelayNanoseconds: 60_000_000_000)
+        let editor = makeEditor(autosave: 1_000_000, store: blockedStore)
+
+        editor.script.title = "Unsaved"
+        await StudioFixtures.waitUntil { blockedStore.draft(withID: editor.id)?.script.title == "Unsaved" }
+        blockedStore.flush()
+
+        XCTAssertNotNil(blockedStore.persistenceError)
+        XCTAssertEqual(editor.storageError, blockedStore.persistenceError)
+        XCTAssertTrue(editor.hasUnsavedChanges)
     }
 
     func test_invalidScriptDoesNotRender() async {

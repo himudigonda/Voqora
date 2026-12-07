@@ -26,6 +26,29 @@ final class AudiobookImportStagingTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
     }
 
+    func test_stageDocumentInBackground_copiesTheFileAndRejectsUnsupportedFiles() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("VoqoraImportTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+
+        let source = root.appendingPathComponent("notes.md")
+        try Data("# Notes".utf8).write(to: source)
+        let staged = try await AudiobookImportStaging.stageDocumentInBackground(from: source, in: root.appendingPathComponent("staging", isDirectory: true))
+
+        XCTAssertEqual(staged.lastPathComponent, "notes.md")
+        XCTAssertEqual(try Data(contentsOf: staged), Data("# Notes".utf8))
+
+        let unsupported = root.appendingPathComponent("notes.rtf")
+        try Data("notes".utf8).write(to: unsupported)
+        do {
+            _ = try await AudiobookImportStaging.stageDocumentInBackground(from: unsupported, in: root)
+            XCTFail("Unsupported files must not stage")
+        } catch {
+            XCTAssertTrue(error is AudiobookImportStaging.StagingError)
+        }
+    }
+
     func test_stageDocument_rejectsUnsupportedFilesAndDiscardProtectsUnrelatedData() throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("VoqoraImportTests-\(UUID().uuidString)", isDirectory: true)

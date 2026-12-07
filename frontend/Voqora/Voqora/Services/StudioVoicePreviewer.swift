@@ -69,7 +69,7 @@ final class StudioVoicePreviewer: NSObject, ObservableObject, AVAudioPlayerDeleg
         claimSpeech(playback)
         let standard = delivery?.isStandard ?? true
         if standard, StudioVoiceCatalog.isBundledSample(voice), let url = Bundle.main.url(forResource: voice, withExtension: "wav") {
-            start(voice: voice) { try AVAudioPlayer(contentsOf: url) }
+            start(voice: voice) { try self.makePlayer(Data(contentsOf: url)) }
             return
         }
         if let playback, !(standard && SpeechEngineID.isMingVoice(voice) && mingSamples != nil) {

@@ -83,8 +83,14 @@ class DashboardViewModel: ObservableObject {
     }
 
     private(set) var clipSpeed = 1.0
-    @AppStorage("speechVolume") var speechVolume = 1.0
-    @AppStorage("speechPauseScale") var speechPauseScale = PauseScale.standard
+    @AppStorage("speechVolume") var speechVolume = 1.0 {
+        didSet { objectWillChange.send() }
+    }
+
+    @AppStorage("speechPauseScale") var speechPauseScale = PauseScale.standard {
+        didSet { objectWillChange.send() }
+    }
+
     @AppStorage("mingEmotion") var mingEmotion = ""
     @AppStorage("mingStyle") var mingStyle = ""
     @AppStorage("mingPace") var mingPace = ""

@@ -30,57 +30,51 @@ final class UsageStatsTests: XCTestCase {
         XCTAssertEqual(ledger.firstRecorded, date(15, hour: 21))
     }
 
-    func test_summaryTotalsOnlyCountTheRangeAndComparePreviousPeriod() {
-        var ledger = UsageLedger()
-        ledger.recordSpeech(SpeechSample(text: "a b c", voice: "af_bella", speed: 1, audioSeconds: 60), at: date(15), calendar: calendar)
-        ledger.recordListening(bookID: "book", seconds: 600, at: date(10), calendar: calendar)
-        ledger.recordSpeech(SpeechSample(text: "old words", voice: "bm_george", speed: 1, audioSeconds: 30), at: date(5), calendar: calendar)
-        ledger.recordSpeech(SpeechSample(text: "much older", voice: "bm_george", speed: 1, audioSeconds: 30), at: date(1, month: 9), calendar: calendar)
-
-        let summary = UsageSummary.make(ledger: ledger, range: .week, now: date(15), calendar: calendar)
-        XCTAssertEqual(summary.series.count, 7)
-        XCTAssertEqual(summary.totals.speechCount, 1)
-        XCTAssertEqual(summary.totals.listeningSeconds, 600)
-        XCTAssertEqual(summary.totals.activeDays, 2)
-        XCTAssertEqual(summary.previous?.speechCount, 1)
-        XCTAssertEqual(summary.lifetime.speechCount, 3)
-        XCTAssertEqual(summary.books, [RankedBook(bookID: "book", seconds: 600)])
-        XCTAssertEqual(summary.voices.map(\.voice), ["af_bella"])
-        XCTAssertEqual(summary.busiestDay?.date, calendar.startOfDay(for: date(10)))
-        XCTAssertEqual(UsageSummary.change(660, 30), 21)
-    }
-
-    func test_yearRangeBucketsByMonth() {
-        var ledger = UsageLedger()
-        ledger.recordListening(bookID: "b", seconds: 120, at: date(3, month: 2), calendar: calendar)
-        let summary = UsageSummary.make(ledger: ledger, range: .year, now: date(15), calendar: calendar)
-        XCTAssertEqual(summary.series.count, 12)
-        XCTAssertEqual(summary.series.first { $0.listeningMinutes > 0 }?.date, date(1, hour: 0, month: 2))
-    }
-
     func test_streaksCountConsecutiveActiveDaysAndAllowTodayToBeQuiet() {
         var ledger = UsageLedger()
         for day in [3, 4, 5, 6, 12, 13, 14] {
             ledger.recordSpeech(SpeechSample(text: "hi", voice: "af_bella", speed: 1, audioSeconds: 2), at: date(day), calendar: calendar)
         }
-        let streaks = UsageSummary.streaks(ledger: ledger, now: date(15), calendar: calendar)
-        XCTAssertEqual(streaks.current, 3)
-        XCTAssertEqual(streaks.longest, 4)
-        XCTAssertEqual(UsageSummary.streaks(ledger: ledger, now: date(17), calendar: calendar).current, 0)
+        let streaks = StatsAggregates.make(ledger: ledger, range: .week, now: date(15), calendar: calendar)
+        XCTAssertEqual(streaks.currentStreak, 3)
+        XCTAssertEqual(streaks.longestStreak, 4)
+        XCTAssertEqual(StatsAggregates.make(ledger: ledger, range: .week, now: date(17), calendar: calendar).currentStreak, 0)
     }
 
     func test_heatmapStartsOnMondayAndMarksFutureDays() {
-        let heatmap = UsageSummary.heatmap(ledger: UsageLedger(), weeks: 4, now: date(15), calendar: calendar)
+        let heatmap = Contributions.heatmap(days: [:], weeks: 4, now: date(15), calendar: calendar)
         XCTAssertEqual(heatmap.count, 4)
         XCTAssertEqual(calendar.component(.weekday, from: heatmap[0][0].date), 2)
         XCTAssertEqual(heatmap[3].filter(\.isFuture).count, 3)
     }
 
-    func test_milestonePicksNextTargetAndReachedSteps() {
-        let milestone = UsageSummary.milestone(title: "Words", value: 12000, ladder: UsageSummary.wordMilestones)
-        XCTAssertEqual(milestone.target, 50000)
-        XCTAssertEqual(milestone.reached, [1000, 10000])
-        XCTAssertEqual(milestone.progress, 0.24, accuracy: 0.0001)
+    func test_heatmapCellsTakeTheirMinutesFromTheDayOnTheSameCalendarDay() {
+        var ledger = UsageLedger()
+        ledger.recordListening(bookID: "b", seconds: 900, at: date(14), calendar: calendar)
+        let days = Dictionary(
+            ledger.days.compactMap { key, day in UsageLedger.date(forKey: key, calendar: calendar).map { (calendar.startOfDay(for: $0), day) } },
+            uniquingKeysWith: { _, latest in latest }
+        )
+        let heatmap = Contributions.heatmap(days: days, weeks: 2, now: date(15), calendar: calendar)
+        let cell = heatmap.joined().first { calendar.isDate($0.date, inSameDayAs: date(14)) }
+        XCTAssertEqual(cell?.minutes ?? 0, 15, accuracy: 0.001)
+        XCTAssertEqual(cell?.isActive, true)
+    }
+
+    func test_aggregatesAreMemoizedUntilTheLedgerOrTheDayChanges() {
+        let store = UsageStatsStore(storageURL: temporaryURL(), calendar: calendar, saveDelay: .seconds(60))
+        store.recordLaunch(at: date(15))
+        let first = store.aggregates(for: .week, now: date(15))
+        XCTAssertEqual(store.aggregateBuildCount, 1)
+        XCTAssertEqual(store.aggregates(for: .week, now: date(15, hour: 20)), first)
+        XCTAssertEqual(store.aggregateBuildCount, 1)
+        _ = store.aggregates(for: .month, now: date(15))
+        XCTAssertEqual(store.aggregateBuildCount, 2)
+        store.recordExport(at: date(15))
+        XCTAssertEqual(store.aggregates(for: .week, now: date(15)).lifetime.exports, 1)
+        XCTAssertEqual(store.aggregateBuildCount, 3)
+        _ = store.aggregates(for: .week, now: date(16))
+        XCTAssertEqual(store.aggregateBuildCount, 4)
     }
 
     func test_listeningTicksAccumulateWallClockAndIgnoreGaps() {
@@ -120,7 +114,7 @@ final class UsageStatsTests: XCTestCase {
         writer.saveNow()
 
         let reader = UsageStatsStore(storageURL: url, calendar: calendar)
-        let lifetime = UsageSummary.make(ledger: reader.ledger, range: .all, now: Date(), calendar: calendar).lifetime
+        let lifetime = StatsAggregates.make(ledger: reader.ledger, range: .all, now: Date(), calendar: calendar).lifetime
         XCTAssertEqual(lifetime.speechCount, 1)
         XCTAssertEqual(lifetime.speechWords, 3)
         XCTAssertEqual(lifetime.exports, 1)
@@ -180,8 +174,8 @@ final class UsageStatsTests: XCTestCase {
         var ledger = UsageLedger()
         let oldestDay = try XCTUnwrap(newYork.date(from: DateComponents(year: 2026, month: 2, day: 25, hour: 9)))
         ledger.recordSpeech(SpeechSample(text: "a b", voice: "af_bella", speed: 1, audioSeconds: 10), at: oldestDay, calendar: newYork)
-        let summary = UsageSummary.make(ledger: ledger, range: .week, now: now, calendar: newYork)
-        XCTAssertEqual(summary.previous?.speechCount, 1)
+        let aggregates = StatsAggregates.make(ledger: ledger, range: .week, now: now, calendar: newYork)
+        XCTAssertEqual(aggregates.previous?.speechCount, 1)
     }
 
     func test_previousMonthKeepsItsFirstDayAcrossDaylightSavingStart() throws {

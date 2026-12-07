@@ -5,14 +5,14 @@ struct VaultView: View {
     @EnvironmentObject var history: HistoryManager
     @EnvironmentObject var dashboardVM: DashboardViewModel
     @Environment(\.voqoraTheme) private var theme
-    @State private var searchText = ""
+    @State private var query = ""
     @State private var showOnlyFavorites = false
     @State private var selectedEntry: HistoryEntry?
     @State private var showClearHistoryConfirmation = false
 
     private var groupedEntries: [(Date, [HistoryEntry])] {
         let matching = history.history.filter { entry in
-            (searchText.isEmpty || entry.text.localizedCaseInsensitiveContains(searchText))
+            (query.isEmpty || entry.text.localizedCaseInsensitiveContains(query))
                 && (!showOnlyFavorites || entry.isFavorite)
         }
         let groups = Dictionary(grouping: matching) { Calendar.current.startOfDay(for: $0.timestamp) }
@@ -27,8 +27,7 @@ struct VaultView: View {
         let groups = groupedEntries
         PageScaffold(title: "History", subtitle: "Text you listened to with \(shortcut), saved on this Mac.") {
             HStack(spacing: Theme.Space.item) {
-                SearchField(text: $searchText, prompt: "Search history")
-                    .frame(width: 220)
+                VaultSearchField(query: $query)
                 FilterChip(title: "Starred", isSelected: showOnlyFavorites, systemImage: "star") {
                     showOnlyFavorites.toggle()
                 }
@@ -72,9 +71,9 @@ struct VaultView: View {
             )
         } else {
             EmptyStateView(
-                symbol: showOnlyFavorites && searchText.isEmpty ? "star" : "magnifyingglass",
+                symbol: showOnlyFavorites && query.isEmpty ? "star" : "magnifyingglass",
                 title: "No results",
-                message: searchText.isEmpty ? "No starred items." : "Nothing in History matches “\(searchText)”."
+                message: query.isEmpty ? "No starred items." : "Nothing in History matches “\(query)”."
             )
         }
     }
@@ -96,6 +95,26 @@ struct VaultView: View {
             return "Yesterday"
         }
         return date.formatted(.dateTime.weekday(.wide).month(.wide).day().year())
+    }
+}
+
+private struct VaultSearchField: View {
+    @Binding var query: String
+    @State private var text: String
+
+    init(query: Binding<String>) {
+        _query = query
+        _text = State(initialValue: query.wrappedValue)
+    }
+
+    var body: some View {
+        SearchField(text: $text, prompt: "Search history")
+            .frame(width: 220)
+            .task(id: text) {
+                try? await Task.sleep(for: .milliseconds(200))
+                guard !Task.isCancelled else { return }
+                query = text
+            }
     }
 }
 
@@ -202,7 +221,7 @@ struct VaultEntryDetailView: View {
                     Button {
                         dismiss()
                         vm.selectedTab = TabKey.home
-                        Task { await SpeechSource.$current.withValue(.history) { await vm.speak(text: entry.text) } }
+                        vm.replay(entry)
                     } label: {
                         Label("Play", systemImage: "play.fill")
                     }

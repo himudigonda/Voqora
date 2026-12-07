@@ -9,6 +9,12 @@ private final class SilentPlayer: AVAudioPlayer {
     }
 }
 
+private final class MutedPlayer: AVAudioPlayer {
+    override func play() -> Bool {
+        true
+    }
+}
+
 @MainActor
 final class StudioVoicePreviewerTests: XCTestCase {
     private func wavData() throws -> Data {
@@ -49,7 +55,7 @@ final class VoicePreviewDeliveryTests: XCTestCase {
 
     func test_aBundledVoiceAtStandardDeliveryPlaysTheShippedSample() {
         let service = StudioFakePodcastService()
-        let previewer = StudioVoicePreviewer(service: service)
+        let previewer = StudioVoicePreviewer(service: service) { try MutedPlayer(data: $0) }
 
         previewer.play(voice: "af_bella", sentence: "Hello", delivery: VoicePreviewDelivery(speed: 1.0, pauseScale: 1.0))
 

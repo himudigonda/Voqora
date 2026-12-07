@@ -198,7 +198,7 @@ final class PlaybackNavigationTests: XCTestCase {
         XCTAssertFalse(audio.hasMedia)
     }
 
-    func test_stoppingSavesTheResumePointAndNearTheEndClearsIt() {
+    func test_stoppingSavesTheResumePointAndNearTheEndMarksItFinished() {
         let audio = AudioService(startingEngine: false)
         let viewModel = AudiobookViewModel(audio: audio, providers: StudioFixtures.providers(connected: false))
         let key = "bookPos_resume-test"
@@ -215,7 +215,7 @@ final class PlaybackNavigationTests: XCTestCase {
         audio.duration = 100
         audio.currentTime = 98
         viewModel.stopPlayback()
-        XCTAssertNil(UserDefaults.standard.object(forKey: key))
+        XCTAssertEqual(UserDefaults.standard.double(forKey: key), 100)
     }
 
     func test_openAudiobookSelectsTheLibraryAndPushesExactlyThatPlayer() {

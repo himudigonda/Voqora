@@ -108,7 +108,7 @@ struct AudiobookPlayerView: View {
         VStack(alignment: .leading, spacing: Theme.Space.card) {
             PlayerArtwork(book: book, height: coverHeight)
                 .frame(maxWidth: .infinity)
-            AudiobookTitle(book: book)
+            AudiobookTitle(book: book, chapters: bookVM.chapters(for: book))
             PlaybackScrubber(
                 markers: bookVM.chapters(for: book).map(\.startTime),
                 isEnabled: isCurrentBook,
@@ -219,12 +219,13 @@ private struct AudiobookTitle: View {
     @EnvironmentObject var bookVM: AudiobookViewModel
     @EnvironmentObject var audio: AudioService
     let book: Audiobook
+    let chapters: [AudiobookSection]
 
     var body: some View {
         let time = bookVM.nowPlaying?.bookID == book.bookID ? audio.currentTime : 0
         PlayerTitle(
             title: book.displayTitle,
-            subtitle: book.subtitle(at: time, chapters: bookVM.chapters(for: book)),
+            subtitle: book.subtitle(at: time, chapters: chapters),
             byline: book.displayAuthor.map { "by \($0)" }
         )
     }
@@ -379,13 +380,11 @@ private struct PlayerSecondaryControls: View {
 
 private struct PlayerChaptersList: View {
     @EnvironmentObject var bookVM: AudiobookViewModel
-    @EnvironmentObject var audio: AudioService
+    @Environment(\.voqoraTheme) private var theme
     let book: Audiobook
 
     var body: some View {
         let sections = bookVM.chapters(for: book)
-        let isCurrentBook = bookVM.nowPlaying?.bookID == book.bookID
-        let currentID = isCurrentBook ? sections.section(at: audio.currentTime)?.id : nil
         if sections.isEmpty {
             EmptyStateView(
                 symbol: "list.number",
@@ -394,29 +393,51 @@ private struct PlayerChaptersList: View {
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            ScrollView {
-                ListGroup {
-                    ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
-                        PlayerChapterRow(
-                            section: section,
-                            number: index + 1,
-                            isCurrent: section.id == currentID,
-                            isPlaying: audio.isPlaying
-                        ) {
-                            guard isCurrentBook else {
-                                bookVM.play(book, startingAt: section.startTime)
-                                return
-                            }
-                            bookVM.seek(toSeconds: section.startTime)
-                            if !audio.isPlaying {
-                                audio.resume()
+            ChapterCursor(book: book, sections: sections) { currentID, isPlaying in
+                ScrollView {
+                    LazyVStack(spacing: Theme.Space.listGap) {
+                        ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
+                            PlayerChapterRow(
+                                section: section,
+                                number: index + 1,
+                                isCurrent: section.id == currentID,
+                                isPlaying: isPlaying
+                            ) {
+                                select(section)
                             }
                         }
                     }
+                    .padding(Theme.Space.listGap)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(theme.surfaceContainerLow, in: RoundedRectangle(cornerRadius: Theme.Shape.lg, style: .continuous))
+                    .padding(.bottom, Theme.Space.card)
                 }
-                .padding(.bottom, Theme.Space.card)
             }
         }
+    }
+
+    private func select(_ section: AudiobookSection) {
+        guard bookVM.nowPlaying?.bookID == book.bookID else {
+            bookVM.play(book, startingAt: section.startTime)
+            return
+        }
+        bookVM.seek(toSeconds: section.startTime)
+        if !bookVM.audio.isPlaying {
+            bookVM.audio.resume()
+        }
+    }
+}
+
+private struct ChapterCursor<Content: View>: View {
+    @EnvironmentObject var bookVM: AudiobookViewModel
+    @EnvironmentObject var audio: AudioService
+    let book: Audiobook
+    let sections: [AudiobookSection]
+    let content: (String?, Bool) -> Content
+
+    var body: some View {
+        let isCurrentBook = bookVM.nowPlaying?.bookID == book.bookID
+        content(isCurrentBook ? sections.section(at: audio.currentTime)?.id : nil, audio.isPlaying)
     }
 }
 

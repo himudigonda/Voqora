@@ -195,7 +195,10 @@ final class AudiobookViewModel: ObservableObject {
             .filter(\.self)
             .sink { [weak self] _ in
                 guard let self, let bookID = self.audio.completedSessionID else { return }
-                resumePoints.removeObject(forKey: "bookPos_\(bookID)")
+                self.resumePoints.set(finishedPosition(for: bookID), forKey: resumeKey(for: bookID))
+                if lastPlayedBookID == bookID {
+                    lastPlayedBookID = ""
+                }
                 if sleepUntilEndOfBook {
                     cancelSleepTimer()
                 }
@@ -242,7 +245,9 @@ final class AudiobookViewModel: ObservableObject {
         do {
             let fresh = try await listBooks()
             guard generation == refreshGeneration else { return }
-            books = fresh
+            if books != fresh {
+                books = fresh
+            }
             hasLoadedOnce = true
             loadFailed = false
             for book in fresh {
@@ -250,7 +255,7 @@ final class AudiobookViewModel: ObservableObject {
                     reportGenerated(book)
                 }
                 if sseTasks[book.bookID] == nil {
-                    processingState[book.bookID] = book.displayStatus
+                    setProcessingState(book.displayStatus, for: book.bookID)
                 }
                 if book.displayStatus.isProcessing, sseTasks[book.bookID] == nil {
                     subscribe(to: book.bookID)
@@ -930,11 +935,16 @@ final class AudiobookViewModel: ObservableObject {
         case "cancelled": .cancelled
         default: .queued
         }
-        processingState[bookID] = s
+        setProcessingState(s, for: bookID)
     }
 
     func applyStalled(bookID: String) {
-        processingState[bookID] = .reconnecting
+        setProcessingState(.reconnecting, for: bookID)
+    }
+
+    private func setProcessingState(_ status: ProcessingStatus, for bookID: String) {
+        guard processingState[bookID] != status else { return }
+        processingState[bookID] = status
     }
 
     func applyPhase(bookID: String, phase: String, page: Int, total: Int) {
@@ -947,7 +957,7 @@ final class AudiobookViewModel: ObservableObject {
         case "concatenating": status = .finishing
         default: return
         }
-        processingState[bookID] = status
+        setProcessingState(status, for: bookID)
     }
 
     @Published private(set) var isLoadingAudio: Bool = false
@@ -992,11 +1002,14 @@ final class AudiobookViewModel: ObservableObject {
                 audio.stop()
                 let url = try await localAudioURL(book.bookID)
                 guard generation == playbackGeneration else { return }
-                let savedTime = resumePoints.double(forKey: "bookPos_\(book.bookID)")
+                let resumeTime = Self.resumeStart(
+                    savedSeconds: resumePoints.double(forKey: resumeKey(for: book.bookID)),
+                    totalSeconds: book.totalAudioSeconds
+                )
                 try audio.loadAndPlayWAV(
                     at: url,
                     sessionID: book.bookID,
-                    startingAt: position ?? (savedTime > 2.0 ? savedTime : 0)
+                    startingAt: position ?? resumeTime
                 )
                 audio.setPlaybackRate(Float(playbackRate))
                 nowPlaying = book
@@ -1021,16 +1034,29 @@ final class AudiobookViewModel: ObservableObject {
         guard book.totalAudioSeconds > 0 else { return 0 }
         let seconds = nowPlaying?.bookID == book.bookID
             ? audio.currentTime
-            : resumePoints.double(forKey: "bookPos_\(book.bookID)")
+            : resumePoints.double(forKey: resumeKey(for: book.bookID))
         return min(1, max(0, seconds / book.totalAudioSeconds))
     }
 
+    static func resumeStart(savedSeconds: TimeInterval, totalSeconds: TimeInterval) -> TimeInterval {
+        let finished = totalSeconds > 0 && savedSeconds >= totalSeconds * LibraryFilter.finishedThreshold
+        return savedSeconds > 2.0 && !finished ? savedSeconds : 0
+    }
+
     var continueListeningBook: Audiobook? {
-        let ready = books.filter { $0.status == "done" }
+        let ready = books.filter { $0.status == "done" && listenedFraction(for: $0) < LibraryFilter.finishedThreshold }
         if let last = ready.first(where: { $0.bookID == lastPlayedBookID }) {
             return last
         }
-        return ready.first { resumePoints.double(forKey: "bookPos_\($0.bookID)") > 0 }
+        return ready.first { resumePoints.double(forKey: resumeKey(for: $0.bookID)) > 0 }
+    }
+
+    private func resumeKey(for bookID: String) -> String {
+        "bookPos_\(bookID)"
+    }
+
+    private func finishedPosition(for bookID: String) -> TimeInterval {
+        max(books.first { $0.bookID == bookID }?.totalAudioSeconds ?? 0, audio.duration)
     }
 
     func togglePlayback() {
@@ -1074,10 +1100,11 @@ final class AudiobookViewModel: ObservableObject {
 
     private func saveResumePoint() {
         guard let book = nowPlaying else { return }
-        let key = "bookPos_\(book.bookID)"
+        let key = resumeKey(for: book.bookID)
         let nearEnd = audio.duration > 0 && audio.currentTime >= audio.duration - 5.0
-        if audio.playbackCompleted || nearEnd {
-            resumePoints.removeObject(forKey: key)
+        let completed = audio.playbackCompleted && audio.completedSessionID == book.bookID
+        if completed || nearEnd {
+            resumePoints.set(finishedPosition(for: book.bookID), forKey: key)
         } else if audio.currentTime > 1.0 {
             resumePoints.set(audio.currentTime, forKey: key)
         }
@@ -1267,6 +1294,7 @@ final class AudiobookViewModel: ObservableObject {
         if nowPlaying?.bookID == book.bookID || pendingPlaybackBookID == book.bookID {
             stopPlayback()
         }
+        resumePoints.removeObject(forKey: resumeKey(for: book.bookID))
         sseTasks[book.bookID]?.cancel()
         sseTasks.removeValue(forKey: book.bookID)
         sseGeneration.removeValue(forKey: book.bookID)
@@ -1278,7 +1306,6 @@ final class AudiobookViewModel: ObservableObject {
                 return
             }
             if lastPlayedBookID == book.bookID {
-                UserDefaults.standard.removeObject(forKey: "lastPlayedBookID")
                 lastPlayedBookID = ""
             }
             processingState.removeValue(forKey: book.bookID)

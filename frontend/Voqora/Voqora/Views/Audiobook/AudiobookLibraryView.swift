@@ -52,13 +52,14 @@ struct AudiobookLibraryView: View {
     private let columns = [GridItem(.adaptive(minimum: 170), spacing: Theme.Space.section - 8, alignment: .top)]
 
     var body: some View {
-        ZStack {
+        let visibleBooks = filteredSorted
+        return ZStack {
             switch bookVM.libraryPath.last {
             case let .player(bookID):
                 playerDestination(bookID)
                     .transition(.opacity)
             case nil:
-                browser
+                browser(visibleBooks)
                     .transition(.opacity)
             }
         }
@@ -92,9 +93,9 @@ struct AudiobookLibraryView: View {
         .onDisappear { bookVM.stopPolling() }
     }
 
-    private var browser: some View {
+    private func browser(_ visibleBooks: [Audiobook]) -> some View {
         ZStack {
-            content
+            content(visibleBooks)
             if hoveringDrop {
                 dropOverlay.transition(.opacity)
             }
@@ -252,7 +253,7 @@ struct AudiobookLibraryView: View {
         return "\(count) \(count == 1 ? "item" : "items") on this Mac."
     }
 
-    private var content: some View {
+    private func content(_ visibleBooks: [Audiobook]) -> some View {
         PageScaffold(title: "Library", subtitle: librarySubtitle) {
             accessory
         } content: {
@@ -260,7 +261,7 @@ struct AudiobookLibraryView: View {
                 if bookVM.hasLoadedOnce, !bookVM.books.isEmpty {
                     filterRow
                 }
-                libraryBody
+                libraryBody(visibleBooks)
             }
         }
     }
@@ -330,20 +331,20 @@ struct AudiobookLibraryView: View {
     }
 
     @ViewBuilder
-    private var libraryBody: some View {
+    private func libraryBody(_ visibleBooks: [Audiobook]) -> some View {
         if !bookVM.hasLoadedOnce {
             skeletonGrid
         } else if bookVM.loadFailed, bookVM.books.isEmpty {
             loadFailedState
         } else if bookVM.books.isEmpty {
             emptyState
-        } else if Self.showsNoResultsState(searchText: searchText, matchCount: filteredSorted.count) {
+        } else if Self.showsNoResultsState(searchText: searchText, matchCount: visibleBooks.count) {
             noResultsState
-        } else if filteredSorted.isEmpty {
+        } else if visibleBooks.isEmpty {
             EmptyStateView(symbol: "line.3.horizontal.decrease.circle", title: "Nothing in \(filter.title)", message: filter.emptyMessage)
         } else {
             LazyVGrid(columns: columns, spacing: Theme.Space.section - 4) {
-                ForEach(filteredSorted, id: \.id) { book in
+                ForEach(visibleBooks, id: \.id) { book in
                     AudiobookCardView(book: book) { openBook(book) }
                 }
             }

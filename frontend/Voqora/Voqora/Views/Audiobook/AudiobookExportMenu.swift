@@ -100,37 +100,3 @@ struct AudiobookExportButton: View {
         return "Export"
     }
 }
-
-struct AudiobookExportQualityPicker: View {
-    @AppStorage(AudiobookExportSettings.bitrateKey) private var bitrateKbps = AudiobookExportSettings.defaultBitrateKbps
-    @AppStorage(AudiobookExportSettings.mp3BitrateKey) private var mp3BitrateKbps = AudiobookExportSettings.defaultMP3BitrateKbps
-
-    var body: some View {
-        Section {
-            qualityPicker("Export Quality", selection: $bitrateKbps, options: AudiobookExportSettings.bitrateOptionsKbps)
-            qualityPicker("MP3 Quality", selection: mp3Selection, options: AudiobookExportSettings.mp3BitrateOptionsKbps)
-        } header: {
-            Text("Export")
-        } footer: {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("M4B exports are encoded as mono AAC at this bitrate. 64 kbps keeps narration clear and files small.")
-                Text("MP3 exports play on almost any device. 96 kbps suits spoken word; higher rates make larger files.")
-            }
-        }
-    }
-
-    private var mp3Selection: Binding<Int> {
-        Binding(
-            get: { AudiobookExportSettings.nearestMP3Kbps(mp3BitrateKbps) },
-            set: { mp3BitrateKbps = $0 }
-        )
-    }
-
-    private func qualityPicker(_ title: String, selection: Binding<Int>, options: [Int]) -> some View {
-        Picker(title, selection: selection) {
-            ForEach(options, id: \.self) { kbps in
-                Text("\(kbps) kbps").tag(kbps)
-            }
-        }
-    }
-}

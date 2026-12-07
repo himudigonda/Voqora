@@ -149,6 +149,9 @@ struct VoqoraApp: App {
         appDelegate.stopOwnedBackend = { [backendInstance] in
             backendInstance.stop()
         }
+        appDelegate.flushHistory = { [historyInstance] in
+            historyInstance.flush()
+        }
         appDelegate.flushStudioDrafts = { [studioInstance] in
             studioInstance.flushForTermination()
         }

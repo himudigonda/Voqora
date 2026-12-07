@@ -1,3 +1,4 @@
+import Combine
 @testable import Voqora
 import XCTest
 
@@ -384,6 +385,62 @@ final class AudiobookViewModelTests: XCTestCase {
         XCTAssertNotNil(first)
         XCTAssertEqual(vm.toast?.id, first)
         XCTAssertTrue(vm.loadFailed)
+    }
+
+    func test_deleteRemovesTheBookResumePointFromTheInjectedDefaults() async throws {
+        LibraryStubURLProtocol.install { _ in .json(200, "{}") }
+        defer { LibraryStubURLProtocol.reset() }
+        let suiteName = "AudiobookViewModelTests.\(UUID().uuidString)"
+        let resumePoints = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { resumePoints.discardTestSuite(suiteName) }
+        let book = makeBook(id: "deleted-book")
+        let vm = AudiobookViewModel(
+            service: LibraryStubURLProtocol.makeService(),
+            audio: AudioService(startingEngine: false),
+            providers: StudioFixtures.providers(connected: false),
+            resumePoints: resumePoints,
+            listBooks: { [] }
+        )
+        vm.nowPlaying = book
+        vm.audio.duration = 600
+        vm.audio.currentTime = 120
+
+        vm.delete(book)
+
+        XCTAssertNil(resumePoints.object(forKey: "bookPos_deleted-book"), "stopping must not rewrite a deleted book's position")
+        await waitUntil { LibraryStubURLProtocol.requests.contains { $0.method == "DELETE" } }
+    }
+
+    func test_refreshOfAnUnchangedLibraryDoesNotRepublishBooks() async {
+        let book = makeBook(id: "steady-book")
+        let vm = AudiobookViewModel(
+            audio: AudioService(startingEngine: false),
+            providers: StudioFixtures.providers(connected: false),
+            listBooks: { [book] }
+        )
+        await vm.refresh()
+        var publishes = 0
+        let subscription = vm.$books.dropFirst().sink { _ in publishes += 1 }
+        defer { subscription.cancel() }
+
+        await vm.refresh()
+
+        XCTAssertEqual(publishes, 0)
+        XCTAssertEqual(vm.books, [book])
+    }
+
+    func test_applyStatusAndPhaseWithTheSameValueDoNotRepublishProcessingState() {
+        let vm = makeVM()
+        vm.applyStatus(bookID: "b1", status: "tts", pageDone: 3, pageTotal: 10, error: nil)
+        var publishes = 0
+        let subscription = vm.$processingState.dropFirst().sink { _ in publishes += 1 }
+        defer { subscription.cancel() }
+
+        vm.applyStatus(bookID: "b1", status: "tts", pageDone: 3, pageTotal: 10, error: nil)
+        vm.applyPhase(bookID: "b1", phase: "tts", page: 3, total: 10)
+
+        XCTAssertEqual(publishes, 0)
+        XCTAssertEqual(vm.processingState["b1"], .generating(page: 3, total: 10))
     }
 
     func test_aRefreshInFlightDuringDeleteAllDoesNotBringBooksBack() async {

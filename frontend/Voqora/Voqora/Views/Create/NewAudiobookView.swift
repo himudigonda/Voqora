@@ -1,11 +1,19 @@
 import SwiftUI
 
 struct NewAudiobookView: View {
+    @EnvironmentObject var studio: StudioViewModel
+
+    var body: some View {
+        NewAudiobookContent(form: studio.audiobookForm)
+    }
+}
+
+private struct NewAudiobookContent: View {
     @EnvironmentObject var vm: DashboardViewModel
     @EnvironmentObject var bookVM: AudiobookViewModel
     @EnvironmentObject var providers: LLMProviderStore
     @ObservedObject private var request = AudiobookCreateRequest.shared
-    @StateObject private var form = AudiobookCreateForm()
+    @ObservedObject var form: AudiobookCreateForm
     @State private var isChoosingFile = false
     @State private var isAddingProvider = false
 
@@ -39,6 +47,11 @@ struct NewAudiobookView: View {
             consumePending()
         }
         .onChange(of: request.pending) { _, _ in consumePending() }
+        .onChange(of: bookVM.startingProcessing) { _, isStarting in
+            if !isStarting {
+                consumePending()
+            }
+        }
         .onChange(of: form.voice) { _, _ in form.voiceDidChange() }
         .task(id: form.narrationKey) {
             try? await Task.sleep(for: .milliseconds(500))
@@ -48,7 +61,7 @@ struct NewAudiobookView: View {
     }
 
     private func consumePending() {
-        guard let source = request.pending else { return }
+        guard let source = request.pending, !bookVM.startingProcessing else { return }
         request.pending = nil
         if bookVM.pendingSource != nil {
             bookVM.cancelUpload()

@@ -22,10 +22,12 @@ final class StudioViewModel: ObservableObject {
     let drafts: StudioDraftStore
     let previewer: StudioVoicePreviewer
     let providers: LLMProviderStore
+    let audiobookForm = AudiobookCreateForm()
     private let service: PodcastServing
     private let library: StudioLibraryHooks
     private var openingTask: Task<Void, Never>?
     private var renderingEditors: [UUID: PodcastScriptEditor] = [:]
+    private var renderWatches: [UUID: AnyCancellable] = [:]
 
     init(
         providers: LLMProviderStore,
@@ -89,7 +91,6 @@ final class StudioViewModel: ObservableObject {
         }
         previewer.stop()
         closeEditorSaving()
-        renderingEditors = renderingEditors.filter { $0.value.renderState == .rendering }
         let editor = renderingEditors.removeValue(forKey: draft.id) ?? PodcastScriptEditor(draft: draft, store: drafts, service: service, library: library)
         if drafts.draft(withID: draft.id) == nil {
             editor.save()
@@ -121,7 +122,7 @@ final class StudioViewModel: ObservableObject {
         if editor?.id == id {
             editor = nil
         }
-        renderingEditors[id] = nil
+        releaseRendering(id)
         drafts.delete(id)
     }
 
@@ -138,6 +139,7 @@ final class StudioViewModel: ObservableObject {
     func eraseAllDrafts() throws {
         editor = nil
         renderingEditors.removeAll()
+        renderWatches.removeAll()
         try drafts.eraseAll()
     }
 
@@ -175,9 +177,22 @@ final class StudioViewModel: ObservableObject {
             editor.save()
         }
         if let editor, editor.renderState == .rendering {
-            renderingEditors[editor.id] = editor
+            parkRendering(editor)
         }
         editor = nil
+    }
+
+    private func parkRendering(_ editor: PodcastScriptEditor) {
+        let id = editor.id
+        renderingEditors[id] = editor
+        renderWatches[id] = editor.$renderState
+            .first { $0 != .rendering }
+            .sink { [weak self] _ in self?.releaseRendering(id) }
+    }
+
+    private func releaseRendering(_ id: UUID) {
+        renderingEditors[id] = nil
+        renderWatches[id] = nil
     }
 
     private func openGenerated(_ result: PodcastScriptResult) {

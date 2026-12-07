@@ -25,6 +25,9 @@ struct NewPodcastView: View {
                 PodcastSummaryCard(model: model)
             }
         }
+        .onChange(of: bookVM.books.podcastSourceIDs, initial: true) { _, bookIDs in
+            model.brief.clearMissingBook(in: bookIDs)
+        }
     }
 }
 
@@ -36,8 +39,7 @@ private struct PodcastSourceSection: View {
     @Environment(\.voqoraTheme) private var theme
 
     private var sourceBooks: [Audiobook] {
-        bookVM.books
-            .filter { !$0.isPodcast }
+        bookVM.books.podcastSources
             .sorted { $0.displayTitle.localizedCaseInsensitiveCompare($1.displayTitle) == .orderedAscending }
     }
 
@@ -288,6 +290,7 @@ private struct PodcastSummaryCard: View {
 
     @EnvironmentObject var vm: DashboardViewModel
     @EnvironmentObject var studio: StudioViewModel
+    @EnvironmentObject var bookVM: AudiobookViewModel
     @EnvironmentObject var providers: LLMProviderStore
     @Environment(\.voqoraTheme) private var theme
 
@@ -300,6 +303,7 @@ private struct PodcastSummaryCard: View {
     }
 
     var body: some View {
+        let issues = model.issues(blends: studio.blends)
         SummaryCard {
             VStack(alignment: .leading, spacing: 4) {
                 Text(brief.title.isEmpty ? "Untitled podcast" : brief.title)
@@ -314,7 +318,7 @@ private struct PodcastSummaryCard: View {
             statRow("Hosts", brief.hosts.map(\.name).joined(separator: ", "), systemImage: "person.2")
             statRow("Written by", providers.activeProvider?.displayName ?? "No provider", systemImage: "sparkles")
             if hasProvider {
-                generator
+                generator(issues: issues)
             } else {
                 providerPrompt
             }
@@ -322,7 +326,7 @@ private struct PodcastSummaryCard: View {
     }
 
     @ViewBuilder
-    private var generator: some View {
+    private func generator(issues: [PodcastBriefIssue]) -> some View {
         if model.isGenerating {
             HStack(spacing: Theme.Space.item) {
                 ProgressView().controlSize(.small)
@@ -340,12 +344,13 @@ private struct PodcastSummaryCard: View {
                 .buttonStyle(.voqoraOutlined)
                 .frame(maxWidth: .infinity)
         } else {
-            if case let .failed(message) = model.state, !showsIssueList {
+            if case let .failed(message) = model.state, !showsIssueList(issues) {
                 SettingsNoticeRow(text: message, kind: .danger)
             }
-            issueList
+            issueList(issues: issues)
             Button("Generate Script") {
                 studio.previewer.stop()
+                model.brief.clearMissingBook(in: bookVM.books.podcastSourceIDs)
                 model.generate(blends: studio.blends)
             }
             .buttonStyle(.voqoraFilled)
@@ -358,14 +363,13 @@ private struct PodcastSummaryCard: View {
         }
     }
 
-    private var showsIssueList: Bool {
-        model.showsIssues && !model.issues(blends: studio.blends).isEmpty
+    private func showsIssueList(_ issues: [PodcastBriefIssue]) -> Bool {
+        model.showsIssues && !issues.isEmpty
     }
 
     @ViewBuilder
-    private var issueList: some View {
-        let issues = model.issues(blends: studio.blends)
-        if showsIssueList {
+    private func issueList(issues: [PodcastBriefIssue]) -> some View {
+        if showsIssueList(issues) {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(issues, id: \.self) { issue in
                     Label(issue.message, systemImage: "exclamationmark.circle")

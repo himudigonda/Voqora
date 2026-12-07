@@ -5,7 +5,7 @@ struct HomeThisWeek: View {
     @EnvironmentObject var stats: UsageStatsStore
 
     var body: some View {
-        let data = StatsAggregates.make(ledger: stats.ledger, range: .week, now: Date(), calendar: stats.calendar)
+        let data = stats.aggregates(for: .week)
         if data.lifetime.hasActivity {
             let current = data.current
             VStack(alignment: .leading, spacing: Theme.Space.item) {

@@ -31,6 +31,8 @@ final class PodcastScriptEditor: ObservableObject, Identifiable {
         didSet {
             guard script != oldValue else { return }
             hasUnsavedChanges = true
+            awaitedRevision = nil
+            issues = PodcastScriptValidator.issues(in: script)
             if case .failed = renderState {
                 renderState = .idle
             }
@@ -40,13 +42,17 @@ final class PodcastScriptEditor: ObservableObject, Identifiable {
 
     @Published private(set) var renderState: RenderState = .idle
     @Published private(set) var hasUnsavedChanges = false
+    @Published private(set) var storageError: String?
     @Published var notice: String?
+    private(set) var issues: [PodcastScriptIssue]
 
     private let store: StudioDraftStore
     private let service: PodcastServing
     private let library: StudioLibraryHooks
     private let autosaveDelay: UInt64
     private var autosaveTask: Task<Void, Never>?
+    private var awaitedRevision: Int?
+    private var subscriptions: Set<AnyCancellable> = []
 
     init(
         draft: PodcastDraft,
@@ -58,14 +64,17 @@ final class PodcastScriptEditor: ObservableObject, Identifiable {
         id = draft.id
         basedOnBookID = draft.basedOnBookID
         script = draft.script
+        issues = PodcastScriptValidator.issues(in: draft.script)
         self.store = store
         self.service = service
         self.library = library
         autosaveDelay = autosaveDelayNanoseconds ?? Self.autosaveDelayNanoseconds
-    }
-
-    var issues: [PodcastScriptIssue] {
-        PodcastScriptValidator.issues(in: script)
+        store.$persistedRevision
+            .sink { [weak self] persisted in self?.storeDidPersist(upTo: persisted) }
+            .store(in: &subscriptions)
+        store.$persistenceError
+            .sink { [weak self] error in self?.storageError = error }
+            .store(in: &subscriptions)
     }
 
     var canRender: Bool {
@@ -117,12 +126,6 @@ final class PodcastScriptEditor: ObservableObject, Identifiable {
         script.turns.removeAll { $0.id == turnID }
     }
 
-    func moveTurns(fromOffsets source: IndexSet, toOffset destination: Int) {
-        var turns = script.turns
-        turns.move(fromOffsets: source, toOffset: destination)
-        script.turns = turns
-    }
-
     func moveTurn(_ turnID: PodcastTurn.ID, by offset: Int) {
         guard let index = script.turns.firstIndex(where: { $0.id == turnID }) else { return }
         let target = index + offset
@@ -135,15 +138,11 @@ final class PodcastScriptEditor: ObservableObject, Identifiable {
         script.turns[index].section = title
     }
 
-    @discardableResult
-    func save() -> Bool {
+    func save() {
         autosaveTask?.cancel()
         autosaveTask = nil
-        let saved = store.save(PodcastDraft(id: id, script: script, updatedAt: Date(), basedOnBookID: basedOnBookID))
-        if saved {
-            hasUnsavedChanges = false
-        }
-        return saved
+        store.save(currentDraft)
+        awaitedRevision = store.revision
     }
 
     func render() async {
@@ -177,10 +176,14 @@ final class PodcastScriptEditor: ObservableObject, Identifiable {
         }
     }
 
-    func dismissRenderResult() {
-        if renderState != .rendering {
-            renderState = .idle
-        }
+    private var currentDraft: PodcastDraft {
+        PodcastDraft(id: id, script: script, updatedAt: Date(), basedOnBookID: basedOnBookID)
+    }
+
+    private func storeDidPersist(upTo persisted: Int) {
+        guard let target = awaitedRevision, persisted >= target else { return }
+        awaitedRevision = nil
+        hasUnsavedChanges = false
     }
 
     private func nextSpeaker(after position: Int?) -> String {
@@ -206,7 +209,7 @@ final class PodcastScriptEditor: ObservableObject, Identifiable {
 
     private func stageAutosave() {
         autosaveTask = nil
-        store.autosave(PodcastDraft(id: id, script: script, updatedAt: Date(), basedOnBookID: basedOnBookID))
-        hasUnsavedChanges = false
+        store.autosave(currentDraft)
+        awaitedRevision = store.revision
     }
 }

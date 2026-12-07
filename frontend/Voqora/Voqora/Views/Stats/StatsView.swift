@@ -62,7 +62,7 @@ struct StatsView: View {
 
     var body: some View {
         let theme = StatsTheme(base: baseTheme)
-        let data = StatsAggregates.make(ledger: stats.ledger, range: range, now: Date(), calendar: stats.calendar)
+        let data = stats.aggregates(for: range)
         let context = StatsContext(data: data, theme: theme, calendar: stats.calendar, books: bookInfo(), library: LibraryStats(books: bookVM.books))
         PageScaffold(
             title: "Stats",
@@ -138,7 +138,7 @@ struct StatsView: View {
             message: "Listen to selected text, dictate a note, or create an audiobook, and Voqora will chart your time saved, favorite voices, streaks, and more.",
             action: EmptyStateAction(title: "Hear a Sample") {
                 vm.selectedTab = TabKey.home
-                Task { await vm.speak(text: OnboardingCopy.sampleText) }
+                Task { await SpeechSource.$current.withValue(.sample) { await vm.speak(text: OnboardingCopy.sampleText) } }
             }
         )
     }
@@ -148,7 +148,7 @@ struct StatsView: View {
             Image(systemName: "lock.fill")
                 .font(.system(size: 11))
                 .accessibilityHidden(true)
-            Text("Stats are counted on this Mac and never leave it. Analytics settings don't affect them.")
+            Text("Stats are counted on this Mac. With analytics on, only a daily total is shared, never your text.")
                 .font(vm.font(.bodySmall))
         }
         .foregroundStyle(theme.tertiaryText)

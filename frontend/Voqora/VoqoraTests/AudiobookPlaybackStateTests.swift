@@ -420,19 +420,92 @@ final class AudiobookPlaybackStateTests: XCTestCase {
         UserDefaults.standard.set(42.0, forKey: bookPosKeyA)
         UserDefaults.standard.set(7.0, forKey: bookPosKeyB)
 
+        audio.duration = 600
         audio.completedSessionID = "t10-book-a"
         viewModel.nowPlaying = makeBook(bookID: "t10-book-b")
 
         audio.playbackCompleted = true
 
-        XCTAssertNil(
-            UserDefaults.standard.object(forKey: bookPosKeyA),
-            "the session that actually completed (A) must have its resume position cleared"
+        XCTAssertEqual(
+            UserDefaults.standard.double(forKey: bookPosKeyA), 600,
+            "the session that actually completed (A) must be stored as finished at its full duration"
         )
         XCTAssertEqual(
             UserDefaults.standard.double(forKey: bookPosKeyB), 7.0,
             "book B's resume position must be untouched -- it did not complete"
         )
+    }
+
+    func test_completionMarksTheBookFinishedAndClearsItAsLastPlayed() throws {
+        let suiteName = "AudiobookPlaybackStateTests.\(UUID().uuidString)"
+        let resumePoints = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        let audio = AudioService(startingEngine: false)
+        let viewModel = AudiobookViewModel(audio: audio, providers: StudioFixtures.providers(connected: false), resumePoints: resumePoints)
+        let book = makeBook(bookID: "finished-book", status: "done", totalAudioSeconds: 600)
+        viewModel.books = [book]
+        let previousLastPlayed = viewModel.lastPlayedBookID
+        viewModel.lastPlayedBookID = book.bookID
+        defer {
+            resumePoints.discardTestSuite(suiteName)
+            viewModel.lastPlayedBookID = previousLastPlayed
+        }
+        audio.duration = 600
+        audio.completedSessionID = book.bookID
+
+        audio.playbackCompleted = true
+
+        XCTAssertEqual(viewModel.lastPlayedBookID, "")
+        XCTAssertEqual(resumePoints.double(forKey: "bookPos_finished-book"), 600)
+        XCTAssertEqual(viewModel.listenedFraction(for: book), 1)
+        XCTAssertNil(viewModel.continueListeningBook, "a finished book must not be offered as Up next")
+    }
+
+    func test_continueListeningSkipsAFinishedLastPlayedBook() throws {
+        let suiteName = "AudiobookPlaybackStateTests.\(UUID().uuidString)"
+        let resumePoints = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        let viewModel = AudiobookViewModel(
+            audio: AudioService(startingEngine: false),
+            providers: StudioFixtures.providers(connected: false),
+            resumePoints: resumePoints
+        )
+        let finished = makeBook(bookID: "finished-book", status: "done", totalAudioSeconds: 600)
+        let started = makeBook(bookID: "started-book", status: "done", totalAudioSeconds: 600)
+        viewModel.books = [finished, started]
+        resumePoints.set(600, forKey: "bookPos_finished-book")
+        resumePoints.set(42, forKey: "bookPos_started-book")
+        let previousLastPlayed = viewModel.lastPlayedBookID
+        viewModel.lastPlayedBookID = finished.bookID
+        defer {
+            resumePoints.discardTestSuite(suiteName)
+            viewModel.lastPlayedBookID = previousLastPlayed
+        }
+
+        XCTAssertEqual(viewModel.continueListeningBook?.bookID, "started-book")
+    }
+
+    func test_stoppingWithinFiveSecondsOfTheEndKeepsTheBookFinished() throws {
+        let suiteName = "AudiobookPlaybackStateTests.\(UUID().uuidString)"
+        let resumePoints = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        let audio = AudioService(startingEngine: false)
+        let viewModel = AudiobookViewModel(audio: audio, providers: StudioFixtures.providers(connected: false), resumePoints: resumePoints)
+        let book = makeBook(bookID: "near-end-book", status: "done", totalAudioSeconds: 100)
+        defer { resumePoints.discardTestSuite(suiteName) }
+        viewModel.books = [book]
+        viewModel.nowPlaying = book
+        audio.duration = 100
+        audio.currentTime = 98
+
+        viewModel.stopPlayback()
+
+        XCTAssertEqual(resumePoints.double(forKey: "bookPos_near-end-book"), 100)
+        XCTAssertEqual(viewModel.listenedFraction(for: book), 1)
+    }
+
+    func test_resumingAFinishedBookStartsFromTheBeginning() {
+        XCTAssertEqual(AudiobookViewModel.resumeStart(savedSeconds: 600, totalSeconds: 600), 0)
+        XCTAssertEqual(AudiobookViewModel.resumeStart(savedSeconds: 590, totalSeconds: 600), 0)
+        XCTAssertEqual(AudiobookViewModel.resumeStart(savedSeconds: 300, totalSeconds: 600), 300)
+        XCTAssertEqual(AudiobookViewModel.resumeStart(savedSeconds: 1, totalSeconds: 600), 0)
     }
 
     func test_refresh_catchPath_setsLoadFailedFlag() async {

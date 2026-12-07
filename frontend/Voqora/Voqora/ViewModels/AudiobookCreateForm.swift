@@ -41,6 +41,7 @@ final class AudiobookCreateForm: ObservableObject {
     @Published private(set) var isCreating = false
 
     private var isConfigured = false
+    private var stagingTask: Task<Void, Never>?
 
     var narrationKey: NarrationKey {
         NarrationKey(voice: voice, speed: speed, pauseScale: pauseScale, delivery: delivery)
@@ -90,6 +91,8 @@ final class AudiobookCreateForm: ObservableObject {
     }
 
     func load(_ source: AudiobookCreateSource, library: AudiobookViewModel) {
+        stagingTask?.cancel()
+        stagingTask = nil
         reflect(source)
         let engine = SpeechEngineID.engine(forVoice: voice)
         let deliveryForBook = SpeechDelivery.deliverable(delivery, forVoice: voice) ?? SpeechDelivery()
@@ -99,18 +102,27 @@ final class AudiobookCreateForm: ObservableObject {
                 library.showToast("Voqora audiobooks support \(AudiobookImportStaging.supportedFormatsDescription) files.", kind: .info)
                 return
             }
-            do {
-                let staged = try AudiobookImportStaging.stageDocument(from: url)
-                library.presentEstimate(
-                    for: .document(staged),
-                    voice: voice,
-                    speed: speed,
-                    engine: engine,
-                    pauseScale: pauseScale,
-                    delivery: deliveryForBook
-                )
-            } catch {
-                library.showToast("Could not prepare that document: \(error.localizedDescription)", kind: .error)
+            let chosenVoice = voice
+            let chosenSpeed = speed
+            let chosenPauseScale = pauseScale
+            stagingTask = Task {
+                do {
+                    let staged = try await AudiobookImportStaging.stageDocumentInBackground(from: url)
+                    guard !Task.isCancelled else {
+                        AudiobookImportStaging.discard(staged)
+                        return
+                    }
+                    library.presentEstimate(
+                        for: .document(staged),
+                        voice: chosenVoice,
+                        speed: chosenSpeed,
+                        engine: engine,
+                        pauseScale: chosenPauseScale,
+                        delivery: deliveryForBook
+                    )
+                } catch {
+                    library.showToast("Could not prepare that document: \(error.localizedDescription)", kind: .error)
+                }
             }
         case let .link(url):
             library.presentEstimate(
@@ -161,6 +173,8 @@ final class AudiobookCreateForm: ObservableObject {
     }
 
     func replaceSource(library: AudiobookViewModel) {
+        stagingTask?.cancel()
+        stagingTask = nil
         library.cancelUpload()
         titleDraft = ""
         linkProblem = nil

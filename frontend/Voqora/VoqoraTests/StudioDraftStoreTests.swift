@@ -16,15 +16,20 @@ final class StudioDraftStoreTests: XCTestCase {
         super.tearDown()
     }
 
-    func test_savedDraftsReloadNewestFirst() {
+    private func settle(_ store: StudioDraftStore) async {
+        await StudioFixtures.waitUntil { store.persistedRevision == store.revision }
+    }
+
+    func test_savedDraftsReloadNewestFirst() async {
         let store = StudioDraftStore(storageURL: url)
         let older = PodcastDraft(script: StudioFixtures.script(), updatedAt: Date(timeIntervalSince1970: 1000))
         var newerScript = StudioFixtures.script(turns: 3)
         newerScript.title = "Second"
         let newer = PodcastDraft(script: newerScript, updatedAt: Date(timeIntervalSince1970: 2000), basedOnBookID: "book-1")
 
-        XCTAssertTrue(store.save(older))
-        XCTAssertTrue(store.save(newer))
+        store.save(older)
+        store.save(newer)
+        await settle(store)
         let reloaded = StudioDraftStore(storageURL: url)
 
         XCTAssertEqual(reloaded.drafts.map(\.id), [newer.id, older.id])
@@ -34,21 +39,22 @@ final class StudioDraftStoreTests: XCTestCase {
         XCTAssertNil(reloaded.persistenceError)
     }
 
-    func test_savingMoreThanAHundredScriptsKeepsEveryOne() {
+    func test_savingMoreThanAHundredScriptsKeepsEveryOne() async {
         let store = StudioDraftStore(storageURL: url)
         let oldest = PodcastDraft(script: StudioFixtures.script(), updatedAt: Date(timeIntervalSince1970: 0))
-        XCTAssertTrue(store.save(oldest))
+        store.save(oldest)
 
         for index in 1 ... 100 {
             store.save(PodcastDraft(script: StudioFixtures.script(), updatedAt: Date(timeIntervalSince1970: Double(index))))
         }
+        await settle(store)
 
         let reloaded = StudioDraftStore(storageURL: url)
         XCTAssertEqual(reloaded.drafts.count, 101)
         XCTAssertNotNil(reloaded.draft(withID: oldest.id))
     }
 
-    func test_savingAgainReplacesTheDraft() {
+    func test_savingAgainReplacesTheDraft() async {
         let store = StudioDraftStore(storageURL: url)
         var draft = PodcastDraft(script: StudioFixtures.script())
         store.save(draft)
@@ -56,17 +62,19 @@ final class StudioDraftStoreTests: XCTestCase {
         draft.updatedAt = Date()
 
         store.save(draft)
+        await settle(store)
 
         XCTAssertEqual(store.drafts.count, 1)
         XCTAssertEqual(StudioDraftStore(storageURL: url).draft(withID: draft.id)?.script.title, "Renamed")
     }
 
-    func test_deleteRemovesTheDraftFromDisk() {
+    func test_deleteRemovesTheDraftFromDisk() async {
         let store = StudioDraftStore(storageURL: url)
         let draft = PodcastDraft(script: StudioFixtures.script())
         store.save(draft)
 
         store.delete(draft.id)
+        await settle(store)
 
         XCTAssertTrue(store.drafts.isEmpty)
         XCTAssertTrue(StudioDraftStore(storageURL: url).drafts.isEmpty)
@@ -85,10 +93,11 @@ final class StudioDraftStoreTests: XCTestCase {
         XCTAssertTrue(siblings.contains { $0.contains("unreadable") })
     }
 
-    func test_corruptEntriesAreSkipped() throws {
+    func test_corruptEntriesAreSkipped() async throws {
         let store = StudioDraftStore(storageURL: url)
         let draft = PodcastDraft(script: StudioFixtures.script())
         store.save(draft)
+        await settle(store)
         var object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
         var drafts = try XCTUnwrap(object["drafts"] as? [Any])
         drafts.append(["id": "nope"])
@@ -101,20 +110,48 @@ final class StudioDraftStoreTests: XCTestCase {
         XCTAssertNil(reloaded.persistenceError)
     }
 
-    func test_unwritableLocationReportsError() throws {
+    func test_unwritableLocationReportsError() async throws {
         let blocker = url.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: blocker.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("file".utf8).write(to: blocker)
         let store = StudioDraftStore(storageURL: url)
 
-        XCTAssertFalse(store.save(PodcastDraft(script: StudioFixtures.script())))
+        store.save(PodcastDraft(script: StudioFixtures.script()))
+        await StudioFixtures.waitUntil { store.persistenceError != nil }
+
         XCTAssertNotNil(store.persistenceError)
         try? FileManager.default.removeItem(at: blocker)
     }
 
-    func test_eraseAllClearsMemoryAndFileAndIsIdempotent() throws {
+    func test_retryPersistenceWritesOnceTheLocationIsWritable() async throws {
+        let blocker = url.deletingLastPathComponent()
+        try Data("file".utf8).write(to: blocker)
+        let store = StudioDraftStore(storageURL: url)
+        let draft = PodcastDraft(script: StudioFixtures.script())
+        store.save(draft)
+        await StudioFixtures.waitUntil { store.persistenceError != nil }
+        try FileManager.default.removeItem(at: blocker)
+
+        store.retryPersistence()
+        await StudioFixtures.waitUntil { store.persistenceError == nil && store.persistedRevision == store.revision }
+
+        XCTAssertNil(store.persistenceError)
+        XCTAssertEqual(StudioDraftStore(storageURL: url).draft(withID: draft.id)?.id, draft.id)
+    }
+
+    func test_fileWriterNeverReplacesNewerDataWithAnOlderWrite() throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let writer = DraftFileWriter(url: url)
+
+        try writer.write(Data("newer".utf8), revision: 2)
+        try writer.write(Data("older".utf8), revision: 1)
+
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "newer")
+    }
+
+    func test_eraseAllClearsMemoryAndFileAndIsIdempotent() async throws {
         let store = StudioDraftStore(storageURL: url)
         store.save(PodcastDraft(script: StudioFixtures.script()))
+        await settle(store)
         XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
 
         try store.eraseAll()
@@ -181,13 +218,14 @@ final class StudioDraftStoreTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
     }
 
-    func test_explicitSaveFlushesEarlierAutosavesToo() {
+    func test_explicitSaveFlushesEarlierAutosavesToo() async {
         let store = StudioDraftStore(storageURL: url, writeDelayNanoseconds: 60_000_000_000)
         let first = PodcastDraft(script: StudioFixtures.script(), updatedAt: Date(timeIntervalSince1970: 1000))
         let second = PodcastDraft(script: StudioFixtures.script(), updatedAt: Date(timeIntervalSince1970: 2000))
         store.autosave(first)
 
-        XCTAssertTrue(store.save(second))
+        store.save(second)
+        await settle(store)
 
         XCTAssertEqual(StudioDraftStore(storageURL: url).drafts.map(\.id), [second.id, first.id])
     }

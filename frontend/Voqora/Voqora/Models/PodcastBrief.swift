@@ -168,6 +168,11 @@ struct PodcastBrief: Equatable {
         hosts.remove(at: index)
     }
 
+    mutating func clearMissingBook(in libraryBookIDs: Set<String>) {
+        guard let bookID, !libraryBookIDs.contains(bookID) else { return }
+        self.bookID = nil
+    }
+
     private func sourceIssues() -> [PodcastBriefIssue] {
         switch sourceKind {
         case .library:
@@ -180,5 +185,15 @@ struct PodcastBrief: Equatable {
             let length = PodcastLimits.length(of: trimmed)
             return length > PodcastLimits.sourceCharacters ? [.textTooLong(length: length)] : []
         }
+    }
+}
+
+extension Collection<Audiobook> {
+    var podcastSources: [Audiobook] {
+        filter { !$0.isPodcast }
+    }
+
+    var podcastSourceIDs: Set<String> {
+        Set(podcastSources.map(\.bookID))
     }
 }

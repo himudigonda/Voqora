@@ -13,6 +13,7 @@ final class HistoryManagerTests: XCTestCase {
         writer.log(text: "A saved Voqora clip", voice: "af_bella")
         let savedEntry = try XCTUnwrap(writer.history.first)
         writer.toggleFavorite(entry: savedEntry)
+        writer.flush()
 
         let reader = HistoryManager(storageURL: storageURL)
         let restoredEntry = try XCTUnwrap(reader.history.first)
@@ -30,6 +31,10 @@ final class HistoryManagerTests: XCTestCase {
 
         let history = HistoryManager(storageURL: directoryURL)
         history.log(text: "This cannot be written over a directory", voice: "af_bella")
+        history.flush()
+        let reported = expectation(description: "write failure reported on main")
+        DispatchQueue.main.async { reported.fulfill() }
+        wait(for: [reported], timeout: 2)
 
         XCTAssertNotNil(history.persistenceError)
     }
@@ -42,6 +47,7 @@ final class HistoryManagerTests: XCTestCase {
 
         let history = HistoryManager(storageURL: storageURL)
         history.log(text: "A private clip", voice: "af_bella")
+        history.flush()
         XCTAssertTrue(FileManager.default.fileExists(atPath: storageURL.path))
 
         try history.eraseAll()
@@ -71,6 +77,15 @@ final class HistoryManagerTests: XCTestCase {
         old.isFavorite = true
         let entries = [HistoryEntry(text: "a", voice: "v"), HistoryEntry(text: "b", voice: "v"), old, HistoryEntry(text: "c", voice: "v")]
         XCTAssertEqual(HistoryManager.trimmed(entries, keepingRecent: 2).map(\.text), ["a", "b", "starred"])
+    }
+
+    func test_starredEntriesAreCappedAndTheOldestStarredIsDropped() {
+        let entries = (0 ..< HistoryManager.starredEntryLimit + 1).map { index in
+            HistoryEntry(text: "starred \(index)", voice: "af_bella", isFavorite: true)
+        }
+        let trimmed = HistoryManager.trimmed(entries, keepingRecent: HistoryManager.recentEntryLimit)
+        XCTAssertEqual(trimmed.count, HistoryManager.starredEntryLimit)
+        XCTAssertEqual(trimmed.last?.text, "starred \(HistoryManager.starredEntryLimit - 1)")
     }
 
     func test_unknownFieldsAndOneBadEntryDoNotLoseTheRestOfHistory() throws {

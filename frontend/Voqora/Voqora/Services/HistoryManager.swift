@@ -14,6 +14,10 @@ class HistoryManager: ObservableObject {
 
     private let storageURL: URL
     static let recentEntryLimit = 500
+    static let starredEntryLimit = 1000
+    private static let writeQueue = DispatchQueue(label: "com.himudigonda.Voqora.history-writes", qos: .utility)
+    private static let saveFailure = "History could not be saved. Your current session is still available."
+    private var saveRevision = 0
 
     private struct LossyEntry: Decodable {
         let entry: HistoryEntry?
@@ -50,6 +54,8 @@ class HistoryManager: ObservableObject {
 
     func eraseAll() throws {
         history.removeAll()
+        saveRevision += 1
+        flush()
         persistenceError = nil
         guard FileManager.default.fileExists(atPath: storageURL.path) else { return }
         try FileManager.default.removeItem(at: storageURL)
@@ -71,21 +77,37 @@ class HistoryManager: ObservableObject {
         saveHistory()
     }
 
+    func flush() {
+        Self.writeQueue.sync {}
+    }
+
     private func saveHistory() {
+        saveRevision += 1
+        let revision = saveRevision
+        let data: Data
         do {
-            let encoded = try JSONEncoder().encode(history)
-            try encoded.write(to: storageURL, options: .atomic)
-            persistenceError = nil
+            data = try JSONEncoder().encode(history)
         } catch {
-            persistenceError = "History could not be saved. Your current session is still available."
+            persistenceError = Self.saveFailure
+            return
+        }
+        let url = storageURL
+        Self.writeQueue.async { [weak self] in
+            let failed = (try? data.write(to: url, options: .atomic)) == nil
+            DispatchQueue.main.async {
+                guard let self, self.saveRevision == revision else { return }
+                self.persistenceError = failed ? Self.saveFailure : nil
+            }
         }
     }
 
-    static func trimmed(_ entries: [HistoryEntry], keepingRecent limit: Int) -> [HistoryEntry] {
+    static func trimmed(_ entries: [HistoryEntry], keepingRecent limit: Int, keepingStarred starredLimit: Int = starredEntryLimit) -> [HistoryEntry] {
         var recent = 0
+        var starred = 0
         return entries.filter { entry in
             if entry.isFavorite {
-                return true
+                starred += 1
+                return starred <= starredLimit
             }
             recent += 1
             return recent <= limit

@@ -2,7 +2,7 @@ import Foundation
 import UniformTypeIdentifiers
 
 enum AudiobookImportStaging {
-    static let directoryPrefix = "VoqoraImport-"
+    nonisolated static let directoryPrefix = "VoqoraImport-"
 
     nonisolated static let supportedExtensions: Set<String> = ["pdf", "epub", "txt", "docx", "md", "html", "htm"]
     nonisolated static let supportedFormatsDescription = "PDF, EPUB, Word, HTML, text, and Markdown"
@@ -21,7 +21,7 @@ enum AudiobookImportStaging {
         }
     }
 
-    enum StagingError: LocalizedError {
+    nonisolated enum StagingError: LocalizedError {
         case unsupportedFile
 
         var errorDescription: String? {
@@ -49,7 +49,16 @@ enum AudiobookImportStaging {
         return words.isEmpty ? name : words.joined(separator: " ")
     }
 
-    static func stageDocument(
+    nonisolated static func stageDocumentInBackground(
+        from sourceURL: URL,
+        in root: URL = FileManager.default.temporaryDirectory
+    ) async throws -> URL {
+        try await Task.detached(priority: .userInitiated) {
+            try stageDocument(from: sourceURL, in: root)
+        }.value
+    }
+
+    nonisolated static func stageDocument(
         from sourceURL: URL,
         in root: URL = FileManager.default.temporaryDirectory,
         fileManager: FileManager = .default

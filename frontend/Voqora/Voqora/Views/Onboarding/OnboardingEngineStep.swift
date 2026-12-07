@@ -44,7 +44,11 @@ struct OnboardingEngineStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.card) {
             OnboardingCallout(systemImage: "bolt.fill", text: SharedSettingsCopy.engineRecommendation)
-            if store.engines.isEmpty {
+            if store.engines.isEmpty, case let .failed(message) = store.state {
+                SettingsNoticeRow(text: message, kind: .danger, actionTitle: "Try Again", action: {
+                    Task { await store.refresh() }
+                })
+            } else if store.engines.isEmpty {
                 VoqoraCard {
                     HStack(spacing: Theme.Space.item) {
                         if vm.isBackendOnline {

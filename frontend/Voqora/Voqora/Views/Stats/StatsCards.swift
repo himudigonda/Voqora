@@ -1,15 +1,5 @@
 import SwiftUI
 
-nonisolated struct StatsSpanKey: LayoutValueKey {
-    static let defaultValue = 1
-}
-
-extension View {
-    func statsSpan(_ columns: Int) -> some View {
-        layoutValue(key: StatsSpanKey.self, value: columns)
-    }
-}
-
 struct AdaptiveGrid: Layout {
     var minColumnWidth: CGFloat = 380
     var spacing: CGFloat = Theme.Space.card
@@ -35,30 +25,13 @@ struct AdaptiveGrid: Layout {
         let count = columns(for: width, count: subviews.count)
         let columnWidth = (width - spacing * CGFloat(count - 1)) / CGFloat(count)
         var result = Arrangement()
-        var rows: [[(index: Int, span: Int)]] = [[]]
-        var used = 0
-        for (index, subview) in subviews.enumerated() {
-            let span = max(1, min(count, subview[StatsSpanKey.self]))
-            if used + span > count {
-                rows.append([])
-                used = 0
-            }
-            rows[rows.count - 1].append((index, span))
-            used += span
-        }
-        var y: CGFloat = 0
         result.frames = Array(repeating: .zero, count: subviews.count)
-        for row in rows where !row.isEmpty {
-            let sizes = row.map { item -> CGSize in
-                let itemWidth = columnWidth * CGFloat(item.span) + spacing * CGFloat(item.span - 1)
-                return subviews[item.index].sizeThatFits(ProposedViewSize(width: itemWidth, height: nil))
-            }
-            let rowHeight = sizes.map(\.height).max() ?? 0
-            var x: CGFloat = 0
-            for item in row {
-                let itemWidth = columnWidth * CGFloat(item.span) + spacing * CGFloat(item.span - 1)
-                result.frames[item.index] = CGRect(x: x, y: y, width: itemWidth, height: rowHeight)
-                x += itemWidth + spacing
+        var y: CGFloat = 0
+        for start in stride(from: 0, to: subviews.count, by: count) {
+            let row = start ..< min(start + count, subviews.count)
+            let rowHeight = row.map { subviews[$0].sizeThatFits(ProposedViewSize(width: columnWidth, height: nil)).height }.max() ?? 0
+            for (column, index) in row.enumerated() {
+                result.frames[index] = CGRect(x: CGFloat(column) * (columnWidth + spacing), y: y, width: columnWidth, height: rowHeight)
             }
             y += rowHeight + spacing
         }

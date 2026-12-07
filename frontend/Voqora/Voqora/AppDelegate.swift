@@ -3,6 +3,7 @@ import AppKit
 class AppDelegate: NSObject, NSApplicationDelegate {
     var stopOwnedBackend: (() -> Void)?
     var flushStudioDrafts: (() -> Void)?
+    var flushHistory: (() -> Void)?
     var flushDictation: (() -> Void)?
     var servicesProvider: NSObject?
 
@@ -121,6 +122,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_: Notification) {
         flushStudioDrafts?()
+        flushHistory?()
         flushDictation?()
         stopOwnedBackend?()
         UsageStatsStore.shared.commitListening()

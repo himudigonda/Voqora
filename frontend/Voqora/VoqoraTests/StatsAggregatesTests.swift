@@ -77,6 +77,7 @@ final class StatsAggregatesTests: XCTestCase {
         ledger.recordSpeech(pair.0, run: pair.1, at: date(5), calendar: calendar)
         let week = StatsAggregates.make(ledger: ledger, range: .week, now: date(15), calendar: calendar)
         XCTAssertEqual(week.change { Double($0.speechCount) } ?? 0, 2, accuracy: 0.0001)
+        XCTAssertEqual(StatsAggregates.change(660, 30), 21)
         let empty = StatsAggregates.make(ledger: UsageLedger(), range: .week, now: date(15), calendar: calendar)
         XCTAssertNil(empty.change { Double($0.speechCount) })
     }
@@ -179,7 +180,7 @@ final class StatsAggregatesTests: XCTestCase {
         var ledger = UsageLedger()
         ledger.recordListening(bookID: "b", seconds: 6000, at: date(14), calendar: calendar)
         ledger.recordListening(bookID: "b", seconds: 60, at: date(13), calendar: calendar)
-        let grid = Contributions.make(ledger: ledger, weeks: 26, now: date(15), calendar: calendar)
+        let grid = StatsAggregates.make(ledger: ledger, range: .week, now: date(15), calendar: calendar).contributions
         XCTAssertEqual(grid.cells.count, 26 * 7)
         XCTAssertEqual(grid.cells.first { $0.date == calendar.startOfDay(for: date(14)) }?.level, 4)
         XCTAssertEqual(grid.cells.first { $0.date == calendar.startOfDay(for: date(13)) }?.level, 1)
@@ -287,15 +288,6 @@ final class StatsAggregatesTests: XCTestCase {
         let aggregates = StatsAggregates.make(ledger: ledger, range: .week, now: date(15), calendar: calendar)
         XCTAssertEqual(aggregates.currentStreak, 3)
         XCTAssertEqual(aggregates.recentWeek, [false, false, false, false, true, true, true])
-    }
-
-    func test_summaryNowCountsDictationAndAIAsActivity() {
-        var ledger = UsageLedger()
-        ledger.recordDictation(dictation(words: 5, seconds: 2), at: date(15), calendar: calendar)
-        let summary = UsageSummary.make(ledger: ledger, range: .quarter, now: date(15), calendar: calendar)
-        XCTAssertFalse(summary.isEmpty)
-        XCTAssertEqual(summary.totals.dictationWords, 5)
-        XCTAssertEqual(summary.series.count, 90)
     }
 
     func test_legacyDaySplitsMergedHoursByTimeShare() {

@@ -187,6 +187,9 @@ private struct DictationLocalEngineRow: View {
         do {
             try models.remove()
             removalFailure = nil
+            if selection.localModel == models.model {
+                selection = .apple
+            }
         } catch {
             removalFailure = "Couldn't remove the model. \(error.localizedDescription)"
         }

@@ -287,9 +287,10 @@ final class StudioViewModelTests: XCTestCase {
         XCTAssertEqual(StudioDraftStore(storageURL: url).draft(withID: editor.id)?.script.title, "Before Quit")
     }
 
-    func test_eraseAllDraftsClosesTheEditorAndRemovesTheFile() throws {
+    func test_eraseAllDraftsClosesTheEditorAndRemovesTheFile() async throws {
         let studio = makeStudio()
         studio.startBlankScript()
+        await StudioFixtures.waitUntil { FileManager.default.fileExists(atPath: url.path) }
         XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
 
         try studio.eraseAllDrafts()
@@ -297,6 +298,34 @@ final class StudioViewModelTests: XCTestCase {
         XCTAssertNil(studio.editor)
         XCTAssertTrue(studio.drafts.drafts.isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    func test_parkedEditorIsReleasedOnceItsRenderFinishes() async {
+        service.holdsRender = true
+        service.renderResult = .success(StudioFixtures.receipt())
+        let studio = makeStudio()
+        studio.open(PodcastDraft(script: StudioFixtures.script()))
+        weak var parked = studio.editor
+        let render = Task { await studio.editor?.render() }
+        await StudioFixtures.waitUntil { parked?.renderState == .rendering }
+
+        studio.closeEditor()
+        service.holdsRender = false
+        await render.value
+
+        XCTAssertNil(parked)
+    }
+
+    func test_audiobookFormIsOwnedByTheStudioAndKeepsItsDraft() {
+        let studio = makeStudio()
+        studio.audiobookForm.sourceTab = .text
+        studio.audiobookForm.pasteText = "A passage that is long enough to narrate."
+
+        studio.startBlankScript()
+        studio.closeEditor()
+
+        XCTAssertEqual(studio.audiobookForm.sourceTab, .text)
+        XCTAssertEqual(studio.audiobookForm.pasteText, "A passage that is long enough to narrate.")
     }
 
     func test_deletingTheOpenDraftClosesTheEditor() throws {

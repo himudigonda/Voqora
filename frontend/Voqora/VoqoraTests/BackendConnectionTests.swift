@@ -43,4 +43,11 @@ final class BackendConnectionTests: XCTestCase {
             request.value(forHTTPHeaderField: "X-Voqora-IPC-Token"), second.token
         )
     }
+
+    func testCoverFetchRetriesServerErrorsButNotClientErrors() {
+        XCTAssertFalse(BackendImageRetry.isRetryable(statusCode: 404))
+        XCTAssertFalse(BackendImageRetry.isRetryable(statusCode: 400))
+        XCTAssertTrue(BackendImageRetry.isRetryable(statusCode: 500))
+        XCTAssertTrue(BackendImageRetry.isRetryable(statusCode: 503))
+    }
 }
