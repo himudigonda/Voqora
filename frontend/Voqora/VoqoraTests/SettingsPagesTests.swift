@@ -19,8 +19,30 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertEqual(SettingsTab.permissions.symbol, "lock.shield")
         XCTAssertEqual(TabKey.settings(.permissions), SetupChecklist.permissionsTarget)
         XCTAssertEqual(TabKey.settingsTab(for: SetupChecklist.permissionsTarget), .permissions)
-        XCTAssertEqual(TabKey.title(for: "settings.permissions"), "Permissions")
+        XCTAssertEqual(TabKey.title(for: "settings.permissions"), "General")
         XCTAssertTrue(TabKey.all.contains("settings.permissions"))
+    }
+
+    func testRailListsEightHostsInOrder() {
+        XCTAssertEqual(SettingsTab.rail.map(\.title), [
+            "General", "Voices", "Reading Mode", "Dictation", "Engines", "Shortcuts", "AI & Integrations", "Privacy & Data",
+        ])
+    }
+
+    func testEveryTabMapsToARailHost() {
+        for tab in SettingsTab.allCases {
+            XCTAssertTrue(SettingsTab.rail.contains(tab.host), tab.title)
+            XCTAssertEqual(tab.host.host, tab.host, tab.title)
+        }
+    }
+
+    func testMergedDeepLinksResolveToTheirHost() {
+        XCTAssertEqual(SettingsTab.permissions.host, .general)
+        XCTAssertEqual(SettingsTab.appearance.host, .general)
+        XCTAssertEqual(SettingsTab.audiobooks.host, .speech)
+        XCTAssertEqual(SettingsTab.integrations.host, .ai)
+        XCTAssertEqual(TabKey.title(for: TabKey.settings(.integrations)), "AI & Integrations")
+        XCTAssertEqual(TabKey.settingsTab(for: TabKey.settings(.audiobooks)), .audiobooks)
     }
 
     func testPrivacyReplacesAdvanced() {
@@ -33,7 +55,7 @@ final class SettingsPagesTests: XCTestCase {
     func testEveryTabRoundTripsThroughRoutingKeys() {
         for tab in SettingsTab.allCases {
             XCTAssertEqual(TabKey.settingsTab(for: TabKey.settings(tab)), tab)
-            XCTAssertEqual(TabKey.title(for: TabKey.settings(tab)), tab.title)
+            XCTAssertEqual(TabKey.title(for: TabKey.settings(tab)), tab.host.title)
         }
     }
 

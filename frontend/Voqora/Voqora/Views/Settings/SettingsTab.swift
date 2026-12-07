@@ -18,18 +18,31 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         rawValue
     }
 
+    static var rail: [SettingsTab] {
+        allCases.filter { $0.host == $0 }
+    }
+
+    var host: SettingsTab {
+        switch self {
+        case .permissions, .appearance: .general
+        case .audiobooks: .speech
+        case .integrations: .ai
+        case .general, .speech, .reading, .dictation, .engines, .shortcuts, .ai, .privacy: self
+        }
+    }
+
     var title: String {
         switch self {
         case .general: "General"
         case .permissions: "Permissions"
         case .appearance: "Appearance"
-        case .speech: "Speech"
+        case .speech: "Voices"
         case .reading: "Reading Mode"
         case .audiobooks: "Audiobooks"
         case .dictation: "Dictation"
         case .engines: "Engines"
         case .shortcuts: "Shortcuts"
-        case .ai: "AI"
+        case .ai: "AI & Integrations"
         case .integrations: "Integrations"
         case .privacy: "Privacy & Data"
         }
@@ -54,16 +67,16 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 
     var summary: String {
         switch self {
-        case .general: "Startup, presence in the Dock and menu bar, updates and setup."
+        case .general: "Startup, updates and setup, plus appearance and macOS permissions."
         case .permissions: "What macOS lets Voqora do, and how to turn it on."
         case .appearance: "Theme, accent color, app icon and font."
-        case .speech: "Default voice, pace and how Voqora reads selections."
+        case .speech: "Voices for reading aloud, plus audiobook narration and export."
         case .reading: "How Reading Mode looks and scrolls."
         case .audiobooks: "Defaults for audiobooks you create."
         case .dictation: "Shortcut, language and what happens after you speak."
         case .engines: "Install and switch the speech engines that voice your audio."
         case .shortcuts: "Global keyboard shortcuts for reading and dictation."
-        case .ai: "Providers behind cleanup, summaries and translation."
+        case .ai: "AI providers for cleanup and summaries, plus connections to other apps."
         case .integrations: "Connect Voqora to other apps and services."
         case .privacy: "Analytics, diagnostics and your data."
         }
@@ -76,8 +89,8 @@ struct SettingsDetailView: View {
     var body: some View {
         CategoryRailHost(
             title: "Settings",
-            items: SettingsTab.allCases.map { CategoryRailItem(key: TabKey.settings($0), title: $0.title, symbol: $0.symbol) },
-            selectedKey: TabKey.settings(tab)
+            items: SettingsTab.rail.map { CategoryRailItem(key: TabKey.settings($0), title: $0.title, symbol: $0.symbol) },
+            selectedKey: TabKey.settings(tab.host)
         ) {
             page.id(tab)
         }
@@ -86,17 +99,13 @@ struct SettingsDetailView: View {
     @ViewBuilder
     private var page: some View {
         switch tab {
-        case .general: GeneralSettingsPage()
-        case .permissions: PermissionsSettingsPage()
-        case .appearance: AppearanceSettingsPage()
-        case .speech: SpeechSettingsPage()
+        case .general, .permissions, .appearance: GeneralSettingsPage(focus: tab)
+        case .speech, .audiobooks: SpeechSettingsPage(focus: tab)
         case .reading: ReadingSettingsPage()
-        case .audiobooks: AudiobooksSettingsPage()
         case .dictation: DictationSettingsPage()
         case .engines: EnginesSettingsPage()
         case .shortcuts: ShortcutsSettingsPage()
-        case .ai: AISettingsPage()
-        case .integrations: IntegrationsSettingsPage()
+        case .ai, .integrations: AISettingsPage(focus: tab)
         case .privacy: PrivacySettingsPage()
         }
     }

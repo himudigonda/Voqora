@@ -55,7 +55,7 @@ enum TabKey {
     static func title(for key: String?) -> String {
         guard let key = canonical(key) else { return PageHub.dashboard.title }
         if let tab = settingsTab(for: key) {
-            return tab.title
+            return tab.host.title
         }
         if let page = VoicesPage(tab: key) {
             return page.title

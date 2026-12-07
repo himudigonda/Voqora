@@ -2,31 +2,61 @@ import SwiftUI
 
 struct SettingsPage<Accessory: View, Content: View>: View {
     let tab: SettingsTab
+    let focus: SettingsTab?
     let accessory: Accessory
     let content: Content
 
     init(
         _ tab: SettingsTab,
+        focus: SettingsTab? = nil,
         @ViewBuilder accessory: () -> Accessory,
         @ViewBuilder content: () -> Content
     ) {
         self.tab = tab
+        self.focus = focus
         self.accessory = accessory()
         self.content = content()
     }
 
     var body: some View {
-        PageScaffold(title: tab.title, subtitle: tab.summary, accessory: { accessory }) {
-            VStack(alignment: .leading, spacing: Theme.Space.section) {
-                content
+        ScrollViewReader { proxy in
+            PageScaffold(title: tab.title, subtitle: tab.summary, accessory: { accessory }) {
+                VStack(alignment: .leading, spacing: Theme.Space.section) {
+                    content
+                }
+            }
+            .task(id: focus) {
+                guard let focus, focus != tab else { return }
+                proxy.scrollTo(focus, anchor: .top)
             }
         }
     }
 }
 
 extension SettingsPage where Accessory == EmptyView {
-    init(_ tab: SettingsTab, @ViewBuilder content: () -> Content) {
-        self.init(tab, accessory: { EmptyView() }, content: content)
+    init(_ tab: SettingsTab, focus: SettingsTab? = nil, @ViewBuilder content: () -> Content) {
+        self.init(tab, focus: focus, accessory: { EmptyView() }, content: content)
+    }
+}
+
+struct SettingsGroup<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: Content
+
+    @EnvironmentObject var vm: DashboardViewModel
+    @Environment(\.voqoraTheme) private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.item) {
+            Text(title)
+                .font(vm.font(.title))
+                .foregroundStyle(theme.onSurface)
+                .padding(.horizontal, 4)
+                .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: Theme.Space.section) {
+                content
+            }
+        }
     }
 }
 

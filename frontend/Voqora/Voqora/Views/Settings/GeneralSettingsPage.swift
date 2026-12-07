@@ -13,15 +13,25 @@ struct GeneralSettingsPage: View {
     @AppStorage(AppPresence.showMenuBarIconKey) private var showMenuBarIcon = true
     @AppStorage(AppPresence.hideFromDockKey) private var hideFromDock = false
 
+    var focus: SettingsTab?
+
     private var appVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
     }
 
     var body: some View {
-        SettingsPage(.general) {
+        SettingsPage(.general, focus: focus) {
             presenceSection
             updatesSection
             setupSection
+            SettingsGroup(title: "Appearance") {
+                AppearanceSettingsSections()
+            }
+            .id(SettingsTab.appearance)
+            SettingsGroup(title: "Permissions") {
+                PermissionsSettingsSections()
+            }
+            .id(SettingsTab.permissions)
         }
         .task {
             launchManager.refreshLoginItemStatus()
@@ -29,6 +39,7 @@ struct GeneralSettingsPage: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             launchManager.refreshLoginItemStatus()
+            Task { await permissions.refreshAll() }
         }
     }
 

@@ -1,13 +1,13 @@
 import SwiftUI
 
-struct AppearanceSettingsPage: View {
+struct AppearanceSettingsSections: View {
     @EnvironmentObject var vm: DashboardViewModel
 
     private static let fontOptions = ["Google Sans", "Poppins"]
     private static let systemFontOptions = ["System Rounded", "System Standard", "System Mono", "System Serif"]
 
     var body: some View {
-        SettingsPage(.appearance) {
+        VStack(alignment: .leading, spacing: Theme.Space.section) {
             AppearancePreviewCard()
             AppearanceLookSection()
             SettingsSection(title: "Font") {

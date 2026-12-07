@@ -1,9 +1,6 @@
-import AppKit
 import SwiftUI
 
-struct PermissionsSettingsPage: View {
-    @EnvironmentObject var permissions: PermissionsService
-
+struct PermissionsSettingsSections: View {
     private var requiredKinds: [PermissionKind] {
         PermissionKind.allCases.filter(\.isRequired)
     }
@@ -13,7 +10,7 @@ struct PermissionsSettingsPage: View {
     }
 
     var body: some View {
-        SettingsPage(.permissions) {
+        VStack(alignment: .leading, spacing: Theme.Space.section) {
             SettingsSection(
                 title: "Needed for the basics",
                 footer: "Without Accessibility, Voqora cannot read your selection or paste dictation. It copies to the clipboard instead."
@@ -26,10 +23,6 @@ struct PermissionsSettingsPage: View {
             ) {
                 ForEach(optionalKinds) { PermissionRow(kind: $0) }
             }
-        }
-        .task { await permissions.refreshAll() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            Task { await permissions.refreshAll() }
         }
     }
 }

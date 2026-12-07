@@ -2,32 +2,41 @@ import SwiftUI
 
 struct SpeechSettingsPage: View {
     @EnvironmentObject var vm: DashboardViewModel
+
+    var focus: SettingsTab?
+
     var body: some View {
-        SettingsPage(.speech) {
-            SpeakingVoiceSections(includesVolume: true)
-            SettingsSection(title: "Voices") {
-                SettingsNavigationRow(
-                    title: "Manage voices and pronunciations",
-                    detail: "Browse voices, build blends, and fix how words are spoken.",
-                    systemImage: "waveform.badge.mic"
-                ) {
-                    vm.selectedTab = VoicesPage.myVoices.tab
+        SettingsPage(.speech, focus: focus) {
+            SettingsGroup(title: "Reading aloud") {
+                SpeakingVoiceSections(includesVolume: true)
+                SettingsSection(title: "Voices") {
+                    SettingsNavigationRow(
+                        title: "Manage voices and pronunciations",
+                        detail: "Browse voices, build blends, and fix how words are spoken.",
+                        systemImage: "waveform.badge.mic"
+                    ) {
+                        vm.selectedTab = VoicesPage.myVoices.tab
+                    }
+                }
+                SettingsSection(title: "Audio environment") {
+                    SettingsSwitchRow(
+                        title: "Music Ducking",
+                        detail: "Lowers Music and Spotify while Voqora speaks, then restores their volume. macOS may ask for Automation permission.",
+                        systemImage: "music.note",
+                        isOn: $vm.enableDucking
+                    )
+                    SettingsSwitchRow(
+                        title: "Sanitize Links",
+                        detail: "Removes complex URLs and handles from spoken text.",
+                        systemImage: "link",
+                        isOn: $vm.cleanURLs
+                    )
                 }
             }
-            SettingsSection(title: "Audio environment") {
-                SettingsSwitchRow(
-                    title: "Music Ducking",
-                    detail: "Lowers Music and Spotify while Voqora speaks, then restores their volume. macOS may ask for Automation permission.",
-                    systemImage: "music.note",
-                    isOn: $vm.enableDucking
-                )
-                SettingsSwitchRow(
-                    title: "Sanitize Links",
-                    detail: "Removes complex URLs and handles from spoken text.",
-                    systemImage: "link",
-                    isOn: $vm.cleanURLs
-                )
+            SettingsGroup(title: "Audiobooks") {
+                AudiobookDefaultsSections()
             }
+            .id(SettingsTab.audiobooks)
         }
     }
 }

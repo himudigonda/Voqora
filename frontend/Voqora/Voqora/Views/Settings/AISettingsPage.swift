@@ -8,8 +8,10 @@ struct AISettingsPage: View {
     @State private var sheet: ProviderSheet?
     @State private var removalTarget: LLMProvider?
 
+    var focus: SettingsTab?
+
     var body: some View {
-        SettingsPage(.ai, accessory: {
+        SettingsPage(.ai, focus: focus, accessory: {
             Button {
                 sheet = .add
             } label: {
@@ -19,6 +21,10 @@ struct AISettingsPage: View {
         }, content: {
             AICleanupSettings(sheet: $sheet, removalTarget: $removalTarget)
             AIReadingSettings()
+            SettingsGroup(title: "Integrations") {
+                IntegrationsSettings()
+            }
+            .id(SettingsTab.integrations)
         })
         .sheet(item: $sheet) { sheet in
             Group {
