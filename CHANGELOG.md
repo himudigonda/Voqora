@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.1.14] - Internal build (unreleased) - 2026-12-07
+
+### Changed
+
+- Voice previews no longer appear in History
+- Stats show Recovered and Failed dictations as their own outcomes
+- The Reading settings popover fits shorter screens
+
+### Fixed
+
+- A dictation that failed after hearing words now counts those words in Stats
+- A dictation recovered after a crash is counted once
+- Quitting stops a backend that ignores the normal shutdown signal
+- A launch-at-login error stays visible instead of clearing itself
+- The daily usage ping catches up days the app was closed, never days with analytics off
+- Reading selected text from a frozen app no longer freezes Voqora
+
 ## [2.1.13] - Internal build (unreleased) - 2026-12-07
 
 ### Changed
