@@ -72,6 +72,7 @@ struct DictationDependencies {
     var frontmostApplication: () -> FrontmostApplication? = { nil }
     var sounds: any SoundPlaying = SilentSoundPlayer()
     var recovery: DictationRecoveryStore?
+    var recordRecovered: @MainActor (DictationTranscript) -> Void = { _ in }
     var localModelInstalled: @MainActor (LocalSpeechModel) -> Bool = { _ in false }
     var now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     var escapeKey: any EscapeKeyRegistering = InertEscapeKey()
@@ -87,6 +88,7 @@ struct DictationDependencies {
             frontmostApplication: { FrontmostApplication.current() },
             sounds: SoundPlayer.shared,
             recovery: DictationRecoveryStore(),
+            recordRecovered: { UsageStatsStore.shared.recordRecoveredDictation($0) },
             localModelInstalled: { LocalSpeechModelStore.isInstalled($0) },
             escapeKey: SystemEscapeKey()
         )
@@ -527,12 +529,15 @@ final class DictationController: ObservableObject {
             recovery.clear()
             return
         }
-        transcripts.add(inflight.text, rawText: nil, localeIdentifier: inflight.localeIdentifier, at: inflight.startedAt)
+        let restored = transcripts.add(inflight.text, rawText: nil, localeIdentifier: inflight.localeIdentifier, at: inflight.startedAt)
         guard transcripts.persistenceError == nil else {
             VoqoraLog.warn("Dictation", "Recovered dictation could not be saved; keeping the recovery file")
             return
         }
         recovery.clear()
+        if let restored {
+            dependencies.recordRecovered(restored)
+        }
         VoqoraLog.info("Dictation", "Recovered unsaved dictation", ["chars": "\(inflight.text.count)"])
         DictationTrace.beginSession(engine: "recovery", locale: inflight.localeIdentifier)
         DictationTrace.endSession(outcome: "recovered")

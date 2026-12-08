@@ -35,10 +35,12 @@ final class DictationStatsObserver {
         var captureEndedAt: Date?
         var reachedInserting = false
         var sawTidying = false
+        var failed = false
         var transcript: DictationTranscript?
     }
 
     static let fallbackOutcome = "copied"
+    static let failedOutcome = "failed"
 
     private let feed: Feed
     private let usage: UsageStatsStore
@@ -107,7 +109,11 @@ final class DictationStatsObserver {
             }
         case .idle:
             resolveIdle()
-        case .preparing, .finishing:
+        case .preparing:
+            if session?.failed == true {
+                session = nil
+            }
+        case .finishing:
             break
         }
     }
@@ -136,9 +142,18 @@ final class DictationStatsObserver {
             finalize()
         } else if !current.reachedInserting {
             if feed.sessionFailed() {
-                session = nil
+                session?.failed = true
+                dropFailedSessionOnceHistorySettles()
             } else {
                 cancel(current)
+            }
+        }
+    }
+
+    private func dropFailedSessionOnceHistorySettles() {
+        Task { @MainActor [weak self] in
+            if self?.session?.failed == true {
+                self?.session = nil
             }
         }
     }
@@ -157,7 +172,7 @@ final class DictationStatsObserver {
             cancel(finished)
             return
         }
-        let outcome = feed.outcome() ?? Self.fallbackOutcome
+        let outcome = finished.failed ? Self.failedOutcome : feed.outcome() ?? Self.fallbackOutcome
         let language = transcript.localeIdentifier.flatMap { Locale(identifier: $0).language.languageCode?.identifier }
         let tidied = finished.sawTidying && !feed.tidyFailed()
         usage.recordDictation(

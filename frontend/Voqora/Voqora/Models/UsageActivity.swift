@@ -15,6 +15,10 @@ nonisolated enum SpeechSource: String, CaseIterable, Codable, Sendable {
 
     @TaskLocal static var current: SpeechSource = .app
 
+    var isKeptInHistory: Bool {
+        self != .sample
+    }
+
     var title: String {
         switch self {
         case .selection: "Selected Text"

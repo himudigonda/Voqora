@@ -47,4 +47,69 @@ final class SelectionManagerTests: XCTestCase {
 
         XCTAssertNil(pasteboard.string(forType: .string))
     }
+
+    func test_getSelectedText_readsAccessibilityOffTheMainThread() async {
+        let original = SelectionManager.axSelectedTextReader
+        defer { SelectionManager.axSelectedTextReader = original }
+        let observed = LockedBox<Bool?>(nil)
+        SelectionManager.axSelectedTextReader = { _ in
+            observed.set(Thread.isMainThread)
+            return "selected"
+        }
+
+        let text = await SelectionManager.getSelectedText()
+
+        XCTAssertEqual(text, "selected")
+        XCTAssertEqual(observed.value, false)
+    }
+
+    func test_getSelectedText_keepsMainActorResponsiveWhileReaderBlocks() async {
+        let original = SelectionManager.axSelectedTextReader
+        defer { SelectionManager.axSelectedTextReader = original }
+        let release = DispatchSemaphore(value: 0)
+        let started = DispatchSemaphore(value: 0)
+        SelectionManager.axSelectedTextReader = { _ in
+            started.signal()
+            release.wait()
+            return "slow"
+        }
+
+        let pending = Task { await SelectionManager.getSelectedText() }
+        let didStart = await withCheckedContinuation { continuation in
+            DispatchQueue.global().async { continuation.resume(returning: started.wait(timeout: .now() + 5) == .success) }
+        }
+        XCTAssertTrue(didStart)
+
+        var mainActorTurns = 0
+        for _ in 0 ..< 5 {
+            await Task.yield()
+            mainActorTurns += 1
+        }
+        XCTAssertEqual(mainActorTurns, 5)
+
+        release.signal()
+        let text = await pending.value
+        XCTAssertEqual(text, "slow")
+    }
+}
+
+private final class LockedBox<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: Value
+
+    init(_ value: Value) {
+        stored = value
+    }
+
+    var value: Value {
+        lock.lock()
+        defer { lock.unlock() }
+        return stored
+    }
+
+    func set(_ newValue: Value) {
+        lock.lock()
+        stored = newValue
+        lock.unlock()
+    }
 }

@@ -571,7 +571,9 @@ class DashboardViewModel: ObservableObject {
                         speed: speechSpeed
                     ))
                 }
-                history.log(text: spokenText ?? cleaned, voice: effectiveVoice)
+                if source.isKeptInHistory {
+                    history.log(text: spokenText ?? cleaned, voice: effectiveVoice)
+                }
                 MetricsService.shared.trackGeneration(
                     chars: cleaned.count,
                     voice: VoiceBlendRules.telemetryVoice(effectiveVoice),

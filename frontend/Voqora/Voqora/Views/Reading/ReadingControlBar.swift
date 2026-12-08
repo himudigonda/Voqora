@@ -5,6 +5,16 @@ struct ReadingControlBar: View {
     @EnvironmentObject private var vm: DashboardViewModel
     @Environment(\.voqoraTheme) private var theme
     @ObservedObject var preferences: ReadingPreferences
+
+    static func settingsPopoverHeight(forVisibleHeight visibleHeight: CGFloat?) -> CGFloat {
+        guard let visibleHeight else { return 560 }
+        return min(560, max(320, visibleHeight - 160))
+    }
+
+    private static var settingsPopoverHeight: CGFloat {
+        settingsPopoverHeight(forVisibleHeight: NSScreen.main?.visibleFrame.height)
+    }
+
     let isPlayable: Bool
     let onClose: () -> Void
     @State private var showsSettings = false
@@ -46,7 +56,7 @@ struct ReadingControlBar: View {
                 .scrollIndicators(.never)
                 .environmentObject(vm)
                 .voqoraTheme()
-                .frame(width: 520, height: 560)
+                .frame(width: 520, height: Self.settingsPopoverHeight)
                 .background(theme.surface)
             }
             separator

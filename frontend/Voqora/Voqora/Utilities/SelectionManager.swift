@@ -3,6 +3,10 @@ import AppKit
 @MainActor
 enum SelectionManager {
     private static var inFlightTask: Task<String?, Never>?
+    nonisolated static let axMessagingTimeout: Float = 1.5
+    private nonisolated static let axQueue = DispatchQueue(label: "com.himudigonda.Voqora.SelectionManager.ax", qos: .userInitiated)
+
+    static var axSelectedTextReader: @Sendable (String) -> String? = { axSelectedText(frontAppName: $0) }
 
     static func getSelectedText() async -> String? {
         if let existing = inFlightTask {
@@ -21,7 +25,7 @@ enum SelectionManager {
         let frontApp = NSWorkspace.shared.frontmostApplication
         let frontAppName = frontApp?.localizedName ?? frontApp?.bundleIdentifier ?? "unknown"
 
-        if let text = axSelectedText(frontAppName: frontAppName) {
+        if let text = await readAXSelectedText(frontAppName: frontAppName) {
             VoqoraLog.info("SelectionManager", "Found text via AX", ["app": frontAppName, "chars": "\(text.count)"])
             return text
         }
@@ -36,8 +40,18 @@ enum SelectionManager {
         return nil
     }
 
-    private static func axSelectedText(frontAppName: String) -> String? {
+    private static func readAXSelectedText(frontAppName: String) async -> String? {
+        let reader = axSelectedTextReader
+        return await withCheckedContinuation { continuation in
+            axQueue.async {
+                continuation.resume(returning: reader(frontAppName))
+            }
+        }
+    }
+
+    private nonisolated static func axSelectedText(frontAppName: String) -> String? {
         let systemWideElement = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(systemWideElement, axMessagingTimeout)
         var focusedElement: AnyObject?
 
         let result = AXUIElementCopyAttributeValue(systemWideElement, kAXFocusedUIElementAttribute as CFString, &focusedElement)

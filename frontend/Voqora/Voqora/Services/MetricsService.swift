@@ -11,6 +11,7 @@ actor MetricsService {
     nonisolated static let flushIntervalSeconds: TimeInterval = 30
     nonisolated static let analyticsEnabledKey = "analyticsEnabled"
     nonisolated static let lastDailyUsageKey = "metrics_daily_usage_last_day"
+    nonisolated static let dailyUsageWindowDays = 7
 
     private var userID: String?
     private var outbox: [Event] = []
@@ -396,6 +397,7 @@ final class MetricsFlushDriver {
     static let shared = MetricsFlushDriver()
     private var timer: Timer?
     private var observer: NSObjectProtocol?
+    private var isAllowed: Bool?
 
     var isRunning: Bool {
         timer != nil
@@ -418,6 +420,10 @@ final class MetricsFlushDriver {
     }
 
     func update(allowed: Bool) {
+        if allowed, isAllowed == false {
+            MetricsService.resumeDailyUsage()
+        }
+        isAllowed = allowed
         if allowed {
             start()
         } else {
@@ -699,7 +705,8 @@ extension MetricsService {
     ) {
         guard let yesterday = calendar.date(byAdding: .day, value: -1, to: now) else { return }
         let yesterdayKey = UsageLedger.dayKey(for: yesterday, calendar: calendar)
-        if let last = defaults.string(forKey: lastDailyUsageKey), last >= yesterdayKey {
+        let last = defaults.string(forKey: lastDailyUsageKey)
+        if let last, last >= yesterdayKey {
             return
         }
         #if DEBUG
@@ -710,11 +717,31 @@ extension MetricsService {
         defaults.set(yesterdayKey, forKey: lastDailyUsageKey)
         guard userAllowsAnalytics(defaults) else { return }
         let source = ledger ?? UsageStatsStore.shared.ledger
-        guard let usage = source.days[yesterdayKey], usage.isActive else { return }
-        if let send {
-            send(yesterdayKey, usage)
-        } else {
-            shared.trackDailyUsage(day: yesterdayKey, usage: usage)
+        for key in dailyUsageDayKeys(after: last, through: yesterday, calendar: calendar) {
+            guard let usage = source.days[key], usage.isActive else { continue }
+            if let send {
+                send(key, usage)
+            } else {
+                shared.trackDailyUsage(day: key, usage: usage)
+            }
         }
+    }
+
+    static func resumeDailyUsage(
+        now: Date = Date(),
+        defaults: UserDefaults = .standard,
+        calendar: Calendar = .current
+    ) {
+        guard let yesterday = calendar.date(byAdding: .day, value: -1, to: now) else { return }
+        defaults.set(UsageLedger.dayKey(for: yesterday, calendar: calendar), forKey: lastDailyUsageKey)
+    }
+
+    static func dailyUsageDayKeys(after last: String?, through yesterday: Date, calendar: Calendar) -> [String] {
+        let window = (0 ..< dailyUsageWindowDays).reversed().compactMap { offset -> String? in
+            calendar.date(byAdding: .day, value: -offset, to: yesterday)
+                .map { UsageLedger.dayKey(for: $0, calendar: calendar) }
+        }
+        guard let last else { return Array(window.suffix(1)) }
+        return window.filter { $0 > last }
     }
 }

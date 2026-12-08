@@ -371,6 +371,28 @@ final class DictationControllerTests: XCTestCase {
         XCTAssertEqual(inserter.inserted, ["Remember the milk"])
     }
 
+    func test_aFailureAfterHeardWordsCountsThoseWordsInStats() async {
+        let store = UsageStatsStore(storageURL: folder.appendingPathComponent("failure-usage.json"))
+        let observer = DictationStatsObserver(
+            controller: controller,
+            usage: store,
+            telemetry: DictationStatsObserver.Telemetry { _, _, _, _, _ in }
+        )
+        await controller.toggle()
+        await controller.receive(.volatile("Remember the milk"))
+        recognizer.failureIssue = .localModelUnavailable
+        await controller.receive(.failed)
+        await Task.yield()
+
+        let dictation = store.ledger.days.values.reduce(DictationUsage()) { $0 + $1.dictation }
+        XCTAssertEqual(controller.issue, .localModelUnavailable)
+        XCTAssertEqual(controller.transcripts.transcripts.map(\.text), ["Remember the milk"])
+        XCTAssertEqual(dictation.sessions, 1)
+        XCTAssertEqual(dictation.words, 3)
+        XCTAssertEqual(dictation.outcomes, ["failed": 1])
+        withExtendedLifetime(observer) {}
+    }
+
     func test_cancelStopsTheRecognizerAndDiscardsTheTranscript() async {
         await controller.toggle()
         await controller.receive(.volatile("Never mind"))
@@ -1246,6 +1268,35 @@ final class DictationControllerTests: XCTestCase {
         XCTAssertNil(relaunched.transcripts.transcripts.first?.rawText)
         XCTAssertEqual(relaunched.transcripts.transcripts.first?.localeIdentifier, "de_DE")
         XCTAssertNil(recoveryStore.pending())
+    }
+
+    func test_aRecoveredDictationIsCountedOnceAcrossRelaunches() {
+        var counted: [String] = []
+        recoveryStore.record(
+            DictationInflightSession(
+                sessionID: 9,
+                startedAt: Date(timeIntervalSince1970: 1_700_000_000),
+                localeIdentifier: "de_DE",
+                text: "Rescued words"
+            )
+        )
+
+        _ = makeController(named: "counted.json") { $0.recordRecovered = { counted.append($0.text) } }
+        _ = makeController(named: "counted.json") { $0.recordRecovered = { counted.append($0.text) } }
+
+        XCTAssertEqual(counted, ["Rescued words"])
+    }
+
+    func test_aRecoveryThatCannotBeSavedIsNotCounted() throws {
+        var counted: [String] = []
+        recoveryStore.record(DictationInflightSession(sessionID: 3, startedAt: Date(), localeIdentifier: nil, text: "Keep me safe"))
+        let blocked = folder.appendingPathComponent("blocked.json")
+        try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: true)
+
+        _ = makeController(named: "blocked.json") { $0.recordRecovered = { counted.append($0.text) } }
+
+        XCTAssertTrue(counted.isEmpty)
+        XCTAssertEqual(recoveryStore.pending()?.text, "Keep me safe")
     }
 
     func test_anEmptyInflightFileIsDiscardedWithoutAHistoryEntry() {

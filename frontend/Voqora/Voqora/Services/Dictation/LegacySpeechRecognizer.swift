@@ -292,9 +292,23 @@ nonisolated struct LegacyRestartBackoff {
     }
 }
 
+typealias LegacyRecognitionDelivery = @Sendable (_ text: String?, _ isFinal: Bool, _ failure: NSError?) -> Void
+
+typealias LegacyRecognitionTaskFactory = (
+    _ recognizer: SFSpeechRecognizer,
+    _ request: SFSpeechAudioBufferRecognitionRequest,
+    _ deliver: @escaping LegacyRecognitionDelivery
+) -> SFSpeechRecognitionTask?
+
 final class LegacySpeechRecognizer: SpeechRecognizing {
     static let rotationTimeout: Duration = .seconds(3)
+    static let liveTaskFactory: LegacyRecognitionTaskFactory = { recognizer, request, deliver in
+        recognizer.recognitionTask(with: request) { result, error in
+            deliver(result?.bestTranscription.formattedString, result?.isFinal ?? false, error as NSError?)
+        }
+    }
 
+    private let makeTask: LegacyRecognitionTaskFactory
     private let slot = RecognitionRequestSlot()
     private let downmixer = MonoDownmixer()
     private var session: MicrophoneSession?
@@ -310,12 +324,16 @@ final class LegacySpeechRecognizer: SpeechRecognizing {
     private var generation = 0
     private var taskGeneration = 0
 
+    init(makeTask: @escaping LegacyRecognitionTaskFactory = LegacySpeechRecognizer.liveTaskFactory) {
+        self.makeTask = makeTask
+    }
+
     func start(localeIdentifier: String?, allowsServer: Bool, onEvent: @escaping SpeechRecognitionHandler) async throws {
         stop()
         guard let speechRecognizer = SpeechCallbacks.recognizer(forLocaleIdentifier: localeIdentifier) else {
             throw DictationIssue.localeUnsupported
         }
-        route = try RecognitionRoute.resolve(
+        let resolvedRoute = try RecognitionRoute.resolve(
             isAvailable: speechRecognizer.isAvailable,
             supportsOnDevice: speechRecognizer.supportsOnDeviceRecognition,
             allowsServer: allowsServer
@@ -325,9 +343,7 @@ final class LegacySpeechRecognizer: SpeechRecognizing {
             guard let self, generation == token else { return }
             onEvent(event)
         }
-        forward = relay
-        recognizer = speechRecognizer
-        beginTask(reason: "start")
+        attach(speechRecognizer, route: resolvedRoute, forward: relay)
         let slot = slot
         let downmixer = downmixer
         let sink = MicrophoneTapSink(forward: relay) { buffer in
@@ -365,6 +381,13 @@ final class LegacySpeechRecognizer: SpeechRecognizing {
             "route": route == .onDevice ? "on_device" : "server",
         ])
         VoqoraLog.info("SpeechRecognizer", "Recognition started", ["route": route == .onDevice ? "on_device" : "server"])
+    }
+
+    func attach(_ speechRecognizer: SFSpeechRecognizer, route resolvedRoute: RecognitionRoute, forward relay: @escaping SpeechRecognitionHandler) {
+        route = resolvedRoute
+        forward = relay
+        recognizer = speechRecognizer
+        beginTask(reason: "start")
     }
 
     func finish() {
@@ -424,10 +447,7 @@ final class LegacySpeechRecognizer: SpeechRecognizing {
         let slot = slot
         DictationTrace.event("legacy.task_begin", ["reason": reason, "task": "\(token)"])
         slot.replace(with: SpeechRequestTarget(request), token: token)?.endAudio()
-        task = recognizer.recognitionTask(with: request) { [weak self] result, error in
-            let text = result?.bestTranscription.formattedString
-            let isFinal = result?.isFinal ?? false
-            let failure = error as NSError?
+        task = makeTask(recognizer, request) { text, isFinal, failure in
             if isFinal || failure != nil {
                 slot.detach(token)
             }

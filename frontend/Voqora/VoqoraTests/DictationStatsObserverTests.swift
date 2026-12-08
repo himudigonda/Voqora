@@ -164,6 +164,37 @@ final class DictationStatsObserverTests: XCTestCase {
         XCTAssertTrue(harness.sent.events.isEmpty)
     }
 
+    func test_failedSessionThatSavedWordsToHistoryIsCounted() {
+        let failed = FlagBox()
+        let harness = make(sessionFailed: { failed.value })
+        harness.phase.send(.listening)
+        harness.clock.now.addTimeInterval(3)
+        failed.value = true
+        harness.phase.send(.idle)
+        harness.transcripts.send([transcript("remember the milk")])
+
+        let dictation = today(harness).dictation
+        XCTAssertEqual(dictation.sessions, 1)
+        XCTAssertEqual(dictation.words, 3)
+        XCTAssertEqual(dictation.seconds, 3, accuracy: 0.001)
+        XCTAssertEqual(dictation.outcomes, ["failed": 1])
+        XCTAssertEqual(harness.sent.events.map(\.outcome), ["failed"])
+        XCTAssertEqual(harness.sent.events.map(\.words), [3])
+    }
+
+    func test_failedSessionWithoutWordsDoesNotCountALaterHistoryChange() async {
+        let failed = FlagBox()
+        let harness = make(initial: [transcript("older note")], sessionFailed: { failed.value })
+        harness.phase.send(.listening)
+        failed.value = true
+        harness.phase.send(.idle)
+        await Task.yield()
+        harness.transcripts.send([transcript("newest head")])
+
+        XCTAssertEqual(today(harness).dictation, DictationUsage())
+        XCTAssertTrue(harness.sent.events.isEmpty)
+    }
+
     func test_preparingFailureWithoutListeningRecordsNothing() {
         let harness = make()
         harness.phase.send(.preparing)

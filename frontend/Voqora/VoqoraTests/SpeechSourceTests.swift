@@ -32,6 +32,13 @@ final class SpeechSourceTests: XCTestCase {
         XCTAssertEqual(SpeechSource.current, .app)
     }
 
+    func test_voicePreviewsStayOutOfHistoryAndEveryRealReadIsKept() {
+        XCTAssertFalse(SpeechSource.sample.isKeptInHistory)
+        for source in SpeechSource.allCases where source != .sample {
+            XCTAssertTrue(source.isKeptInHistory, "\(source) should be kept in History")
+        }
+    }
+
     func test_everySourceHasATitleAndAContractValue() {
         for source in SpeechSource.allCases {
             XCTAssertFalse(source.title.isEmpty)

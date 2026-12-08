@@ -153,4 +153,11 @@ final class ReadingAppearanceTests: XCTestCase {
 
         XCTAssertEqual(styled.runs.count, 1)
     }
+
+    func test_readingSettingsPopoverFitsShortScreens() {
+        XCTAssertEqual(ReadingControlBar.settingsPopoverHeight(forVisibleHeight: 1050), 560)
+        XCTAssertEqual(ReadingControlBar.settingsPopoverHeight(forVisibleHeight: 640), 480)
+        XCTAssertEqual(ReadingControlBar.settingsPopoverHeight(forVisibleHeight: 400), 320)
+        XCTAssertEqual(ReadingControlBar.settingsPopoverHeight(forVisibleHeight: nil), 560)
+    }
 }

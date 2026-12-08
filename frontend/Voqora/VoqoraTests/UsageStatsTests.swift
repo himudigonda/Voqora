@@ -77,6 +77,20 @@ final class UsageStatsTests: XCTestCase {
         XCTAssertEqual(store.aggregateBuildCount, 4)
     }
 
+    func test_repeatedReadsAcrossRangesDoNotRecomputeAndResetInvalidates() {
+        let store = UsageStatsStore(storageURL: temporaryURL(), calendar: calendar, saveDelay: .seconds(60))
+        store.recordExport(at: date(15))
+        for range in [StatsRange.week, .month, .week, .month, .week] {
+            _ = store.aggregates(for: range, now: date(15))
+        }
+        XCTAssertEqual(store.aggregateBuildCount, 2)
+        store.reset()
+        XCTAssertEqual(store.aggregates(for: .week, now: date(15)).lifetime.exports, 0)
+        XCTAssertEqual(store.aggregateBuildCount, 3)
+        _ = store.aggregates(for: .week, now: date(15))
+        XCTAssertEqual(store.aggregateBuildCount, 3)
+    }
+
     func test_listeningTicksAccumulateWallClockAndIgnoreGaps() {
         let store = UsageStatsStore(storageURL: temporaryURL(), calendar: calendar, saveDelay: .seconds(60))
         let start = date(15)
@@ -119,6 +133,22 @@ final class UsageStatsTests: XCTestCase {
         XCTAssertEqual(lifetime.speechWords, 3)
         XCTAssertEqual(lifetime.exports, 1)
         XCTAssertTrue(reader.ledger.importedHistory)
+    }
+
+    func test_recoveredDictationIsCountedWithItsWordsAndLanguageOnceHistoryIsImported() {
+        let store = UsageStatsStore(storageURL: temporaryURL(), calendar: calendar)
+        let transcript = DictationTranscript(id: UUID(), text: "rescued after the crash", createdAt: date(14), localeIdentifier: "de_DE")
+
+        store.recordRecoveredDictation(transcript)
+        XCTAssertEqual(store.ledger.days.values.reduce(0) { $0 + $1.dictation.sessions }, 0)
+
+        store.importDictationHistoryIfNeeded([])
+        store.recordRecoveredDictation(transcript)
+        let dictation = store.ledger.days["2026-10-14"]?.dictation
+        XCTAssertEqual(dictation?.sessions, 1)
+        XCTAssertEqual(dictation?.words, 4)
+        XCTAssertEqual(dictation?.languages, ["de": 1])
+        XCTAssertEqual(dictation?.outcomes, ["recovered": 1])
     }
 
     func test_eraseRemovesFileAndBlocksLaterSaves() throws {
@@ -230,5 +260,11 @@ final class UsageStatsTests: XCTestCase {
         XCTAssertEqual(stats.tokens, 900)
         XCTAssertEqual(stats.cleanupCostUsd, 0.02, accuracy: 0.0001)
         XCTAssertEqual(stats.longest?.title, "A")
+    }
+
+    func test_recoveredAndFailedDictationsHaveTheirOwnOutcomeLabels() {
+        XCTAssertEqual(StatsLabels.outcome("recovered"), "Recovered")
+        XCTAssertEqual(StatsLabels.outcome("failed"), "Failed")
+        XCTAssertEqual(StatsLabels.outcome("unknown"), "Other")
     }
 }

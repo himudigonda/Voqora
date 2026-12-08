@@ -34,6 +34,8 @@ final class BackendService: NSObject, @unchecked Sendable {
     private let applicationSupportOverride: URL?
     private let connection: BackendConnection
     private let warmSession: URLSession
+    private let terminationGrace: TimeInterval
+    nonisolated static let defaultTerminationGrace: TimeInterval = 5
     var isLaunching: Bool {
         stateQueue.sync { _isLaunching }
     }
@@ -98,12 +100,14 @@ final class BackendService: NSObject, @unchecked Sendable {
         executableOverride: URL? = nil,
         applicationSupportOverride: URL? = nil,
         connection: BackendConnection = .shared,
-        warmSession: URLSession = .shared
+        warmSession: URLSession = .shared,
+        terminationGrace: TimeInterval = BackendService.defaultTerminationGrace
     ) {
         self.executableOverride = executableOverride
         self.applicationSupportOverride = applicationSupportOverride
         self.connection = connection
         self.warmSession = warmSession
+        self.terminationGrace = terminationGrace
         super.init()
     }
 
@@ -279,23 +283,31 @@ final class BackendService: NSObject, @unchecked Sendable {
     }
 
     func stop() {
-        stateQueue.sync {
+        let running: Process? = stateQueue.sync {
             processPipe?.fileHandleForReading.readabilityHandler = nil
             try? logFileHandle?.close()
             logFileHandle = nil
-            if let running = process, running.isRunning {
-                running.terminate()
-                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5) {
-                    if running.isRunning {
-                        kill(running.processIdentifier, SIGKILL)
-                    }
-                }
-            }
+            let running = process?.isRunning == true ? process : nil
             process = nil
             processPipe = nil
             processStartedAtUptime = nil
+            return running
         }
         connection.invalidate()
+        if let running {
+            terminate(running)
+        }
+    }
+
+    private func terminate(_ running: Process) {
+        running.terminate()
+        let deadline = Date().addingTimeInterval(terminationGrace)
+        while running.isRunning, Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        guard running.isRunning else { return }
+        kill(running.processIdentifier, SIGKILL)
+        running.waitUntilExit()
     }
 
     func exportLogs() throws -> [URL] {

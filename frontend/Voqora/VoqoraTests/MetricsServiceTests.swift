@@ -414,4 +414,59 @@ final class MetricsServiceTests: XCTestCase {
         XCTAssertEqual(sent.count, 1, "a day with no activity sends nothing")
         XCTAssertEqual(defaults.string(forKey: MetricsService.lastDailyUsageKey), "2026-10-20")
     }
+
+    func test_dailyUsageCatchesUpMissedDaysOnceAndCapsAtSevenDays() throws {
+        let suiteName = "MetricsServiceTests.catchUp.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.discardTestSuite(suiteName) }
+        defaults.set(true, forKey: MetricsService.analyticsEnabledKey)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 10, day: 20, hour: 9)))
+        var ledger = UsageLedger()
+        for day in [12, 13, 14, 16, 18, 19] {
+            let date = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 10, day: day, hour: 12)))
+            ledger.recordSpeech(SpeechSample(text: "a b", voice: "af_bella", speed: 1, audioSeconds: 5), at: date, calendar: calendar)
+        }
+        var sent: [String] = []
+        let record: (String, DayUsage) -> Void = { key, _ in sent.append(key) }
+
+        defaults.set("2026-10-15", forKey: MetricsService.lastDailyUsageKey)
+        MainActor.assumeIsolated {
+            MetricsService.sendDailyUsageIfDue(now: now, defaults: defaults, ledger: ledger, calendar: calendar, send: record)
+            MetricsService.sendDailyUsageIfDue(now: now, defaults: defaults, ledger: ledger, calendar: calendar, send: record)
+        }
+        XCTAssertEqual(sent, ["2026-10-16", "2026-10-18", "2026-10-19"], "missed days with usage, none before the last sent day, none twice")
+        XCTAssertEqual(defaults.string(forKey: MetricsService.lastDailyUsageKey), "2026-10-19")
+
+        sent.removeAll()
+        defaults.set("2026-10-01", forKey: MetricsService.lastDailyUsageKey)
+        MainActor.assumeIsolated {
+            MetricsService.sendDailyUsageIfDue(now: now, defaults: defaults, ledger: ledger, calendar: calendar, send: record)
+        }
+        XCTAssertEqual(sent, ["2026-10-13", "2026-10-14", "2026-10-16", "2026-10-18", "2026-10-19"], "the window is the last 7 days, 10-13 through 10-19")
+    }
+
+    func test_resumingAnalyticsDoesNotBackfillDaysRecordedWhileOff() throws {
+        let suiteName = "MetricsServiceTests.resume.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.discardTestSuite(suiteName) }
+        defaults.set(true, forKey: MetricsService.analyticsEnabledKey)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 10, day: 20, hour: 9)))
+        let offDay = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 10, day: 15, hour: 12)))
+        var ledger = UsageLedger()
+        ledger.recordSpeech(SpeechSample(text: "a b", voice: "af_bella", speed: 1, audioSeconds: 5), at: offDay, calendar: calendar)
+        var sent: [String] = []
+
+        defaults.set("2026-10-10", forKey: MetricsService.lastDailyUsageKey)
+        MainActor.assumeIsolated {
+            MetricsService.resumeDailyUsage(now: now, defaults: defaults, calendar: calendar)
+            MetricsService.sendDailyUsageIfDue(now: now, defaults: defaults, ledger: ledger, calendar: calendar) { key, _ in sent.append(key) }
+        }
+
+        XCTAssertTrue(sent.isEmpty, "usage recorded while analytics was off is never sent")
+        XCTAssertEqual(defaults.string(forKey: MetricsService.lastDailyUsageKey), "2026-10-19")
+    }
 }

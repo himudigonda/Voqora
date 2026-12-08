@@ -95,6 +95,15 @@ final class UsageStatsStore: ObservableObject {
         mutate { $0.importDictationHistory(transcripts, calendar: calendar) }
     }
 
+    func recordRecoveredDictation(_ transcript: DictationTranscript) {
+        guard ledger.importedDictation else { return }
+        let language = transcript.localeIdentifier.flatMap { Locale(identifier: $0).language.languageCode?.identifier }
+        recordDictation(
+            DictationSession(text: transcript.text, seconds: nil, outcome: "recovered", language: language, app: nil, tidied: false),
+            at: transcript.createdAt
+        )
+    }
+
     func recordAI(_ run: AIRun, at date: Date = Date()) {
         mutate { $0.recordAI(run, at: date, calendar: calendar) }
     }

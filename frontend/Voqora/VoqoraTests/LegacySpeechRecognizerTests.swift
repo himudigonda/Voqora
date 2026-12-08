@@ -1,3 +1,4 @@
+import Speech
 @testable import Voqora
 import XCTest
 
@@ -156,5 +157,102 @@ final class LegacySpeechRecognizerTests: XCTestCase {
         recognizer.stop()
 
         XCTAssertNil(recognizer.failureIssue)
+    }
+
+    func test_recognizerErrorWhileRunningFlushesTheOpenUtteranceOnceAndRestartsTheTask() async throws {
+        let (recognizer, tasks, log) = try attachedRecognizer()
+        defer { recognizer.stop() }
+
+        await deliver(tasks, text: Self.openUtterance)
+        await deliver(tasks, failure: Self.recognizerError)
+
+        XCTAssertEqual(log.events, [.volatile(Self.openUtterance), .finalized(Self.openUtterance)])
+        XCTAssertEqual(tasks.deliveries.count, 2)
+        XCTAssertNil(recognizer.failureIssue)
+    }
+
+    func test_errorAfterARestartKeepsTheEarlierUtteranceCommittedAndFlushesOnlyTheOpenOne() async throws {
+        let (recognizer, tasks, log) = try attachedRecognizer()
+        defer { recognizer.stop() }
+
+        await deliver(tasks, text: Self.openUtterance)
+        await deliver(tasks, text: "We need to")
+        await deliver(tasks, failure: Self.recognizerError)
+
+        XCTAssertEqual(log.events, [
+            .volatile(Self.openUtterance),
+            .finalized(Self.openUtterance),
+            .volatile("We need to"),
+            .finalized("We need to"),
+        ])
+        XCTAssertEqual(committedTexts(log.events), [Self.openUtterance, "We need to"])
+        XCTAssertEqual(tasks.deliveries.count, 2)
+    }
+
+    func test_finishAfterARecognizerErrorDoesNotCommitTheSameTextAgain() async throws {
+        let (recognizer, tasks, log) = try attachedRecognizer()
+        defer { recognizer.stop() }
+
+        await deliver(tasks, text: Self.openUtterance)
+        await deliver(tasks, failure: Self.recognizerError)
+        recognizer.finish()
+        await deliver(tasks, isFinal: true)
+
+        XCTAssertEqual(log.events, [.volatile(Self.openUtterance), .finalized(Self.openUtterance), .ended])
+        XCTAssertEqual(committedTexts(log.events), [Self.openUtterance])
+    }
+
+    func test_recognizerErrorAfterFinishSurfacesFailedAndCommitsTheOpenUtteranceOnce() async throws {
+        let (recognizer, tasks, log) = try attachedRecognizer()
+        defer { recognizer.stop() }
+
+        await deliver(tasks, text: Self.openUtterance)
+        recognizer.finish()
+        await deliver(tasks, failure: Self.recognizerError)
+
+        XCTAssertEqual(log.events, [.volatile(Self.openUtterance), .finalized(Self.openUtterance), .failed])
+        XCTAssertEqual(committedTexts(log.events), [Self.openUtterance])
+        XCTAssertNil(recognizer.failureIssue)
+    }
+
+    private static let openUtterance = "Hello there my friend how are you"
+    private static let recognizerError = NSError(domain: "SFSpeechErrorDomain", code: 1110)
+
+    private func attachedRecognizer() throws -> (LegacySpeechRecognizer, RecognitionTaskDouble, EventLog) {
+        let tasks = RecognitionTaskDouble()
+        let recognizer = LegacySpeechRecognizer(makeTask: tasks.make)
+        let log = EventLog()
+        let speech = try XCTUnwrap(SFSpeechRecognizer(locale: Locale(identifier: "en_US")))
+        recognizer.attach(speech, route: .onDevice, forward: log.record)
+        return (recognizer, tasks, log)
+    }
+
+    private func deliver(_ tasks: RecognitionTaskDouble, text: String? = nil, isFinal: Bool = false, failure: NSError? = nil) async {
+        guard let latest = tasks.deliveries.last else {
+            XCTFail("no recognition task is running")
+            return
+        }
+        latest(text, isFinal, failure)
+        for _ in 0 ..< 5 {
+            await Task.yield()
+        }
+    }
+}
+
+private final class RecognitionTaskDouble: @unchecked Sendable {
+    private(set) var deliveries: [LegacyRecognitionDelivery] = []
+
+    func make(_: SFSpeechRecognizer, _: SFSpeechAudioBufferRecognitionRequest, _ deliver: @escaping LegacyRecognitionDelivery) -> SFSpeechRecognitionTask? {
+        deliveries.append(deliver)
+        return nil
+    }
+}
+
+@MainActor
+private final class EventLog {
+    private(set) var events: [SpeechRecognitionEvent] = []
+
+    func record(_ event: SpeechRecognitionEvent) {
+        events.append(event)
     }
 }

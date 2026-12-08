@@ -287,7 +287,9 @@ struct StatsOutcomesCard: View {
             ("copied", theme.ramp(context.tint, 1)),
             ("copied_needs_accessibility", theme.ramp(context.tint, 2)),
             ("copied_app_changed", theme.ramp(context.tint, 3)),
-            ("cancelled", theme.ramp(context.tint, 4)),
+            ("recovered", theme.ramp(context.tint, 4)),
+            ("cancelled", theme.ramp(context.tint, 5)),
+            ("failed", theme.base.danger),
         ]
         var result = order.compactMap { entry -> Segment? in
             let count = outcomes[entry.key] ?? 0

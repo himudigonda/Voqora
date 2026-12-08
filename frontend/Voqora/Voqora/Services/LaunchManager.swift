@@ -91,6 +91,14 @@ final nonisolated class RuntimeValidationCache: @unchecked Sendable {
     }
 }
 
+nonisolated protocol LoginItemService: AnyObject {
+    var status: SMAppService.Status { get }
+    func register() throws
+    func unregister() throws
+}
+
+extension SMAppService: LoginItemService {}
+
 @MainActor
 class LaunchManager: ObservableObject {
     nonisolated struct RuntimeManifest: Decodable, Sendable {
@@ -142,12 +150,17 @@ class LaunchManager: ObservableObject {
     @Published private(set) var launchAtLoginIssue: String?
     @Published var isLaunchAtLoginEnabled: Bool = false {
         didSet {
+            guard !isSyncingLoginItem else { return }
             applyLoginItemChange()
         }
     }
 
-    init() {
-        isLaunchAtLoginEnabled = SMAppService.mainApp.status == .enabled
+    private let loginItem: LoginItemService
+    private var isSyncingLoginItem = false
+
+    init(loginItem: LoginItemService = SMAppService.mainApp) {
+        self.loginItem = loginItem
+        isLaunchAtLoginEnabled = loginItem.status == .enabled
     }
 
     nonisolated static func backendMarker(bundleVersion: String, archiveBuildID: String?) -> String {
@@ -483,24 +496,25 @@ class LaunchManager: ObservableObject {
     private func applyLoginItemChange() {
         do {
             try updateLoginItem()
-            launchAtLoginIssue = Self.loginItemIssue(for: SMAppService.mainApp.status)
+            launchAtLoginIssue = Self.loginItemIssue(for: loginItem.status)
         } catch {
             VoqoraLog.warn("LaunchManager", "Login item could not be changed", ["error": "\(error)"])
             launchAtLoginIssue = "Voqora couldn't change this. Move it to Applications, then try again."
         }
-        let isEnabled = SMAppService.mainApp.status == .enabled
-        if isLaunchAtLoginEnabled != isEnabled {
-            isLaunchAtLoginEnabled = isEnabled
-        }
+        syncToggleWithLoginItem()
     }
 
     func refreshLoginItemStatus() {
-        let status = SMAppService.mainApp.status
-        launchAtLoginIssue = Self.loginItemIssue(for: status)
-        let isEnabled = status == .enabled
-        if isLaunchAtLoginEnabled != isEnabled {
-            isLaunchAtLoginEnabled = isEnabled
-        }
+        launchAtLoginIssue = Self.loginItemIssue(for: loginItem.status)
+        syncToggleWithLoginItem()
+    }
+
+    private func syncToggleWithLoginItem() {
+        let isEnabled = loginItem.status == .enabled
+        guard isLaunchAtLoginEnabled != isEnabled else { return }
+        isSyncingLoginItem = true
+        isLaunchAtLoginEnabled = isEnabled
+        isSyncingLoginItem = false
     }
 
     nonisolated static func loginItemIssue(for status: SMAppService.Status) -> String? {
@@ -509,11 +523,11 @@ class LaunchManager: ObservableObject {
 
     private func updateLoginItem() throws {
         if isLaunchAtLoginEnabled {
-            if SMAppService.mainApp.status != .enabled {
-                try SMAppService.mainApp.register()
+            if loginItem.status != .enabled {
+                try loginItem.register()
             }
-        } else if SMAppService.mainApp.status == .enabled {
-            try SMAppService.mainApp.unregister()
+        } else if loginItem.status == .enabled {
+            try loginItem.unregister()
         }
     }
 
