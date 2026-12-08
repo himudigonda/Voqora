@@ -12,8 +12,10 @@ of CPU. The Makefile keeps that cost explicit.
 | Formatting or static checks | `make lint` | Ruff check, Black `--check`, SwiftLint `--strict`, SwiftFormat `--lint`. Exits 2 if SwiftLint or SwiftFormat is missing. |
 | Routine pre-commit check | `make verify` | `make lint` and `make test-backend`. |
 | Swift UI or service change | `make test-swift` | One serial `xcodebuild test` on the macOS arm64 destination, with code signing disabled. |
-| Release-script change | `make test-release-scripts` | The five guard scripts listed below. |
-| Full local proof | `make test-ci` | `test-backend`, `test-release-scripts`, then `test-swift`. |
+| Release-script change | `make test-release-scripts` | The six guard scripts listed below. |
+| Chromium extension change | `make test-extension` | `npm test` in `extensions/chromium` (`node --test test/*.test.js`). No dependencies to install. |
+| Ming runtime change | `make test-ming-real` | The real Ming worker test. Needs the three `VOQORA_MING_*` paths. Fails with exit 2 when they are missing. |
+| Full local proof | `make test-ci` | The full local release gate: `test-backend`, `test-release-scripts`, `test-extension`, then `test-swift`. |
 
 ## Make targets
 
@@ -31,14 +33,16 @@ not timed.
 | `make nuke` | Deletes `~/Library/Application Support/com.himudigonda.Voqora` and resets the Accessibility grant. Prompts unless `CI=1`. Destroys local data. | not timed |
 | `make lint` | See above | 1.3 s wall on the recorded run, exit 0 |
 | `make format` | Ruff `--fix`, Black, SwiftFormat. Rewrites files. | not timed |
-| `make benchmark` | `backend/benchmarks/deep_profiler.py`, then `scripts/visualize_vitals.py` and `scripts/generate_vitals_table.py` | not timed |
+| `make benchmark` | `backend/benchmarks/deep_profiler.py`, then `scripts/visualize_vitals.py`, `scripts/generate_vitals_table.py`, and last `scripts/check_bench_budgets.py` (see below) | not timed |
 | `make test` | Same as `make test-backend` | see below |
 | `make test-backend` | `pytest -q --no-cov` in `backend/` | 90 s pytest run on the recorded run |
 | `make test-swift` | Serial `xcodebuild test` under a lock in `build/.swift-test.lock`. Refuses to start if another `xcodebuild` is running. | about 5 min on the last recorded run |
 | `make test-frozen-backend` | `scripts/test_frozen_backend.py`: starts the sealed backend through its inherited listener | not timed |
 | `make test-release-scripts` | See below | 2.6 s wall on the recorded run, exit 0 |
+| `make test-extension` | `npm test` in `extensions/chromium`: `node --test test/*.test.js`. Node 20 or newer. | not timed |
+| `make test-ming-real` | `backend/tests/test_ming_integration.py` against the real Ming worker. Requires `VOQORA_MING_RUNTIME`, `VOQORA_MING_CODE` (directory) and `VOQORA_MING_MODEL` (directory). Exits 2 with a message when any is missing or not installed, instead of skipping. Not part of `test-ci`. | not timed |
 | `make test-smoke` | `scripts/test_app_smoke.py`: launches the built app and waits for a live backend. Needs `make app` first. Opens a window. `SMOKE_ARGS=--use-real-home` checks the real home. | minutes; not run here |
-| `make test-ci` | `test-backend`, `test-release-scripts`, `test-swift` | not run here |
+| `make test-ci` | The full local release gate: `test-backend`, `test-release-scripts`, `test-extension`, `test-swift` | not run here |
 | `make verify` | `lint` and `test-backend` | see above |
 | `make test-coverage` | `pytest --cov=app` with `--cov-fail-under=74`, HTML in `backend/.coverage_html` | not timed |
 | `make test-mutation` | `mutmut run` then `mutmut results` on the privacy modules. Never fails the build (`|| true`). | not timed |
@@ -59,6 +63,26 @@ not timed.
 - `scripts/test_appcast.sh`: appcast signature guards.
 - `scripts/test_backend_archive_safety.py`: backend archive checks.
 - `scripts/test_launch_contracts.py`: launch-critical build and source contracts.
+- `scripts/test_check_bench_budgets.py`: the benchmark budget gate, against temporary result files.
+
+## Benchmark budgets
+
+`make benchmark` ends by running `scripts/check_bench_budgets.py` on
+`backend/benchmarks/results.json`. Each scenario must meet both budgets:
+
+- `ttfa` (time to first audio, ms) at most 1500.
+- `rtf` (wall time divided by audio duration) at most 0.6. Lower is faster.
+
+The budgets are the `BUDGETS` dict at the top of the script. A scenario over budget,
+a missing or non-numeric value, or an empty or unreadable results file exits 1 and
+names the scenario and metric on stderr. The check only reads the file. It does not
+rerun the benchmark. `make test-release-scripts` covers the gate logic.
+
+## Chromium extension and Ming tests
+
+`make test-extension` runs the extension's `node --test` suite. It is part of
+`make test-ci` and of the `extension` job in `test.yml`. `make test-ming-real` is
+kept out of `test-ci` because it needs a local Ming install.
 
 The recorded run passed the guards. Its preflight output reported 9 passed and 1
 skipped; the skip is the ad-hoc signature check that needs a writable mount point
@@ -128,12 +152,15 @@ screen and page into that directory.
 | `VOQORA_SNAPSHOT_TABS` | Comma-separated `TabKey` values, for example `home,books,settings.speech`. Default: every tab. |
 | `VOQORA_SNAPSHOT_SIZES` | Comma-separated window sizes, for example `800x600,1280x820`. Default: `1280x820`. |
 | `VOQORA_SNAPSHOT_THEMES` | Comma-separated themes to capture. |
-| `VOQORA_SNAPSHOT_CACHED` | `1` renders the window's cached view bitmap instead of reading the screen with `CGWindowListCreateImage`. Use it when the screen cannot be read. |
+| `VOQORA_SNAPSHOT_CACHED` | `1` renders the window's cached view bitmap instead of reading the screen with ScreenCaptureKit. Use it when the screen cannot be read. It cannot draw the sidebar or title bar, so those come out blank. |
 | `VOQORA_STATS_DEMO` | Loads demo data for the Stats pages (`UsageStatsDemo.swift`). |
 
 Local builds are signed with the identity in the Makefile (`LOCAL_SIGN_IDENTITY`).
-A blank PNG usually means the screen could not be read, so set `VOQORA_SNAPSHOT_CACHED=1`
-and check the output.
+Screen capture reads the window's region of the display, so Stage Manager does
+not shrink it. It needs Screen Recording permission for the build that runs it
+(System Settings -> Privacy & Security -> Screen & System Audio Recording). Without
+the permission the harness falls back to the cached bitmap, and `done.txt` names the
+reason, for example `snapshot capture unavailable: ... declined TCCs`.
 
 ## Evaluation harnesses
 

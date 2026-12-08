@@ -1,6 +1,7 @@
 #if DEBUG
     import AppKit
     import Combine
+    import ScreenCaptureKit
     import SwiftUI
 
     @MainActor
@@ -21,6 +22,7 @@
         private static let defaultSize = NSSize(width: 1280, height: 820)
         private static let maxPagesPerScreen = 12
         private static var started = false
+        private static var captureNotes: [String] = []
 
         private static var environment: [String: String] {
             ProcessInfo.processInfo.environment
@@ -100,6 +102,7 @@
             vm.selectedTab = originalTab
             await sleep(0.5)
 
+            report.append(contentsOf: Set(captureNotes).sorted())
             let summary = report.joined(separator: "\n") + "\n"
             try? summary.write(to: directory.appendingPathComponent("done.txt"), atomically: true, encoding: .utf8)
 
@@ -164,7 +167,7 @@
                     await sleep(0.5)
                 }
                 let fileName = page == 0 ? "\(name).png" : "\(name)-p\(page + 1).png"
-                if writePNG(of: window, to: directory.appendingPathComponent(fileName)) {
+                if await writePNG(of: window, to: directory.appendingPathComponent(fileName)) {
                     written.append(fileName)
                 }
             }
@@ -203,22 +206,46 @@
             scroller.reflectScrolledClipView(scroller.contentView)
         }
 
-        private static func writePNG(of window: NSWindow, to url: URL) -> Bool {
-            if environment[cachedKey] != "1", let data = compositedPNG(of: window) {
+        private static func writePNG(of window: NSWindow, to url: URL) async -> Bool {
+            if environment[cachedKey] != "1", let data = await compositedPNG(of: window) {
                 return (try? data.write(to: url, options: .atomic)) != nil
             }
             return writeCachedPNG(of: window, to: url)
         }
 
-        private static func compositedPNG(of window: NSWindow) -> Data? {
-            guard window.windowNumber > 0,
-                  let image = CGWindowListCreateImage(
-                      .null,
-                      .optionIncludingWindow,
-                      CGWindowID(window.windowNumber),
-                      [.boundsIgnoreFraming, .nominalResolution]
-                  ),
-                  CGFloat(image.width) >= window.frame.width * 0.9 else { return nil }
+        private static func compositedPNG(of window: NSWindow) async -> Data? {
+            guard window.windowNumber > 0 else { return nil }
+            let content: SCShareableContent
+            do {
+                content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+            } catch {
+                captureNotes.append("snapshot capture unavailable: \(error)")
+                return nil
+            }
+            let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+            let frame = window.frame
+            let globalRect = CGRect(x: frame.minX, y: primaryHeight - frame.maxY, width: frame.width, height: frame.height)
+            guard let display = content.displays.first(where: { $0.frame.contains(CGPoint(x: globalRect.midX, y: globalRect.midY)) }) else {
+                captureNotes.append("snapshot capture: no display under window \(window.windowNumber)")
+                return nil
+            }
+            let configuration = SCStreamConfiguration()
+            configuration.sourceRect = globalRect.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
+            configuration.width = Int(frame.width)
+            configuration.height = Int(frame.height)
+            configuration.showsCursor = false
+            let filter = SCContentFilter(display: display, excludingWindows: [])
+            let image: CGImage
+            do {
+                image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+            } catch {
+                captureNotes.append("snapshot capture failed: \(error)")
+                return nil
+            }
+            guard CGFloat(image.width) >= window.frame.width * 0.9 else {
+                captureNotes.append("snapshot capture: \(image.width)px for a \(window.frame.width)pt window")
+                return nil
+            }
             return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
         }
 

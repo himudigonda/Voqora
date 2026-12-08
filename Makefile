@@ -31,7 +31,7 @@ XCODE_JOBS ?= 4
 LOCAL_SIGN_IDENTITY ?= Apple Development: himudigonda@gmail.com (C97M74Y2YF)
 LOCAL_DEVELOPMENT_TEAM ?= WL37Y6X6V9
 
-.PHONY: all setup backend app run clean clean-build nuke lint format benchmark test test-backend test-swift test-frozen-backend test-release-scripts test-smoke test-ci test-coverage test-mutation verify check-version release appcast ship help
+.PHONY: all setup backend app run clean clean-build nuke lint format benchmark test test-backend test-swift test-frozen-backend test-release-scripts test-extension test-ming-real test-smoke test-ci test-coverage test-mutation verify check-version release appcast ship help
 
 # Default: Run the full pipeline
 all: run
@@ -235,6 +235,8 @@ benchmark:
 	uv run python scripts/visualize_vitals.py
 	@echo "📝 Generating Website Markdown Table..."
 	uv run python scripts/generate_vitals_table.py
+	@echo "🎯 Checking benchmark budgets..."
+	python3 scripts/check_bench_budgets.py
 
 # --- 🧪 TESTS ---
 # `make test` is deliberately the fast, headless backend suite. macOS unit
@@ -286,6 +288,28 @@ test-release-scripts:
 	python3 scripts/test_backend_archive_safety.py
 	@echo "🧪 Exercising launch-critical build/source contracts..."
 	python3 scripts/test_launch_contracts.py
+	@echo "🧪 Exercising benchmark budget gate..."
+	python3 scripts/test_check_bench_budgets.py
+
+test-extension:
+	@echo "🧪 Running Chromium extension tests..."
+	cd extensions/chromium && npm test
+
+test-ming-real:
+	@if [ -z "$$VOQORA_MING_RUNTIME" ] || [ -z "$$VOQORA_MING_CODE" ] || [ -z "$$VOQORA_MING_MODEL" ]; then \
+		echo "❌ test-ming-real needs VOQORA_MING_RUNTIME, VOQORA_MING_CODE and VOQORA_MING_MODEL set."; \
+		echo "   It will not report a silent pass without the real Ming runtime."; \
+		exit 2; \
+	fi
+	@if [ ! -x "$$VOQORA_MING_RUNTIME" ] || [ ! -d "$$VOQORA_MING_CODE" ] || [ ! -d "$$VOQORA_MING_MODEL" ]; then \
+		echo "❌ Ming runtime not installed at the paths given:"; \
+		echo "   VOQORA_MING_RUNTIME=$$VOQORA_MING_RUNTIME (must be an executable python)"; \
+		echo "   VOQORA_MING_CODE=$$VOQORA_MING_CODE (must be a directory)"; \
+		echo "   VOQORA_MING_MODEL=$$VOQORA_MING_MODEL (must be a directory)"; \
+		exit 2; \
+	fi
+	@echo "🧪 Running Ming real-runtime integration test..."
+	cd backend && uv run pytest -q --no-cov -rs tests/test_ming_integration.py
 
 # Launch the built app for real and prove it reaches a working backend. Needs
 # `make app` first, and is deliberately NOT part of `test-ci`: it opens a real
@@ -298,7 +322,7 @@ test-smoke:
 
 # CI or a deliberate full local proof. This is the only aggregate target that
 # invokes the macOS test host.
-test-ci: test-backend test-release-scripts test-swift
+test-ci: test-backend test-release-scripts test-extension test-swift
 
 # Good default before a commit: lint plus the fast, non-graphical suite.
 verify: lint test-backend
@@ -358,5 +382,7 @@ help:
 	@echo "  make ship      Upload from main (notarized by default; manual needs explicit channel opt-in)"
 	@echo "  make test      Run fast backend tests only (no macOS app host)"
 	@echo "  make test-swift Run one serial macOS test host"
-	@echo "  make test-ci   Run backend + serial macOS tests"
+	@echo "  make test-extension  Run Chromium extension tests (node --test)"
+	@echo "  make test-ming-real  Run the real Ming worker test (fails if VOQORA_MING_* paths are missing)"
+	@echo "  make test-ci   Run backend, release scripts, extension and serial macOS tests"
 	@echo "  make verify    Lint + fast backend tests"

@@ -11,6 +11,14 @@ struct NavDrawerItem: View {
     @Environment(\.voqoraTheme) private var theme
     @State private var isHovering = false
 
+    private static var hoverSuppressed: Bool {
+        #if DEBUG
+            SnapshotHarness.isActive
+        #else
+            false
+        #endif
+    }
+
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
@@ -45,7 +53,7 @@ struct NavDrawerItem: View {
         .buttonStyle(.plain)
         .animation(Theme.Motion.selection, value: isSelected)
         .animation(Theme.Motion.hover, value: isHovering)
-        .onHover { isHovering = $0 }
+        .onHover { isHovering = $0 && !Self.hoverSuppressed }
         .accessibilityLabel(title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
