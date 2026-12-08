@@ -69,6 +69,23 @@ def _fail(message: str, transcript: str = "") -> int:
     return 1
 
 
+def prepare_isolated_keychain(home: Path, environment: dict[str, str]) -> Path:
+    # An isolated HOME has no keychain, so macOS would show "Keychain Not Found".
+    keychain = home / "Library" / "Keychains" / "login.keychain-db"
+    keychain.parent.mkdir(parents=True, exist_ok=True)
+    for command in (
+        ["create-keychain", "-p", "", str(keychain)],
+        ["default-keychain", "-s", str(keychain)],
+    ):
+        subprocess.run(
+            ["/usr/bin/security", *command],
+            env=environment,
+            check=True,
+            stdout=subprocess.DEVNULL,
+        )
+    return keychain
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -125,6 +142,7 @@ def main() -> int:
             # and the extracted backend all hang off the home directory.
             environment["HOME"] = str(home)
             environment["CFFIXED_USER_HOME"] = str(home)
+            prepare_isolated_keychain(home, environment)
         process = subprocess.Popen(
             [str(executable)],
             env=environment,
