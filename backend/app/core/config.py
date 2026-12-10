@@ -11,7 +11,7 @@ _log = logging.getLogger(__name__)
 class Settings(BaseSettings):
     PROJECT_NAME: str = "Voqora Backend"
     # Must match the Xcode marketing version; the release preflight checks it.
-    VERSION: str = "2.1.14"
+    VERSION: str = "2.1.15"
     # Release launches must set both VOQORA_IPC settings below; HOST/PORT are dev-only.
     HOST: str = "127.0.0.1"
     PORT: int = 10101

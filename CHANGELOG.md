@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.1.15] - Internal build (unreleased) - 2026-12-09
+
+### Changed
+
+- Create pages scroll their header away in narrow windows, and hub tabs stay put when switching pages
+- Engine install cards, voice pickers, permission rows, feedback cards and settings controls stack instead of clipping
+- Toasts appear at the bottom of the window
+- Copy uses one sentence case, and small buttons have larger hit areas
+
+### Fixed
+
+- The sidebar toggle no longer overlaps the Dashboard row, and is hidden during setup and launch
+- Setup content no longer scrolls under the window buttons
+- Selecting a dictation engine row no longer starts a download
+- My Voices and Pronunciations show an offline state instead of an empty list
+
 ## [2.1.14] - Internal build (unreleased) - 2026-12-07
 
 ### Changed
