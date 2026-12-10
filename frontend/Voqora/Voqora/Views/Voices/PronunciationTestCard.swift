@@ -30,6 +30,7 @@ struct PronunciationTestCard: View {
                         }
                     }
                     .buttonStyle(.voqoraFilled)
+                    .accessibilityLabel(store.isTesting ? "Testing sentence" : "Play")
                     .disabled(store.isTesting || !vm.isBackendOnline)
                     .help(vm.isBackendOnline ? "Hear this sentence with your pronunciations" : "Voqora is still starting.")
                 }

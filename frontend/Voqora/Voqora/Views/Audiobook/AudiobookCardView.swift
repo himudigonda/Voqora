@@ -344,7 +344,7 @@ struct AudiobookCardView: View {
         }
         if status.isReady, !book.failedPages.isEmpty {
             Button { bookVM.retry(book) } label: {
-                Label("Retry \(book.failedPages.count) \(book.failedPages.count == 1 ? "Page" : "Pages")", systemImage: "arrow.clockwise")
+                Label("Retry \(book.failedPages.count) failed \(book.failedPages.count == 1 ? "page" : "pages")", systemImage: "arrow.clockwise")
             }
             Divider()
         }

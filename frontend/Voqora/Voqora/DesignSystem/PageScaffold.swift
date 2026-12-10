@@ -17,6 +17,7 @@ struct PageScaffold<Accessory: View, Tabs: View, Content: View>: View {
     let tabs: Tabs
     let content: Content
     var back: PageBackAction?
+    var collapseWidth: CGFloat?
 
     init(
         title: String,
@@ -35,29 +36,52 @@ struct PageScaffold<Accessory: View, Tabs: View, Content: View>: View {
     }
 
     var body: some View {
-        if scrolls {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Space.section) {
-                    header
-                    content
+        if let collapseWidth {
+            GeometryReader { proxy in
+                if proxy.size.width < collapseWidth {
+                    scrollingPage
+                        .environment(\.pageCollapsed, true)
+                } else {
+                    fixedPage
                 }
-                .frame(maxWidth: Theme.Space.pageMaxWidth, alignment: .leading)
-                .padding(.horizontal, Theme.Space.gutter)
-                .padding(.top, Self.topInset)
-                .padding(.bottom, Theme.Space.gutter)
-                .frame(maxWidth: .infinity)
             }
+        } else if scrolls {
+            scrollingPage
         } else {
+            fixedPage
+        }
+    }
+
+    private var scrollingPage: some View {
+        ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.section) {
                 header
-                    .padding(.horizontal, Theme.Space.gutter)
                 content
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .frame(maxWidth: Theme.Space.pageMaxWidth, maxHeight: .infinity, alignment: .topLeading)
+            .frame(maxWidth: Theme.Space.pageMaxWidth, alignment: .leading)
+            .padding(.horizontal, Theme.Space.gutter)
             .padding(.top, Self.topInset)
-            .frame(maxWidth: .infinity, minHeight: 0, idealHeight: 0, maxHeight: .infinity)
+            .padding(.bottom, Theme.Space.gutter)
+            .frame(maxWidth: .infinity)
         }
+    }
+
+    private var fixedPage: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.section) {
+            header
+                .padding(.horizontal, Theme.Space.gutter)
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(maxWidth: Theme.Space.pageMaxWidth, maxHeight: .infinity, alignment: .topLeading)
+        .padding(.top, Self.topInset)
+        .frame(maxWidth: .infinity, minHeight: 0, idealHeight: 0, maxHeight: .infinity)
+    }
+
+    func scrollsWhenNarrower(than width: CGFloat) -> Self {
+        var copy = self
+        copy.collapseWidth = width
+        return copy
     }
 
     func backButton(_ title: String, action: @escaping () -> Void) -> Self {
@@ -77,30 +101,41 @@ struct PageScaffold<Accessory: View, Tabs: View, Content: View>: View {
                 .accessibilityLabel("Back to \(back.title)")
             }
             ViewThatFits(in: .horizontal) {
-                VStack(alignment: .leading, spacing: 6) {
+                titleBlock(accessoryInline: true)
+                titleBlock(accessoryInline: false)
+            }
+            tabs
+        }
+    }
+
+    private func titleBlock(accessoryInline: Bool) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.item + 4) {
+            VStack(alignment: .leading, spacing: 6) {
+                if accessoryInline {
                     HStack(alignment: .top, spacing: Theme.Space.card) {
                         titleText
+                            .fixedSize(horizontal: true, vertical: false)
                         Spacer(minLength: Theme.Space.card)
                         accessory
                     }
-                    if pageHub == nil {
-                        subtitleText
-                    }
-                }
-                VStack(alignment: .leading, spacing: 6) {
+                } else {
                     titleText
-                    if pageHub == nil {
-                        subtitleText
+                }
+                if pageHub == nil {
+                    subtitleText
+                    if !accessoryInline {
+                        accessory
+                            .padding(.top, Theme.Space.item - 6)
                     }
-                    accessory
-                        .padding(.top, Theme.Space.item - 6)
                 }
             }
             if let pageHub {
                 PageHubTabs(hub: pageHub)
                 subtitleText
+                if !accessoryInline {
+                    accessory
+                }
             }
-            tabs
         }
     }
 
@@ -109,7 +144,6 @@ struct PageScaffold<Accessory: View, Tabs: View, Content: View>: View {
             .font(vm.font(.display))
             .foregroundStyle(theme.onSurface)
             .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
             .accessibilityAddTraits(.isHeader)
     }
 
@@ -127,6 +161,10 @@ struct PageScaffold<Accessory: View, Tabs: View, Content: View>: View {
     private static var topInset: CGFloat {
         28
     }
+}
+
+extension EnvironmentValues {
+    @Entry var pageCollapsed = false
 }
 
 extension PageScaffold where Tabs == EmptyView {

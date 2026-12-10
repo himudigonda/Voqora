@@ -15,7 +15,7 @@ struct StatsActivityAreaCard: View {
 
     private var series: [Series] {
         [
-            Series(id: "Read aloud", color: StatsPalette.readAloud, value: { $0.speechMinutes }),
+            Series(id: "Read Aloud", color: StatsPalette.readAloud, value: { $0.speechMinutes }),
             Series(id: "Audiobook listening", color: StatsPalette.audiobooks, value: { $0.listeningMinutes }),
             Series(id: "Dictation", color: StatsPalette.dictation, value: { $0.dictationMinutes }),
             Series(id: "Audiobook rendering", color: StatsPalette.audiobookRendering, value: { $0.creatingMinutes }),

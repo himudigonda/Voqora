@@ -4,8 +4,7 @@ struct NavigationDrawerView: View {
     @EnvironmentObject var vm: DashboardViewModel
     @EnvironmentObject var inbox: InboxViewModel
     @Environment(\.voqoraTheme) private var theme
-    private static let titlebarClearance: CGFloat = 40
-
+    var hidesToggle = false
     static func highlightedKey(for tab: String?) -> String? {
         let key = TabKey.canonical(tab)
         if TabKey.isCreate(key) {
@@ -35,7 +34,6 @@ struct NavigationDrawerView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Color.clear.frame(height: Self.titlebarClearance)
             ScrollView {
                 VStack(spacing: 2) {
                     item("Dashboard", icon: "house", tab: TabKey.home)
@@ -46,7 +44,7 @@ struct NavigationDrawerView: View {
                     item("Dictation", icon: "mic", tab: TabKey.dictation)
                 }
                 .padding(.horizontal, 12)
-                .padding(.bottom, 12)
+                .padding(.vertical, 8)
             }
             .scrollIndicators(.never)
             .scrollBounceBehavior(.basedOnSize)
@@ -56,7 +54,7 @@ struct NavigationDrawerView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(theme.surfaceContainerLow.ignoresSafeArea())
-        .ignoresSafeArea(.container, edges: .top)
+        .toolbar(removing: hidesToggle ? .sidebarToggle : nil)
         .navigationSplitViewColumnWidth(min: 240, ideal: 264, max: 300)
     }
 

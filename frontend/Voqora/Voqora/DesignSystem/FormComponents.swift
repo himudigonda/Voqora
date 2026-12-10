@@ -63,17 +63,17 @@ struct FormColumns<Main: View, Side: View>: View {
         320
     }
 
-    private static var sideBySideMinWidth: CGFloat {
-        880
-    }
+    @Environment(\.pageCollapsed) private var pageCollapsed
 
     var body: some View {
-        GeometryReader { proxy in
-            if proxy.size.width >= Self.sideBySideMinWidth {
-                sideBySide
-            } else {
-                stacked
+        if pageCollapsed {
+            VStack(alignment: .leading, spacing: Theme.Space.section) {
+                main
+                side
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            sideBySide
         }
     }
 
@@ -93,18 +93,6 @@ struct FormColumns<Main: View, Side: View>: View {
             }
             .frame(width: Self.sideWidth)
             .padding(.trailing, Theme.Space.gutter)
-        }
-    }
-
-    private var stacked: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Space.section) {
-                main
-                side
-            }
-            .padding(.horizontal, Theme.Space.gutter)
-            .padding(.bottom, Theme.Space.gutter)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

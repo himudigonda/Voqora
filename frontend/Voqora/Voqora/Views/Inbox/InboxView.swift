@@ -199,7 +199,7 @@ private struct EmptyContent {
     let message: String
 
     static func noResults(for query: String) -> EmptyContent {
-        EmptyContent(symbol: "magnifyingglass", title: "No Results", message: "No articles match “\(query)”.")
+        EmptyContent(symbol: "magnifyingglass", title: "No results", message: "No articles match “\(query)”.")
     }
 
     static func forFilter(_ filter: InboxFilter) -> EmptyContent {

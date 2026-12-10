@@ -191,7 +191,7 @@ struct AudiobookPlayerView: View {
         case (true, .unavailable):
             EmptyStateView(
                 symbol: "text.page.slash",
-                title: "Transcript Unavailable",
+                title: "Transcript unavailable",
                 message: "Voqora could not load the text for this audiobook.",
                 action: EmptyStateAction(title: "Try Again") { bookVM.loadTranscript(for: book.bookID) }
             )
@@ -199,7 +199,7 @@ struct AudiobookPlayerView: View {
         case (false, _) where !bookVM.isLoadingAudio:
             EmptyStateView(
                 symbol: "play.circle",
-                title: "Not Playing",
+                title: "Not playing",
                 message: "Press play to load this audiobook and its transcript."
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)

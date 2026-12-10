@@ -356,11 +356,9 @@ struct StatsLensCard<Lens: StatsLens, Content: View>: View {
     }
 
     private var chips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Theme.Space.unit * 2) {
-                ForEach(Array(Lens.allCases), id: \.self) { option in
-                    chip(option)
-                }
+        StatsFlowLayout(spacing: Theme.Space.unit * 2, lineSpacing: Theme.Space.unit * 2) {
+            ForEach(Array(Lens.allCases), id: \.self) { option in
+                chip(option)
             }
         }
     }

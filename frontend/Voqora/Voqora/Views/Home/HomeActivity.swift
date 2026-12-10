@@ -60,7 +60,7 @@ struct HomeRecentSpeech: View {
         let entries = Array(history.history.prefix(Self.limit))
         if !entries.isEmpty {
             VStack(alignment: .leading, spacing: Theme.Space.item) {
-                HomeSectionHeader(title: "Recent", actionTitle: "Show all") {
+                HomeSectionHeader(title: "Recent", actionTitle: "See all") {
                     vm.selectedTab = TabKey.history
                 }
                 ListGroup {

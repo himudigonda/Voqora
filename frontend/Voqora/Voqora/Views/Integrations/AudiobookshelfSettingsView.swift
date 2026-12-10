@@ -48,7 +48,7 @@ struct AudiobookshelfSettingsView: View {
             tokenRow
             tokenMessage
             SettingsRowShell(title: "Connection", detail: "Check that Voqora can reach your server.", systemImage: "bolt.horizontal.circle") {
-                HStack(spacing: 8) {
+                FlowLayout {
                     connectionStatus
                     Button(action: test) {
                         Label("Test Connection", systemImage: "bolt.horizontal.circle")
@@ -60,6 +60,7 @@ struct AudiobookshelfSettingsView: View {
                             .buttonStyle(.voqoraDangerOutlined)
                     }
                 }
+                .layoutPriority(1)
             }
             failureMessage
         }

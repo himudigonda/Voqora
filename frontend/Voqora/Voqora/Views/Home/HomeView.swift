@@ -16,7 +16,6 @@ struct HomeView: View {
                 HomeRecentlyAdded()
             }
         }
-        .overlay(alignment: .top) { HomeStatusMessage() }
     }
 
     @ViewBuilder
@@ -49,13 +48,15 @@ struct HomeStatusMessage: View {
                 Text(message.text)
                     .font(vm.font(.label))
                     .foregroundStyle(message.isError ? theme.danger : theme.onSurface)
+                    .lineLimit(2)
                     .padding(.horizontal, 16)
                     .frame(minHeight: 36)
+                    .frame(maxWidth: 420)
                     .background(theme.surfaceContainerHighest, in: Capsule())
                     .overlay(Capsule().strokeBorder(theme.outlineVariant, lineWidth: 1))
                     .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
-                    .padding(.top, 14)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .padding(.bottom, 14)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .animation(Theme.Motion.selection, value: message?.text)

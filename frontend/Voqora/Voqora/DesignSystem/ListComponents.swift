@@ -40,27 +40,41 @@ struct ListItemRow<Leading: View, Trailing: View>: View {
     @Environment(\.voqoraTheme) private var theme
 
     var body: some View {
-        HStack(spacing: 16) {
-            leading
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(vm.font(.body))
-                    .foregroundStyle(theme.onSurface)
-                    .lineLimit(1)
-                if let supporting {
-                    Text(supporting)
-                        .font(vm.font(.bodySmall))
-                        .foregroundStyle(theme.onSurfaceVariant)
-                        .lineLimit(2)
-                }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 16) {
+                leading
+                titleBlock
+                    .frame(minWidth: 140, idealWidth: 140, maxWidth: .infinity, alignment: .leading)
+                Spacer(minLength: 12)
+                trailing
             }
-            Spacer(minLength: 12)
-            trailing
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 16) {
+                    leading
+                    titleBlock
+                }
+                trailing
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .frame(minHeight: supporting == nil ? 56 : 72)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var titleBlock: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(vm.font(.body))
+                .foregroundStyle(theme.onSurface)
+                .lineLimit(1)
+            if let supporting {
+                Text(supporting)
+                    .font(vm.font(.bodySmall))
+                    .foregroundStyle(theme.onSurfaceVariant)
+                    .lineLimit(2)
+            }
+        }
     }
 }
 

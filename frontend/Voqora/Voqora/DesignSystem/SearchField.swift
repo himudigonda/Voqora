@@ -23,9 +23,12 @@ struct SearchField: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(theme.onSurfaceMuted)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear search")
+                .help("Clear search")
             }
         }
         .padding(.horizontal, 16)

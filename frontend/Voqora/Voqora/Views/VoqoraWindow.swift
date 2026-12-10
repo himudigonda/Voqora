@@ -36,18 +36,23 @@ struct VoqoraWindow: View {
         return showOnboarding && !suppressesOnboarding ? -1 : nil
     }
 
+    private var coversWindow: Bool {
+        onboardingStep != nil || !launchManager.isReady
+    }
+
     private var accentColor: Color {
         vm.accentColor(scheme: colorScheme, contrast: colorSchemeContrast)
     }
 
     var body: some View {
         NavigationSplitView {
-            NavigationDrawerView()
+            NavigationDrawerView(hidesToggle: coversWindow)
         } detail: {
             ZStack(alignment: .bottom) {
                 detailContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .environment(\.pageHub, PageHub.owning(vm.selectedTab))
+                    .overlay(alignment: .bottom) { bottomNotices }
                     .safeAreaInset(edge: .bottom, spacing: 0) { miniPlayer }
                     .onDrop(of: [.fileURL], isTargeted: $globalDropHovering) { providers in
                         if vm.selectedTab == TabKey.inbox {
@@ -60,14 +65,6 @@ struct VoqoraWindow: View {
                     globalDropOverlay
                         .transition(.opacity)
                 }
-
-                VStack {
-                    AudiobookToastView()
-                        .environmentObject(vm)
-                        .environmentObject(bookVM)
-                    Spacer()
-                }
-                .animation(.spring(response: 0.4, dampingFraction: 0.85), value: bookVM.toast?.id)
             }
             .background(vm.theme.surface.ignoresSafeArea())
             .navigationTitle(detailTitle)
@@ -186,6 +183,18 @@ struct VoqoraWindow: View {
 }
 
 private extension VoqoraWindow {
+    var bottomNotices: some View {
+        VStack(spacing: 0) {
+            if vm.selectedTab == TabKey.home {
+                HomeStatusMessage()
+            }
+            AudiobookToastView()
+                .environmentObject(vm)
+                .environmentObject(bookVM)
+        }
+        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: bookVM.toast?.id)
+    }
+
     @ViewBuilder
     var miniPlayer: some View {
         if vm.selectedTab != TabKey.home {

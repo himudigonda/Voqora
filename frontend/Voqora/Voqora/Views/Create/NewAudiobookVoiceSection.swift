@@ -115,7 +115,7 @@ struct NewAudiobookCleanupSection: View {
 
     private var providerMenuTitle: String {
         guard let credential = providers.activeCredential else {
-            return providers.activeProvider?.displayName ?? "Choose a Provider"
+            return providers.activeProvider?.displayName ?? "Choose a provider"
         }
         let model = credential.resolvedModel
         return model.isEmpty ? credential.provider.displayName : "\(credential.provider.displayName) · \(model)"

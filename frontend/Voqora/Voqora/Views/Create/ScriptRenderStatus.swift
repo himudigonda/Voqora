@@ -62,6 +62,8 @@ struct ScriptRenderStatus: View {
                     Text("\(issues.count) \(issues.count == 1 ? "thing" : "things") to fix before rendering")
                         .voqoraFont(.body)
                         .foregroundStyle(theme.warning)
+                        .padding(.vertical, 6)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .popover(isPresented: $showsIssues, arrowEdge: .bottom) {

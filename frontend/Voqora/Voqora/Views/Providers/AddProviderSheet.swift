@@ -61,8 +61,8 @@ struct AddProviderSheet: View {
                     }
                     .padding(.vertical, 2)
                 }
-                .scrollIndicators(.never)
-                .frame(height: 380)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxHeight: 430)
                 Label(audiobookFooter, systemImage: "info.circle")
                     .voqoraFont(.bodySmall)
                     .foregroundStyle(theme.onSurfaceVariant)

@@ -65,7 +65,6 @@ struct CopyableSnippet: View {
                     .fixedSize(horizontal: true, vertical: true)
                     .padding(Theme.Space.item)
             }
-            .scrollIndicators(.never)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(theme.surfaceContainerHighest, in: RoundedRectangle(cornerRadius: Theme.Shape.sm, style: .continuous))
             .accessibilityLabel("\(title) snippet")

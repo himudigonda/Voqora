@@ -85,32 +85,56 @@ struct ScriptTurnCard: View {
     }
 
     private var header: some View {
-        HStack(spacing: Theme.Space.item) {
-            Text("\(index + 1)")
-                .voqoraFont(.label)
-                .monospacedDigit()
-                .foregroundStyle(theme.onPrimaryContainer)
-                .frame(width: 28, height: 28)
-                .background(theme.primaryContainer, in: Circle())
-                .accessibilityHidden(true)
-            speakerMenu
-            Spacer(minLength: 0)
-            FilterChip(title: "Chapter", isSelected: turn.section != nil) {
-                actions.setChapter(turn.id, turn.section == nil ? "" : nil)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Theme.Space.item) {
+                turnBadge
+                speakerMenu
+                Spacer(minLength: 0)
+                chapterChip
+                pauseStepper
+                optionsMenu
             }
-            pauseStepper
-            Menu {
-                menuItems
-            } label: {
-                Image(systemName: "ellipsis")
+            VStack(alignment: .leading, spacing: Theme.Space.item) {
+                HStack(spacing: Theme.Space.item) {
+                    turnBadge
+                    speakerMenu
+                    Spacer(minLength: 0)
+                    chapterChip
+                    optionsMenu
+                }
+                pauseStepper
             }
-            .menuStyle(.button)
-            .buttonStyle(.voqoraIcon)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("Turn options")
-            .accessibilityLabel("Options for turn \(index + 1)")
         }
+    }
+
+    private var turnBadge: some View {
+        Text("\(index + 1)")
+            .voqoraFont(.label)
+            .monospacedDigit()
+            .foregroundStyle(theme.onPrimaryContainer)
+            .frame(width: 28, height: 28)
+            .background(theme.primaryContainer, in: Circle())
+            .accessibilityHidden(true)
+    }
+
+    private var chapterChip: some View {
+        FilterChip(title: "Chapter", isSelected: turn.section != nil) {
+            actions.setChapter(turn.id, turn.section == nil ? "" : nil)
+        }
+    }
+
+    private var optionsMenu: some View {
+        Menu {
+            menuItems
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .menuStyle(.button)
+        .buttonStyle(.voqoraIcon)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Turn options")
+        .accessibilityLabel("Options for turn \(index + 1)")
     }
 
     private var speakerMenu: some View {

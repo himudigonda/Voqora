@@ -109,7 +109,7 @@ struct AboutView: View {
         } else if !updater.lastCheckSucceeded {
             StatusChip(text: "Couldn't check for updates", kind: .neutral, systemImage: "wifi.exclamationmark")
         } else {
-            StatusChip(text: "You're on the latest version", kind: .success, systemImage: "checkmark.circle.fill")
+            StatusChip(text: "Up to date", kind: .success, systemImage: "checkmark.circle.fill")
         }
     }
 

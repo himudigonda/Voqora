@@ -67,7 +67,7 @@ struct AICleanupSettings: View {
                 systemImage: "books.vertical",
                 valueLabel: providers.activeProvider?.displayName ?? "Choose…"
             ) {
-                Picker("Used for Audiobooks", selection: activeSelection) {
+                Picker("Used for audiobooks", selection: activeSelection) {
                     if providers.activeProvider == nil {
                         Text("Choose…").tag(LLMProvider?.none)
                     }
@@ -94,7 +94,7 @@ struct AICleanupSettings: View {
             trailing: {
                 HStack(spacing: 8) {
                     if isInUse {
-                        StatusChip(text: "Used for Audiobooks", kind: .info, systemImage: "checkmark")
+                        StatusChip(text: "Used for audiobooks", kind: .info, systemImage: "checkmark")
                     }
                     Menu {
                         Button("Use for Audiobooks") { providers.use(provider) }

@@ -83,6 +83,12 @@ struct MyVoicesView: View {
     @ViewBuilder
     private var voicesContent: some View {
         switch store.state {
+        case .idle where !vm.isBackendOnline:
+            EmptyStateView(
+                symbol: "cpu",
+                title: "Voqora's engine has not started yet",
+                message: "Your voices appear once Voqora has started."
+            )
         case .idle, .loading:
             VoicesLoadingRow(text: "Loading your voices…")
         case let .failed(message):

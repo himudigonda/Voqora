@@ -37,9 +37,9 @@ struct AudiobookToastView: View {
             )
             .shadow(color: .black.opacity(0.14), radius: 12, y: 4)
             .padding(.horizontal, 16)
-            .padding(.top, 12)
-            .frame(maxWidth: 520)
-            .transition(.move(edge: .top).combined(with: .opacity))
+            .padding(.bottom, 12)
+            .frame(maxWidth: 420)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
 

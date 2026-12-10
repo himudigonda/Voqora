@@ -62,43 +62,27 @@ struct VoicePickerCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.item) {
-            HStack(spacing: Theme.Space.item + 4) {
-                StudioVoiceAvatar(name: descriptor.name)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title)
-                        .voqoraFont(.labelSmall)
-                        .foregroundStyle(theme.onSurfaceVariant)
-                    Text(descriptor.name)
-                        .voqoraFont(.titleSmall)
-                        .foregroundStyle(theme.onSurface)
-                        .lineLimit(1)
-                        .help(descriptor.name)
-                    HStack(spacing: 8) {
-                        StatusChip(text: descriptor.engineName, kind: .info)
-                        if !descriptor.languageLabel.isEmpty {
-                            Text(descriptor.languageLabel)
-                                .voqoraFont(.bodySmall)
-                                .foregroundStyle(theme.onSurfaceVariant)
-                                .lineLimit(1)
-                        }
-                    }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Theme.Space.item + 4) {
+                    identity
+                        .frame(minWidth: 220, idealWidth: 220, maxWidth: .infinity, alignment: .leading)
+                    controls
                 }
-                Spacer(minLength: Theme.Space.item)
-                sampleButton
-                Button("Change") { isChoosing = true }
-                    .buttonStyle(.voqoraTonal)
-                    .popover(isPresented: $isChoosing, arrowEdge: .bottom) {
-                        VoiceBrowserPopover(
-                            selection: $voiceID,
-                            scope: scope,
-                            previewer: previewer,
-                            delivery: delivery,
-                            dismiss: { isChoosing = false }
-                        )
-                        .environmentObject(vm)
-                        .environment(\.voqoraTheme, theme)
-                    }
-                    .accessibilityLabel("Change \(title)")
+                VStack(alignment: .leading, spacing: Theme.Space.item) {
+                    identity
+                    controls
+                }
+            }
+            .popover(isPresented: $isChoosing, arrowEdge: .bottom) {
+                VoiceBrowserPopover(
+                    selection: $voiceID,
+                    scope: scope,
+                    previewer: previewer,
+                    delivery: delivery,
+                    dismiss: { isChoosing = false }
+                )
+                .environmentObject(vm)
+                .environment(\.voqoraTheme, theme)
             }
             if let message = previewer.errorMessage {
                 Label(message, systemImage: "exclamationmark.circle.fill")
@@ -116,6 +100,40 @@ struct VoicePickerCard: View {
         .onDisappear { previewer.stop() }
         .onChange(of: voiceID) { _, _ in previewer.stop() }
         .onChange(of: delivery) { _, _ in previewer.stop() }
+    }
+
+    private var identity: some View {
+        HStack(spacing: Theme.Space.item + 4) {
+            StudioVoiceAvatar(name: descriptor.name)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .voqoraFont(.labelSmall)
+                    .foregroundStyle(theme.onSurfaceVariant)
+                Text(descriptor.name)
+                    .voqoraFont(.titleSmall)
+                    .foregroundStyle(theme.onSurface)
+                    .lineLimit(1)
+                    .help(descriptor.name)
+                HStack(spacing: 8) {
+                    StatusChip(text: descriptor.engineName, kind: .info)
+                    if !descriptor.languageLabel.isEmpty {
+                        Text(descriptor.languageLabel)
+                            .voqoraFont(.bodySmall)
+                            .foregroundStyle(theme.onSurfaceVariant)
+                            .lineLimit(1)
+                    }
+                }
+            }
+        }
+    }
+
+    private var controls: some View {
+        HStack(spacing: Theme.Space.item) {
+            sampleButton
+            Button("Change") { isChoosing = true }
+                .buttonStyle(.voqoraTonal)
+                .accessibilityLabel("Change \(title)")
+        }
     }
 
     private var sampleButton: some View {

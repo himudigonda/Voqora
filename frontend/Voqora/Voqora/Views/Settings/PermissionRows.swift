@@ -69,7 +69,7 @@ struct PermissionRow: View {
 
     var body: some View {
         SettingsRowShell(title: kind.title, detail: kind.purpose, systemImage: kind.systemImage) {
-            HStack(spacing: 10) {
+            FlowLayout(spacing: 10) {
                 StatusChip(text: presentation.chipText, kind: presentation.chipKind, systemImage: presentation.chipImage)
                 if let action = presentation.action, let title = presentation.actionTitle {
                     if presentation.isPrimaryAction {
@@ -81,6 +81,7 @@ struct PermissionRow: View {
                     }
                 }
             }
+            .layoutPriority(1)
         }
         .accessibilityElement(children: .contain)
     }

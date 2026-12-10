@@ -26,7 +26,7 @@ struct AIAskTab: View {
                                     .font(vm.font(.bodySmall))
                                     .foregroundStyle(theme.onSurfaceVariant)
                                 Button("Cancel") { model.cancel() }
-                                    .buttonStyle(.borderless)
+                                    .buttonStyle(.voqoraText)
                                     .font(vm.font(.bodySmall))
                             }
                             .id("ai-ask-progress")
@@ -53,7 +53,7 @@ struct AIAskTab: View {
             Text("Ask about this book")
                 .font(vm.font(.title))
                 .foregroundStyle(theme.onSurface)
-            Text("Answers come from the book's text. Tap a citation to jump to that passage.")
+            Text("Answers come from the book's text. Click a citation to jump to that passage.")
                 .font(vm.font(.bodySmall))
                 .foregroundStyle(theme.onSurfaceVariant)
         }

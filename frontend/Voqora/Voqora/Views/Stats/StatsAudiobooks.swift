@@ -146,50 +146,77 @@ struct StatsBooksCard: View {
             if rows.isEmpty {
                 StatsEmptyNote(icon: "book.closed", title: "No audiobook listening yet", text: "Play an audiobook and it lands here with your progress.", theme: theme)
             } else {
-                let peak = max(rows.first?.seconds ?? 1, 1)
-                Grid(alignment: .leading, horizontalSpacing: Theme.Space.card, verticalSpacing: 12) {
-                    GridRow {
-                        header("Audiobook")
-                        header("Listened")
-                            .gridColumnAlignment(.trailing)
-                        header("Progress")
-                        header("")
-                    }
-                    Divider().gridCellColumns(4)
-                    ForEach(rows, id: \.id) { row in
-                        let info = context.books[row.id]
-                        let progressBar = StatsShareBar(fraction: info?.progress ?? 0, tint: theme.ramp(context.tint, 2), track: theme.track)
-                        let progressValue = Text(info.map { StatsFormat.percent($0.progress) } ?? "—")
-                            .font(vm.font(.bodySmall).monospacedDigit())
-                            .foregroundStyle(theme.secondaryText)
+                ViewThatFits(in: .horizontal) {
+                    Grid(alignment: .leading, horizontalSpacing: Theme.Space.card, verticalSpacing: 12) {
                         GridRow {
-                            Text(info?.title ?? "Removed audiobook")
-                                .font(vm.font(.label))
-                                .foregroundStyle(info == nil ? theme.tertiaryText : theme.text)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            HStack(spacing: 10) {
-                                StatsShareBar(fraction: row.seconds / peak, tint: context.tint, track: theme.track)
-                                    .frame(width: 70)
-                                Text(StatsFormat.duration(row.seconds))
-                                    .font(vm.font(.bodySmall).monospacedDigit())
-                                    .foregroundStyle(theme.secondaryText)
-                                    .fixedSize()
-                                    .frame(minWidth: 62, alignment: .trailing)
+                            header("Audiobook")
+                            header("Listened")
+                                .gridColumnAlignment(.trailing)
+                            header("Progress")
+                            header("")
+                        }
+                        Divider().gridCellColumns(4)
+                        ForEach(rows, id: \.id) { row in
+                            let info = context.books[row.id]
+                            GridRow {
+                                titleCell(info)
+                                listenedCell(row.seconds)
+                                progressCell(info)
                             }
-                            ViewThatFits(in: .horizontal) {
-                                HStack(spacing: 10) {
-                                    progressBar.frame(width: 110)
-                                    progressValue.frame(width: 40, alignment: .trailing)
-                                }
-                                VStack(alignment: .trailing, spacing: 2) {
-                                    progressBar.frame(width: 110)
-                                    progressValue
-                                }
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 14) {
+                        ForEach(rows, id: \.id) { row in
+                            let info = context.books[row.id]
+                            VStack(alignment: .leading, spacing: 6) {
+                                titleCell(info)
+                                listenedCell(row.seconds)
+                                progressCell(info)
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+
+    private var peak: Double {
+        max(rows.first?.seconds ?? 1, 1)
+    }
+
+    private func titleCell(_ info: StatsBookInfo?) -> some View {
+        Text(info?.title ?? "Removed audiobook")
+            .font(vm.font(.label))
+            .foregroundStyle(info == nil ? context.theme.tertiaryText : context.theme.text)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minWidth: 160, idealWidth: 160, maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func listenedCell(_ seconds: Double) -> some View {
+        HStack(spacing: 10) {
+            StatsShareBar(fraction: seconds / peak, tint: context.tint, track: context.theme.track)
+                .frame(width: 70)
+            Text(StatsFormat.duration(seconds))
+                .font(vm.font(.bodySmall).monospacedDigit())
+                .foregroundStyle(context.theme.secondaryText)
+                .fixedSize()
+                .frame(minWidth: 62, alignment: .trailing)
+        }
+    }
+
+    private func progressCell(_ info: StatsBookInfo?) -> some View {
+        let bar = StatsShareBar(fraction: info?.progress ?? 0, tint: context.theme.ramp(context.tint, 2), track: context.theme.track)
+        let value = Text(info.map { StatsFormat.percent($0.progress) } ?? "—")
+            .font(vm.font(.bodySmall).monospacedDigit())
+            .foregroundStyle(context.theme.secondaryText)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                bar.frame(width: 110)
+                value.frame(width: 40, alignment: .trailing)
+            }
+            VStack(alignment: .trailing, spacing: 2) {
+                bar.frame(width: 110)
+                value
             }
         }
     }

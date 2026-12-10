@@ -250,39 +250,52 @@ struct EngineInstallCard: View {
 
     var body: some View {
         VoqoraCard {
-            HStack(alignment: .center, spacing: Theme.Space.card) {
+            HStack(alignment: .top, spacing: Theme.Space.card) {
                 ListItemIcon(systemImage: "arrow.down.circle")
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 8) {
-                        Text("Install \(engine.name)")
-                            .font(vm.font(.titleSmall))
-                            .foregroundStyle(theme.onSurface)
-                        if let size = engine.sizeDescription {
-                            StatusChip(text: size)
-                        }
-                        if !engine.license.isEmpty {
-                            StatusChip(text: engine.license)
-                        }
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .center, spacing: Theme.Space.card) {
+                        details
+                            .frame(minWidth: 280, idealWidth: 280, maxWidth: .infinity, alignment: .leading)
+                        trailing
                     }
-                    Text(EngineInstallCopy.caption(for: engine))
-                        .font(vm.font(.bodySmall))
-                        .foregroundStyle(theme.onSurfaceVariant)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let notice = engine.trimmedNotice {
-                        Label(notice, systemImage: "hourglass")
-                            .font(vm.font(.bodySmall))
-                            .foregroundStyle(theme.warning)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if let error = engine.error, !engine.downloading {
-                        Text(error)
-                            .font(vm.font(.bodySmall))
-                            .foregroundStyle(theme.danger)
-                            .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: Theme.Space.item) {
+                        details
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        trailing
                     }
                 }
-                Spacer(minLength: Theme.Space.item)
-                trailing
+            }
+        }
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Install \(engine.name)")
+                .font(vm.font(.titleSmall))
+                .foregroundStyle(theme.onSurface)
+            FlowLayout(spacing: 8, lineSpacing: 6) {
+                if let size = engine.sizeDescription {
+                    StatusChip(text: size)
+                }
+                if !engine.license.isEmpty {
+                    StatusChip(text: engine.license)
+                }
+            }
+            Text(EngineInstallCopy.caption(for: engine))
+                .font(vm.font(.bodySmall))
+                .foregroundStyle(theme.onSurfaceVariant)
+                .fixedSize(horizontal: false, vertical: true)
+            if let notice = engine.trimmedNotice {
+                Label(notice, systemImage: "hourglass")
+                    .font(vm.font(.bodySmall))
+                    .foregroundStyle(theme.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let error = engine.error, !engine.downloading {
+                Text(error)
+                    .font(vm.font(.bodySmall))
+                    .foregroundStyle(theme.danger)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

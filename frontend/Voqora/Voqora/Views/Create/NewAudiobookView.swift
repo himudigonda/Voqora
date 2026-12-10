@@ -31,6 +31,7 @@ private struct NewAudiobookContent: View {
                 AudiobookSummaryCard(form: form) { createAudiobook() }
             }
         }
+        .scrollsWhenNarrower(than: Theme.Space.formSideBySide)
         .fileImporter(isPresented: $isChoosingFile, allowedContentTypes: AudiobookImportStaging.documentTypes) { result in
             switch result {
             case let .success(url): form.load(.file(url), library: bookVM)

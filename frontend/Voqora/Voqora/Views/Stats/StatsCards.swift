@@ -330,6 +330,7 @@ struct StatsLegend: View {
             } label: {
                 swatch(item)
                     .opacity(isDimmed ? 0.4 : 1)
+                    .frame(minHeight: 24)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -370,7 +371,7 @@ struct StatsMetricToggle<Value: Hashable>: View {
                         .font(vm.font(.labelSmall))
                         .foregroundStyle(isSelected ? theme.text : theme.tertiaryText)
                         .padding(.horizontal, Theme.Space.unit * 2)
-                        .frame(minHeight: 22)
+                        .frame(minHeight: 24)
                         .background(isSelected ? theme.base.surfaceContainerHighest : .clear, in: RoundedRectangle(cornerRadius: Theme.Shape.xs, style: .continuous))
                         .contentShape(Rectangle())
                 }

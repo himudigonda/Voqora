@@ -82,11 +82,11 @@ enum OnboardingCopy {
 
     static let doneTitle = "You're All Set"
     static let doneBody = "Choose how Voqora looks, then review your setup. You can change any of this in Settings."
-    static let checklistTitle = "Still to do"
+    static let checklistTitle = "Finish setup"
     static let checklistFooter = "Each item opens the Settings page where you can finish it."
     static let checklistEmpty = "Everything is set up."
     static let integrationsTitle = "Connect apps and AI tools"
-    static let integrationsBody = "Optional. Turn on the local API or MCP server in Settings › Integrations."
+    static let integrationsBody = "Optional. Turn on the local API or MCP server in Settings › AI & Integrations."
     static let doneSampleButton = "Hear a Sample"
     static let sampleText = "Hi, I'm Voqora. Select text in any app, press your Voqora shortcut, and I'll read it aloud. "
         + "You can also turn documents into audiobooks and follow along, line by line."

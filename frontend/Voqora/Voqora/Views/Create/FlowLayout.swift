@@ -10,7 +10,7 @@ struct FlowLayout: Layout {
         let rows = arrange(width: width, subviews: subviews)
         let height = rows.last.map { $0.y + $0.height } ?? 0
         let usedWidth = rows.map(\.width).max() ?? 0
-        return CGSize(width: proposal.width ?? usedWidth, height: height)
+        return CGSize(width: isCentered ? proposal.width ?? usedWidth : usedWidth, height: height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
@@ -19,7 +19,7 @@ struct FlowLayout: Layout {
             let inset = isCentered ? max((bounds.width - row.width) / 2, 0) : 0
             for item in row.items {
                 subviews[item.index].place(
-                    at: CGPoint(x: bounds.minX + inset + item.x, y: bounds.minY + row.y),
+                    at: CGPoint(x: bounds.minX + inset + item.x, y: bounds.minY + row.y + (row.height - item.size.height) / 2),
                     proposal: ProposedViewSize(item.size)
                 )
             }

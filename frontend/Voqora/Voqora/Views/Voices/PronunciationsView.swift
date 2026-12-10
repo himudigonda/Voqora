@@ -154,6 +154,12 @@ struct PronunciationsView: View {
     @ViewBuilder
     private var entriesSection: some View {
         switch store.state {
+        case .idle where !vm.isBackendOnline:
+            EmptyStateView(
+                symbol: "cpu",
+                title: "Voqora's engine has not started yet",
+                message: "Pronunciations appear once Voqora has started."
+            )
         case .idle, .loading:
             VoicesLoadingRow(text: "Loading pronunciations…")
         case let .failed(message):

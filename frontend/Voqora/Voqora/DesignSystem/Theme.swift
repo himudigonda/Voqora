@@ -39,6 +39,7 @@ extension Theme {
         static let section: CGFloat = 32
         static let gutter: CGFloat = 40
         static let pageMaxWidth: CGFloat = 1040
+        static let formSideBySide: CGFloat = 880
     }
 
     enum Motion {

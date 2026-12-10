@@ -183,6 +183,13 @@ struct MingInstallGate<Content: View>: View {
                 }
             }
             .padding(.bottom, Theme.Space.unit)
+        } else if case let .failed(message) = store.state {
+            EmptyStateView(
+                symbol: "exclamationmark.triangle",
+                title: "Speech engines could not load",
+                message: message,
+                action: EmptyStateAction(title: "Try Again") { Task { await store.refresh() } }
+            )
         } else {
             VoicesLoadingRow(text: vm.isBackendOnline ? "Checking the Ming engine…" : "Voqora is still starting.")
         }

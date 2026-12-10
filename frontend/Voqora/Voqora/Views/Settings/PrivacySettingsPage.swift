@@ -23,7 +23,7 @@ struct PrivacySettingsPage: View {
             IdentityFormSection(draft: $identityDraft)
             dataSection
         }
-        .alert("Erase all local Voqora data?", isPresented: $showEraseConfirmation) {
+        .alert("Erase All Local Data?", isPresented: $showEraseConfirmation) {
             Button("Erase and Quit", role: .destructive) { eraseAllLocalData() }
             Button("Cancel", role: .cancel) {}
         } message: {

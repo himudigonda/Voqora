@@ -136,6 +136,7 @@ struct SettingsPickerRow<Options: View>: View {
                     Text(valueLabel)
                         .font(vm.font(.label))
                         .lineLimit(1)
+                        .frame(maxWidth: 200, alignment: .leading)
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.system(size: 10, weight: .semibold))
                 }
@@ -147,7 +148,6 @@ struct SettingsPickerRow<Options: View>: View {
             .menuStyle(.button)
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
-            .fixedSize()
             .accessibilityLabel(title)
             .accessibilityValue(valueLabel)
         }

@@ -287,6 +287,7 @@ struct DictationTranscriptRow: View {
     @Environment(\.voqoraTheme) private var theme
     let transcript: DictationTranscript
     @State private var isHovering = false
+    @State private var isExpanded = false
 
     var body: some View {
         HStack(alignment: .top, spacing: Theme.Space.item + 4) {
@@ -297,9 +298,12 @@ struct DictationTranscriptRow: View {
                 Text(transcript.text)
                     .font(vm.font(.body))
                     .foregroundStyle(theme.onSurface)
-                    .lineLimit(3)
+                    .lineLimit(isExpanded ? nil : 3)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture { isExpanded.toggle() }
+                    .help(isExpanded ? "Show less" : "Show full transcript")
             }
             Button(action: copy) {
                 Image(systemName: "doc.on.doc")

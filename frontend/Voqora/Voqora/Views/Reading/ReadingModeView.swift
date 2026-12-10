@@ -68,7 +68,7 @@ struct ReadingModeView: View {
         case .unavailable:
             ReadingPlaceholder(
                 palette: palette,
-                title: "Transcript Unavailable",
+                title: "Transcript unavailable",
                 message: "This audiobook's text could not be loaded. Try again in a moment.",
                 showsProgress: false,
                 actionTitle: "Try Again",

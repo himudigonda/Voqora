@@ -86,7 +86,7 @@ private struct DictationLocalEngineRow: View {
     }
 
     var body: some View {
-        SettingsRowShell(title: model.title, detail: detail, systemImage: DictationEngineCopy.systemImage(choice), isInteractive: !isSelected) {
+        SettingsRowShell(title: model.title, detail: detail, systemImage: DictationEngineCopy.systemImage(choice), isInteractive: models.isInstalled && !isSelected) {
             HStack(spacing: Theme.Space.item) {
                 if isRecommended, !isSelected {
                     StatusChip(text: "Recommended", kind: .success, systemImage: "star.fill")
@@ -94,7 +94,7 @@ private struct DictationLocalEngineRow: View {
                 trailing
             }
         }
-        .onTapGesture(perform: choose)
+        .onTapGesture(perform: selectIfInstalled)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .onAppear { models.refresh() }
         .task(id: models.state) { installedBytes = await Self.byteCount(of: models.directory, installed: models.isInstalled) }
@@ -163,6 +163,13 @@ private struct DictationLocalEngineRow: View {
             guard let installedBytes else { return summary }
             return "\(summary) Installed, \(ByteCountFormatter.string(fromByteCount: installedBytes, countStyle: .file))."
         }
+    }
+
+    private func selectIfInstalled() {
+        if case .downloading = models.state {} else if !models.isInstalled {
+            return
+        }
+        choose()
     }
 
     private func choose() {

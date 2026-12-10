@@ -84,7 +84,7 @@ struct PlaybackScrubber: View {
                     dragFraction = nil
                 }
             }
-            .frame(height: 20)
+            .frame(height: 24)
             .accessibilityElement()
             .accessibilityLabel("Playback position")
             .accessibilityValue(DurationFormatter.clock(fraction * duration))

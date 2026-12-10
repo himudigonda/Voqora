@@ -24,20 +24,14 @@ struct BookDeliveryControls: View {
                 }
             }
             labeled("Style", isEnabled: !dialectReplacesOthers) { styleField }
-            HStack(alignment: .top, spacing: Theme.Space.section) {
-                labeled("Pace", isEnabled: !dialectReplacesOthers) {
-                    SegmentedTabs(
-                        selection: Binding(get: { delivery.pace ?? .normal }, set: { delivery.pace = $0 == .normal ? nil : $0 }),
-                        options: MingPace.allCases,
-                        title: { $0.label }
-                    )
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: Theme.Space.section) {
+                    paceControl
+                    pitchControl
                 }
-                labeled("Pitch", isEnabled: !dialectReplacesOthers) {
-                    SegmentedTabs(
-                        selection: Binding(get: { delivery.pitch ?? .normal }, set: { delivery.pitch = $0 == .normal ? nil : $0 }),
-                        options: MingPitch.allCases,
-                        title: { $0.label }
-                    )
+                VStack(alignment: .leading, spacing: Theme.Space.item) {
+                    paceControl
+                    pitchControl
                 }
             }
             if showsDialect {
@@ -59,6 +53,26 @@ struct BookDeliveryControls: View {
                 .foregroundStyle(theme.onSurfaceVariant)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
+        }
+    }
+
+    private var paceControl: some View {
+        labeled("Pace", isEnabled: !dialectReplacesOthers) {
+            SegmentedTabs(
+                selection: Binding(get: { delivery.pace ?? .normal }, set: { delivery.pace = $0 == .normal ? nil : $0 }),
+                options: MingPace.allCases,
+                title: { $0.label }
+            )
+        }
+    }
+
+    private var pitchControl: some View {
+        labeled("Pitch", isEnabled: !dialectReplacesOthers) {
+            SegmentedTabs(
+                selection: Binding(get: { delivery.pitch ?? .normal }, set: { delivery.pitch = $0 == .normal ? nil : $0 }),
+                options: MingPitch.allCases,
+                title: { $0.label }
+            )
         }
     }
 

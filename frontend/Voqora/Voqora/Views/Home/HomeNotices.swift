@@ -56,23 +56,39 @@ private struct AccessibilityPermissionCard: View {
 
     var body: some View {
         VoqoraCard {
-            HStack(spacing: Theme.Space.card) {
+            HStack(alignment: .top, spacing: Theme.Space.card) {
                 ListItemIcon(systemImage: "hand.raised.fill")
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Allow Accessibility")
-                        .font(vm.font(.titleSmall))
-                        .foregroundStyle(theme.onSurface)
-                    Text("Voqora needs it to read the text you select in other apps.")
-                        .font(vm.font(.bodySmall))
-                        .foregroundStyle(theme.onSurfaceVariant)
-                        .fixedSize(horizontal: false, vertical: true)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Theme.Space.item) {
+                        message
+                            .frame(minWidth: 280, idealWidth: 280, maxWidth: .infinity, alignment: .leading)
+                        allowButton
+                    }
+                    VStack(alignment: .leading, spacing: Theme.Space.item) {
+                        message
+                        allowButton
+                    }
                 }
-                Spacer(minLength: Theme.Space.item)
-                Button("Allow Accessibility") {
-                    permissions.requestAccessibility()
-                }
-                .buttonStyle(.voqoraFilled)
             }
         }
+    }
+
+    private var message: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Allow Accessibility")
+                .font(vm.font(.titleSmall))
+                .foregroundStyle(theme.onSurface)
+            Text("Voqora needs it to read the text you select in other apps.")
+                .font(vm.font(.bodySmall))
+                .foregroundStyle(theme.onSurfaceVariant)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var allowButton: some View {
+        Button("Allow Accessibility") {
+            permissions.requestAccessibility()
+        }
+        .buttonStyle(.voqoraFilled)
     }
 }

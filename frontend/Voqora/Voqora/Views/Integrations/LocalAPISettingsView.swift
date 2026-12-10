@@ -30,8 +30,8 @@ struct LocalAPISettingsView: View {
                 localAPI.commitPort()
             }
         }
-        .confirmationDialog("Create a new API key?", isPresented: $confirmingRegenerate, titleVisibility: .visible) {
-            Button("Create New Key", role: .destructive) { localAPI.regenerateKey() }
+        .confirmationDialog("Replace the API key?", isPresented: $confirmingRegenerate, titleVisibility: .visible) {
+            Button("Replace Key", role: .destructive) { localAPI.regenerateKey() }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Apps using the current key stop working until you give them the new one.")
@@ -75,7 +75,7 @@ struct LocalAPISettingsView: View {
                 title: localAPI.apiKey.isEmpty ? "Create a key" : "Replace the key",
                 detail: localAPI.apiKey.isEmpty ? "Clients need a key to connect." : "Apps using the current key stop working until you give them the new one.",
                 systemImage: "arrow.triangle.2.circlepath",
-                buttonTitle: localAPI.apiKey.isEmpty ? "Create Key" : "Regenerate…"
+                buttonTitle: localAPI.apiKey.isEmpty ? "Create Key" : "Replace Key…"
             ) {
                 if localAPI.apiKey.isEmpty {
                     localAPI.regenerateKey()

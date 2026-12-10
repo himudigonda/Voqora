@@ -25,6 +25,7 @@ struct NewPodcastView: View {
                 PodcastSummaryCard(model: model)
             }
         }
+        .scrollsWhenNarrower(than: Theme.Space.formSideBySide)
         .onChange(of: bookVM.books.podcastSourceIDs, initial: true) { _, bookIDs in
             model.brief.clearMissingBook(in: bookIDs)
         }

@@ -67,7 +67,7 @@ struct OnboardingSummaryStep: View {
         VStack(alignment: .leading, spacing: Theme.Space.section) {
             checklistSection
             ListGroup {
-                shortcutRow(title: "Speak selection", name: .playText)
+                shortcutRow(title: "Speak Selection", name: .playText)
                 shortcutRow(title: "Dictation", name: .toggleDictation)
                 row(.voice, title: "Speech engine", value: engineName(forVoice: vm.selectedVoice))
                 row(.voice, title: "Speaking voice", value: "\(voiceName(vm.selectedVoice)) · \(PlayerSpeedMenu.label(vm.speechSpeed))")

@@ -33,12 +33,13 @@ struct OnboardingView: View {
                         }
                         .frame(maxWidth: 680, alignment: .leading)
                         .padding(.horizontal, Theme.Space.gutter)
-                        .padding(.top, 56)
+                        .padding(.top, Theme.Space.item)
                         .padding(.bottom, Theme.Space.section)
                         .frame(maxWidth: .infinity)
                     }
                     .scrollBounceBehavior(.basedOnSize)
                     .id(step)
+                    .padding(.top, 44)
                     footer
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

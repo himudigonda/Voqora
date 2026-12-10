@@ -318,16 +318,14 @@ struct AudiobookLibraryView: View {
     }
 
     private var filterRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(LibraryFilter.allCases) { option in
-                    FilterChip(title: option.title, isSelected: filter == option) {
-                        filter = option
-                    }
+        FlowLayout {
+            ForEach(LibraryFilter.allCases) { option in
+                FilterChip(title: option.title, isSelected: filter == option) {
+                    filter = option
                 }
             }
-            .padding(.vertical, 2)
         }
+        .padding(.vertical, 2)
     }
 
     @ViewBuilder
@@ -406,7 +404,7 @@ struct AudiobookLibraryView: View {
     private var loadFailedState: some View {
         EmptyStateView(
             symbol: "exclamationmark.triangle",
-            title: "Couldn't Load Library",
+            title: "Couldn't load library",
             message: "The speech engine isn't responding.",
             action: EmptyStateAction(title: "Try Again") { Task { await bookVM.refresh() } }
         )
@@ -415,7 +413,7 @@ struct AudiobookLibraryView: View {
     private var noResultsState: some View {
         EmptyStateView(
             symbol: "magnifyingglass",
-            title: "No Results",
+            title: "No results",
             message: "No items match “\(searchText)”."
         )
     }

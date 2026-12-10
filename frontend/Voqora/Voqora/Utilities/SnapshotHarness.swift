@@ -250,7 +250,7 @@
         }
 
         private static func writeCachedPNG(of window: NSWindow, to url: URL) -> Bool {
-            guard let view = window.contentView else { return false }
+            guard let view = window.contentView?.superview ?? window.contentView else { return false }
             let bounds = view.bounds
             guard let rep = NSBitmapImageRep(
                 bitmapDataPlanes: nil,

@@ -32,6 +32,24 @@ enum StatsEngineColors {
     }
 }
 
+private struct EngineFigures {
+    let uses: String
+    let audio: String
+    let firstAudio: String
+    let realTime: String
+    let failures: String
+    let failuresWarn: Bool
+
+    init(_ row: EngineRow) {
+        uses = row.usage.uses.formatted()
+        audio = row.usage.audioSeconds > 0 ? StatsFormat.duration(row.usage.audioSeconds) : "—"
+        firstAudio = row.usage.averageFirstAudioMs.map { StatsFormat.latency($0) } ?? "—"
+        realTime = row.usage.realTimeFactor.map { StatsFormat.factor($0) + " real time" } ?? "—"
+        failures = row.failureRate.map { StatsFormat.percent($0) } ?? "—"
+        failuresWarn = (row.failureRate ?? 0) >= 0.05
+    }
+}
+
 struct StatsEngineTableCard: View {
     @EnvironmentObject var vm: DashboardViewModel
     let context: StatsContext
@@ -43,35 +61,31 @@ struct StatsEngineTableCard: View {
             if rows.isEmpty {
                 StatsEmptyNote(icon: "cpu", title: "No engine data yet", text: "Read some text aloud and each engine's speed and reliability is compared here.", theme: theme, minHeight: 180)
             } else {
-                Grid(alignment: .leading, horizontalSpacing: Theme.Space.card, verticalSpacing: 12) {
-                    GridRow {
-                        header("Engine")
-                        header("Uses").gridColumnAlignment(.trailing)
-                        header("Audio").gridColumnAlignment(.trailing)
-                        header("First audio").gridColumnAlignment(.trailing)
-                        header("Real-time").gridColumnAlignment(.trailing)
-                        header("Failures").gridColumnAlignment(.trailing)
-                    }
-                    Divider().gridCellColumns(6)
-                    ForEach(rows) { row in
+                ViewThatFits(in: .horizontal) {
+                    Grid(alignment: .leading, horizontalSpacing: Theme.Space.card, verticalSpacing: 12) {
                         GridRow {
-                            HStack(spacing: 8) {
-                                RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                    .fill(StatsEngineColors.color(for: row.id, in: rows, context: context))
-                                    .frame(width: 10, height: 10)
-                                Text(row.name)
-                                    .font(vm.font(.label))
-                                    .foregroundStyle(theme.text)
-                                    .lineLimit(1)
-                            }
-                            cell(row.usage.uses.formatted())
-                            cell(row.usage.audioSeconds > 0 ? StatsFormat.duration(row.usage.audioSeconds) : "—")
-                            cell(row.usage.averageFirstAudioMs.map { StatsFormat.latency($0) } ?? "—")
-                            cell(row.usage.realTimeFactor.map { StatsFormat.factor($0) + " real time" } ?? "—")
-                            cell(row.failureRate.map { StatsFormat.percent($0) } ?? "—", warn: (row.failureRate ?? 0) >= 0.05)
+                            header("Engine")
+                            header("Uses").gridColumnAlignment(.trailing)
+                            header("Audio").gridColumnAlignment(.trailing)
+                            header("First audio").gridColumnAlignment(.trailing)
+                            header("Real-time").gridColumnAlignment(.trailing)
+                            header("Failures").gridColumnAlignment(.trailing)
                         }
-                        .accessibilityElement(children: .combine)
+                        Divider().gridCellColumns(6)
+                        ForEach(rows) { row in
+                            let figures = EngineFigures(row)
+                            GridRow {
+                                nameLabel(row, in: rows)
+                                cell(figures.uses)
+                                cell(figures.audio)
+                                cell(figures.firstAudio)
+                                cell(figures.realTime)
+                                cell(figures.failures, warn: figures.failuresWarn)
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
                     }
+                    stackedRows(rows)
                 }
                 note(rows: rows)
             }
@@ -89,6 +103,46 @@ struct StatsEngineTableCard: View {
             .font(vm.font(.bodySmall).monospacedDigit())
             .foregroundStyle(warn ? context.theme.base.warning : context.theme.secondaryText)
             .lineLimit(1)
+    }
+
+    private func nameLabel(_ row: EngineRow, in rows: [EngineRow]) -> some View {
+        HStack(spacing: 8) {
+            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                .fill(StatsEngineColors.color(for: row.id, in: rows, context: context))
+                .frame(width: 10, height: 10)
+            Text(row.name)
+                .font(vm.font(.label))
+                .foregroundStyle(context.theme.text)
+                .lineLimit(1)
+        }
+    }
+
+    private func stackedRows(_ rows: [EngineRow]) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(rows) { row in
+                let figures = EngineFigures(row)
+                VStack(alignment: .leading, spacing: 6) {
+                    nameLabel(row, in: rows)
+                    StatsFlowLayout(spacing: Theme.Space.item, lineSpacing: 6) {
+                        stat("Uses", figures.uses)
+                        stat("Audio", figures.audio)
+                        stat("First audio", figures.firstAudio)
+                        stat("Real-time", figures.realTime)
+                        stat("Failures", figures.failures, warn: figures.failuresWarn)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    private func stat(_ label: String, _ value: String, warn: Bool = false) -> some View {
+        HStack(spacing: 4) {
+            Text(label)
+                .font(vm.font(.labelSmall))
+                .foregroundStyle(context.theme.tertiaryText)
+            cell(value, warn: warn)
+        }
     }
 
     @ViewBuilder

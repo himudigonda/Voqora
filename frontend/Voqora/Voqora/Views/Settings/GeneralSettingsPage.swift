@@ -101,8 +101,8 @@ struct GeneralSettingsPage: View {
             SettingsValueRow(title: "Status", systemImage: "arrow.triangle.2.circlepath") {
                 updateStatus
             }
-            SettingsRowShell(title: updater.latestGitHubVersion == nil ? "Check for updates" : "Update available", systemImage: "arrow.down.circle") {
-                HStack(spacing: 8) {
+            SettingsRowShell(title: updater.latestGitHubVersion == nil ? "Check for Updates" : "Update available", systemImage: "arrow.down.circle") {
+                FlowLayout {
                     updateButtons
                     Button {
                         NSWorkspace.shared.open(GuidedInstallerService.releasePageURL)
@@ -111,6 +111,7 @@ struct GeneralSettingsPage: View {
                     }
                     .buttonStyle(.voqoraText)
                 }
+                .layoutPriority(1)
             }
             if let message = installer.state.message {
                 SettingsNoticeRow(text: message, kind: installer.state.isFailure ? .danger : .info)

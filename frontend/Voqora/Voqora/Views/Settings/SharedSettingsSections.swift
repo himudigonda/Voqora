@@ -171,7 +171,7 @@ struct AudiobookDefaultsSections: View {
                 )
                 if bookVM.defaultBookVoice != vm.selectedVoice {
                     SettingsButtonRow(
-                        title: "Match your speaking voice",
+                        title: "Use my speaking voice",
                         detail: "Narrate books with \(DashboardViewModel.voiceName(for: vm.selectedVoice)).",
                         systemImage: "arrow.triangle.2.circlepath",
                         buttonTitle: SharedSettingsCopy.matchSpeakingVoiceButton

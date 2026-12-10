@@ -58,27 +58,55 @@ struct SpeechHeroCard: View {
                 onScrub: { vm.speechFollower.scrub(to: $0) },
                 onCommit: { audio.seek(toSeconds: $0) }
             )
-            HStack(spacing: Theme.Space.item) {
-                PlayerSpeedMenu(speed: vm.effectiveSpeechSpeed) { vm.setSpeechSpeed($0) }
-                PlayerVolumeControl()
-                Spacer(minLength: 0)
-                TransportGlyph(systemName: "gobackward.10", label: "Back 10 Seconds", size: 20) { vm.skipSpeech(by: -10) }
-                PlayerPlayButton(isPlaying: audio.isPlaying, isLoading: vm.status == .thinking, size: 60) {
-                    vm.togglePlayback()
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Theme.Space.item) {
+                    speedAndVolume
+                    Spacer(minLength: 0)
+                    transportButtons
+                    Spacer(minLength: 0)
+                    fileButtons
                 }
-                TransportGlyph(systemName: "goforward.10", label: "Forward 10 Seconds", size: 20) { vm.skipSpeech(by: 10) }
-                Spacer(minLength: 0)
-                PlayerCircleButton(systemName: "stop.fill", label: "Stop", isEnabled: audio.hasMedia) {
-                    vm.stopPlayback()
-                }
-                PlayerCircleButton(
-                    systemName: "square.and.arrow.down",
-                    label: "Save Clip to Desktop",
-                    isEnabled: audio.canExportLastClip
-                ) {
-                    vm.exportLastClip()
+                VStack(alignment: .leading, spacing: Theme.Space.item) {
+                    HStack(spacing: Theme.Space.item) {
+                        speedAndVolume
+                        Spacer(minLength: 0)
+                    }
+                    HStack(spacing: Theme.Space.item) {
+                        transportButtons
+                        Spacer(minLength: 0)
+                        fileButtons
+                    }
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var speedAndVolume: some View {
+        PlayerSpeedMenu(speed: vm.effectiveSpeechSpeed) { vm.setSpeechSpeed($0) }
+        PlayerVolumeControl()
+    }
+
+    @ViewBuilder
+    private var transportButtons: some View {
+        TransportGlyph(systemName: "gobackward.10", label: "Back 10 Seconds", size: 20) { vm.skipSpeech(by: -10) }
+        PlayerPlayButton(isPlaying: audio.isPlaying, isLoading: vm.status == .thinking, size: 60) {
+            vm.togglePlayback()
+        }
+        TransportGlyph(systemName: "goforward.10", label: "Forward 10 Seconds", size: 20) { vm.skipSpeech(by: 10) }
+    }
+
+    @ViewBuilder
+    private var fileButtons: some View {
+        PlayerCircleButton(systemName: "stop.fill", label: "Stop", isEnabled: audio.hasMedia) {
+            vm.stopPlayback()
+        }
+        PlayerCircleButton(
+            systemName: "square.and.arrow.down",
+            label: "Save Clip to Desktop",
+            isEnabled: audio.canExportLastClip
+        ) {
+            vm.exportLastClip()
         }
     }
 }

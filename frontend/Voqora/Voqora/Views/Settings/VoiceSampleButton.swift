@@ -22,11 +22,11 @@ struct VoiceSampleButton: View {
             }
         } label: {
             Label(
-                isPlayingThisVoice ? "Stop" : "Hear Sample",
+                isPlayingThisVoice ? "Stop" : "Hear a Sample",
                 systemImage: isPlayingThisVoice ? "stop.fill" : "play.fill"
             )
         }
         .buttonStyle(.voqoraTonal)
-        .accessibilityLabel(isPlayingThisVoice ? "Stop sample" : "Hear sample")
+        .accessibilityLabel(isPlayingThisVoice ? "Stop sample" : "Hear a sample")
     }
 }

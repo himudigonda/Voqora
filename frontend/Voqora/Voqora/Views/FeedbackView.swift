@@ -39,20 +39,60 @@ struct FeedbackView: View {
     }
 
     private var kindTiles: some View {
-        EqualHeightGrid(minColumnWidth: 170, allowedColumns: [3]) {
-            ForEach(FeedbackKind.allCases) { option in
-                OptionCard(
-                    title: option.title,
-                    supporting: option.subtitle,
-                    systemImage: option.icon,
-                    isSelected: option == kind
-                ) {
-                    kind = option
-                    sent = false
-                    messageFocused = true
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: Theme.Space.item + 4) {
+                ForEach(FeedbackKind.allCases) { option in
+                    OptionCard(
+                        title: option.title,
+                        supporting: option.subtitle,
+                        systemImage: option.icon,
+                        isSelected: option == kind
+                    ) {
+                        select(option)
+                    }
+                    .frame(minWidth: 168, idealWidth: 168)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: Theme.Space.item - 4) {
+                ForEach(FeedbackKind.allCases) { option in
+                    compactKind(option)
                 }
             }
         }
+    }
+
+    private func compactKind(_ option: FeedbackKind) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.Shape.md, style: .continuous)
+        return Button {
+            select(option)
+        } label: {
+            HStack(spacing: Theme.Space.item) {
+                ListItemIcon(systemImage: option.icon)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(option.title)
+                        .font(vm.font(.titleSmall))
+                        .foregroundStyle(theme.onSurface)
+                    Text(option.subtitle)
+                        .font(vm.font(.bodySmall))
+                        .foregroundStyle(theme.onSurfaceVariant)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, Theme.Space.item + 4)
+            .padding(.vertical, Theme.Space.item - 2)
+            .background(option == kind ? theme.primaryContainer.opacity(0.7) : theme.surfaceContainer, in: shape)
+            .overlay(shape.strokeBorder(theme.primary, lineWidth: option == kind ? 2 : 0))
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(option == kind ? .isSelected : [])
+    }
+
+    private func select(_ option: FeedbackKind) {
+        kind = option
+        sent = false
+        messageFocused = true
     }
 
     @ViewBuilder
@@ -74,6 +114,7 @@ struct FeedbackView: View {
                         .foregroundStyle(theme.onSurface)
                         .scrollContentBackground(.hidden)
                         .focused($messageFocused)
+                        .accessibilityLabel(kind.placeholder)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 8)
                     if message.isEmpty {
