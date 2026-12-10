@@ -16,7 +16,7 @@ struct SegmentedTabs<Value: Hashable>: View {
             }
         }
         .padding(3)
-        .overlay(Capsule().strokeBorder(theme.outline.opacity(0.6), lineWidth: 1))
+        .overlay(Capsule(style: .circular).strokeBorder(theme.outline.opacity(0.6), lineWidth: 1))
         .fixedSize()
         .accessibilityElement(children: .contain)
     }

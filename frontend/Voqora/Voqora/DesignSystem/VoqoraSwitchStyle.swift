@@ -21,7 +21,7 @@ struct VoqoraSwitchStyle: ToggleStyle {
     private func track(isOn: Bool) -> some View {
         Capsule()
             .fill(isOn ? theme.primary : theme.surfaceContainerHighest)
-            .overlay(Capsule().strokeBorder(isOn ? theme.primary : theme.outline, lineWidth: 2))
+            .overlay(Capsule(style: .circular).strokeBorder(isOn ? theme.primary : theme.outline, lineWidth: 2))
             .frame(width: 52, height: 32)
             .overlay(alignment: isOn ? .trailing : .leading) {
                 Circle()

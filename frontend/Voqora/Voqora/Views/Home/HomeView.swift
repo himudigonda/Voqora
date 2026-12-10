@@ -53,7 +53,7 @@ struct HomeStatusMessage: View {
                     .frame(minHeight: 36)
                     .frame(maxWidth: 420)
                     .background(theme.surfaceContainerHighest, in: Capsule())
-                    .overlay(Capsule().strokeBorder(theme.outlineVariant, lineWidth: 1))
+                    .overlay(Capsule(style: .circular).strokeBorder(theme.outlineVariant, lineWidth: 1))
                     .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
                     .padding(.bottom, 14)
                     .transition(.move(edge: .bottom).combined(with: .opacity))

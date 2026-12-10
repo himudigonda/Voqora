@@ -41,7 +41,7 @@ private struct VoqoraButtonBody: View {
             .overlay { stateLayer }
             .overlay {
                 if kind == .outlined {
-                    Capsule().strokeBorder(theme.outline, lineWidth: 1)
+                    Capsule(style: .circular).strokeBorder(theme.outline, lineWidth: 1)
                 }
             }
             .compositingGroup()

@@ -266,7 +266,7 @@ private struct DangerButtonBody: View {
             .padding(.horizontal, 20)
             .frame(minHeight: 36)
             .background(kind == .filled ? theme.danger : .clear, in: Capsule())
-            .overlay(Capsule().strokeBorder(kind == .outlined ? theme.danger.opacity(0.7) : .clear, lineWidth: 1))
+            .overlay(Capsule(style: .circular).strokeBorder(kind == .outlined ? theme.danger.opacity(0.7) : .clear, lineWidth: 1))
             .overlay(Capsule().fill(theme.danger.opacity(stateOpacity)).allowsHitTesting(false))
             .opacity(isEnabled ? 1 : 0.38)
             .contentShape(Capsule())

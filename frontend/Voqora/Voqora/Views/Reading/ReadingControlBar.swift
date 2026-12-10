@@ -68,7 +68,7 @@ struct ReadingControlBar: View {
         .padding(.horizontal, Theme.Space.item)
         .padding(.vertical, Theme.Space.unit + 2)
         .background(theme.surfaceContainerHigh, in: Capsule())
-        .overlay(Capsule().strokeBorder(theme.outlineVariant, lineWidth: 1))
+        .overlay(Capsule(style: .circular).strokeBorder(theme.outlineVariant, lineWidth: 1))
         .shadow(color: .black.opacity(0.16), radius: 14, y: 5)
     }
 
@@ -158,36 +158,17 @@ private struct ReadingThemeMenu: View {
     }
 }
 
-struct ReadingWindowAppearance: NSViewRepresentable {
-    let isDark: Bool
-
-    func makeNSView(context _: Context) -> ReadingAppearanceView {
-        let view = ReadingAppearanceView(frame: .zero)
-        view.isDark = isDark
-        return view
+struct ReadingWindowUnrestorable: NSViewRepresentable {
+    func makeNSView(context _: Context) -> NSView {
+        ReadingUnrestorableView(frame: .zero)
     }
 
-    func updateNSView(_ view: ReadingAppearanceView, context _: Context) {
-        view.isDark = isDark
-    }
+    func updateNSView(_: NSView, context _: Context) {}
 }
 
-final class ReadingAppearanceView: NSView {
-    var isDark = false {
-        didSet {
-            guard isDark != oldValue else { return }
-            DispatchQueue.main.async { [weak self] in
-                self?.applyAppearance()
-            }
-        }
-    }
-
+final class ReadingUnrestorableView: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        applyAppearance()
-    }
-
-    private func applyAppearance() {
-        window?.appearance = NSAppearance(named: isDark ? .darkAqua : .aqua)
+        window?.isRestorable = false
     }
 }

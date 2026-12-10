@@ -380,7 +380,7 @@ struct StatsLensCard<Lens: StatsLens, Content: View>: View {
             .padding(.horizontal, Theme.Space.item)
             .frame(minHeight: 30)
             .background(isSelected ? context.tint.opacity(0.2) : .clear, in: Capsule())
-            .overlay(Capsule().strokeBorder(theme.separator.opacity(isSelected ? 0 : 0.7), lineWidth: 1))
+            .overlay(Capsule(style: .circular).strokeBorder(theme.separator.opacity(isSelected ? 0 : 0.7), lineWidth: 1))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)

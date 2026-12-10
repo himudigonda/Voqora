@@ -41,7 +41,7 @@ struct AICleanupSettings: View {
                     symbol: "sparkles",
                     title: "No provider connected",
                     message: "Connect one to clean up messy documents and read scanned PDFs. Narration always runs on your Mac, and keys are stored in your Keychain.",
-                    action: EmptyStateAction(title: "Add Provider") { sheet = .add }
+                    action: EmptyStateAction(title: "Add Provider…") { sheet = .add }
                 )
             }
         }

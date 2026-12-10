@@ -30,12 +30,18 @@ struct ReadingModeView: View {
             Color(palette.background)
                 .ignoresSafeArea()
             content(palette: palette)
+                .overlay(alignment: .top) {
+                    Color.clear
+                        .frame(height: 0)
+                        .background(Color(palette.background), ignoresSafeAreaEdges: .top)
+                }
         }
         .overlay(alignment: .bottom) {
             ReadingControlBar(preferences: preferences, isPlayable: isPlayable, onClose: close)
                 .padding(.bottom, DesignTokens.Spacing.xl)
         }
-        .background(ReadingWindowAppearance(isDark: palette.isDark))
+        .background(ReadingWindowUnrestorable())
+        .preferredColorScheme(palette.isDark ? .dark : .light)
         .frame(minWidth: 560, minHeight: 420)
         .focusable()
         .focusEffectDisabled()

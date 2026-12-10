@@ -15,7 +15,7 @@ struct AISettingsPage: View {
             Button {
                 sheet = .add
             } label: {
-                Label("Add Provider", systemImage: "plus")
+                Label("Add Provider…", systemImage: "plus")
             }
             .buttonStyle(.voqoraFilled)
         }, content: {

@@ -32,7 +32,7 @@ struct FilterChip: View {
             .background(isSelected ? theme.secondaryContainer : theme.onSurface.opacity(isHovering ? 0.06 : 0), in: Capsule())
             .overlay {
                 if !isSelected {
-                    Capsule().strokeBorder(theme.outlineVariant, lineWidth: 1)
+                    Capsule(style: .circular).strokeBorder(theme.outlineVariant, lineWidth: 1)
                 }
             }
             .contentShape(Capsule())
@@ -70,7 +70,7 @@ struct AssistChip: View {
             .padding(.horizontal, 14)
             .frame(minHeight: 32)
             .background(theme.onSurface.opacity(isHovering ? 0.06 : 0), in: Capsule())
-            .overlay(Capsule().strokeBorder(theme.outlineVariant, lineWidth: 1))
+            .overlay(Capsule(style: .circular).strokeBorder(theme.outlineVariant, lineWidth: 1))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
