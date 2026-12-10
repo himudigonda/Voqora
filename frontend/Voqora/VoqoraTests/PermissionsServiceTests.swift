@@ -113,6 +113,7 @@ final class PermissionsServiceTests: XCTestCase {
         let svc = PermissionsService(
             authorizer: authorizer,
             screenRecordingProbe: { false },
+            screenRecordingRequest: { false },
             openURL: { opened.append($0) }
         )
         await svc.request(.microphone)
