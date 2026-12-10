@@ -797,13 +797,13 @@ class DashboardViewModel: ObservableObject {
     /// Offline polls stay at 0.5 s for 40 failures (a ~20 s cold start), then double up to a 30 s cap.
     static let offlineFastPollFailures = 40
 
-    static func heartbeatDelay(isOnline: Bool, isBackgrounded: Bool, consecutiveFailures: Int = 0) -> UInt64 {
+    static func heartbeatDelay(isOnline: Bool, isBackgrounded: Bool, consecutiveFailures: Int = 0, hasConnected: Bool = true) -> UInt64 {
         var baseDelay: UInt64 = isOnline ? 5_000_000_000 : 500_000_000
         if !isOnline, consecutiveFailures > offlineFastPollFailures {
             let doublings = min(consecutiveFailures - offlineFastPollFailures, 6)
             baseDelay = min(500_000_000 << UInt64(doublings), 30_000_000_000)
         }
-        return isBackgrounded ? max(baseDelay, 30_000_000_000) : baseDelay
+        return isBackgrounded && hasConnected ? max(baseDelay, 30_000_000_000) : baseDelay
     }
 
     struct HeartbeatOutcome: Equatable {
@@ -889,7 +889,8 @@ class DashboardViewModel: ObservableObject {
                 let delay = Self.heartbeatDelay(
                     isOnline: isNowOnline,
                     isBackgrounded: AppActivityMonitor.shared.isBackgrounded,
-                    consecutiveFailures: consecutiveFailures
+                    consecutiveFailures: consecutiveFailures,
+                    hasConnected: hasConnected
                 )
                 try? await Task.sleep(nanoseconds: delay)
             }
