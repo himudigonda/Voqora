@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import plistlib
 import shutil
 import signal
 import subprocess
@@ -156,8 +157,12 @@ def main() -> int:
         # VoqoraApp reopens stdout/stderr onto this file at init, so it is the
         # app's real console — including the `[BACKEND] …` lines it relays from
         # the Python child's own stdout.
+        info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
         log_path = (
-            home / "Library/Application Support/com.himudigonda.Voqora/frontend.log"
+            home
+            / "Library/Application Support"
+            / info["CFBundleIdentifier"]
+            / "frontend.log"
         )
 
         deadline = time.monotonic() + arguments.timeout
