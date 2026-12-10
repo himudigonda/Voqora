@@ -1,5 +1,59 @@
 # Changelog
 
+## [2.2.0] - 2026-12-09
+
+Voqora 2 is a full redesign and the first public release since 1.2.6. It is
+free, and speech still runs entirely on your Mac.
+
+### New design
+
+- One sidebar with six places: Dashboard, Library, Inbox, Create, Voices and
+  Dictation, with Settings and Help pinned at the bottom
+- Hub pages with tabs, eight settings pages, and an eight-step setup you can
+  skip through and run again
+- Layouts reflow cleanly from the smallest window to full screen, in light and
+  dark
+
+### Listen
+
+- Reading Mode with word-by-word highlighting, a reading ruler, and font,
+  spacing and theme controls
+- Audiobooks from EPUB, PDF, Word, HTML, text and web links, exported as M4B
+  with chapters and cover, MP3, WAV, SRT or WebVTT
+- An Inbox for saving articles to hear later
+- Speak Text on Screen, Speak Clipboard, macOS Services, Shortcuts actions,
+  media keys and Now Playing
+
+### Voices
+
+- Browse Voices, blends, designed and cloned voices, and a pronunciation
+  dictionary
+- Supertonic and Ming as optional engines beside the built-in Kokoro
+
+### Create and understand
+
+- Two-voice podcasts from any text, with an editable script
+- Summaries, questions with citations, quizzes and flashcards, using an AI
+  provider you connect
+
+### Dictation
+
+- On-device dictation into any app, with Apple, Parakeet, Bark and Bark Clean
+  engines
+
+### Integrations
+
+- An optional local API compatible with the OpenAI speech API, plus MCP
+- Audiobookshelf upload and a Chrome and Edge extension
+
+### Fixed
+
+- Reading Mode text no longer scrolls under the title bar, keeps one appearance
+  with its title visible, and an empty window is no longer restored at launch
+- Outlined buttons, chips and segmented controls no longer show stray marks at
+  their ends
+- The speech engine banner clears promptly when Voqora starts in the background
+
 ## [2.1.15] - Internal build (unreleased) - 2026-12-09
 
 ### Changed

@@ -35,11 +35,21 @@ Voqora as it exists today.
   </picture>
 </p>
 
-> **Early access.** Voqora is in early release and changing quickly. Feedback,
+> **Voqora 2 is here.** A full redesign: one sidebar, Reading Mode, podcasts,
+> voice blending and cloning, and on-device dictation, still free. See the
+> [changelog](CHANGELOG.md). Feedback,
 > [issues](https://github.com/himudigonda/Voqora/issues), and pull requests are
 > all welcome; see [Contributing](docs/CONTRIBUTING.md).
 
 <table>
+  <tr>
+    <td><img src="assets/screenshots/dashboard.png" alt="Dashboard with quick actions to read selected text, make audiobooks and podcasts, and dictate"></td>
+    <td><img src="assets/screenshots/library.png" alt="Library of audiobooks with search and filters"></td>
+  </tr>
+  <tr>
+    <td align="center">One sidebar, one place to start</td>
+    <td align="center">Your audiobooks and podcasts</td>
+  </tr>
   <tr>
     <td><img src="assets/screenshots/dashboard-stats.png" alt="Dashboard Stats with time saved per product and minutes listened by day"></td>
     <td><img src="assets/screenshots/voices.png" alt="Browse Voices with Kokoro, Supertonic and Ming voices and language filters"></td>

@@ -1,6 +1,6 @@
 # Voqora user guide
 
-Voqora is in early release. If something is confusing or broken, please
+This guide covers Voqora 2. If something is confusing or broken, please
 [open an issue](https://github.com/himudigonda/Voqora/issues).
 
 ## What you need

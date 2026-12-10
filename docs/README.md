@@ -1,7 +1,7 @@
 # Voqora documentation
 
 This directory explains Voqora as it ships today and the engineering decisions
-that support it. Voqora is in early release; feedback, issues, and pull
+that support it. Feedback, issues, and pull
 requests are welcome.
 
 | Document | Use it when you need to… |

@@ -26,10 +26,12 @@
   auto-detect.
 - A local Stats page, and an option to hide Voqora from the Dock.
 
-## Shipped in v2.0.0
+## Shipped in v2
 
-Everything in 2.0.0 is free, with no paid tier.
+Everything in Voqora 2 is free, with no paid tier.
 
+- A redesigned interface: one sidebar, hub pages with tabs, eight settings
+  pages, and layouts that reflow down to the smallest window.
 - Audiobooks from EPUB, HTML, and web links, with the book's author, MP3 and
   M4B (with chapters and cover) export, and SRT and WebVTT subtitles.
 - Reading Mode with word-by-word highlighting.
@@ -41,7 +43,7 @@ Everything in 2.0.0 is free, with no paid tier.
 - An Inbox for saving articles to listen to later.
 - Speak Text on Screen (OCR), Speak Clipboard, macOS Services, Shortcuts app
   actions, media keys, and Now Playing.
-- On-device Dictation into any app.
+- On-device Dictation into any app, with Apple, Parakeet, or Bark engines.
 - An optional local API (OpenAI speech API compatible, plus MCP) for other
   apps and AI agents, Audiobookshelf upload, and a Chrome and Edge extension.
 - Supertonic as a second, optional speech engine: a one-time download of about
@@ -51,7 +53,7 @@ Everything in 2.0.0 is free, with no paid tier.
 ## Next
 
 1. **More speech engines** - Chatterbox, Qwen3-TTS, and Dia2 as optional
-   downloads, and Parakeet for dictation.
+   downloads.
 2. **Safari extension and an iPhone companion.**
 
 ## Next public-quality work
