@@ -64,7 +64,7 @@ enum OnboardingCopy {
         switch id {
         case SpeechEngineID.kokoro: "Real time"
         case SpeechEngineID.supertonic: "Real time"
-        case SpeechEngineID.ming: "Slower than real time"
+        case SpeechEngineID.ming: "Slower than Kokoro"
         default: ""
         }
     }

@@ -134,6 +134,7 @@ nonisolated struct SpeechEngine: Decodable, Identifiable, Hashable, Sendable {
     let error: String?
     let notice: String?
     let capabilities: [String]
+    let updateAvailable: Bool
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -148,6 +149,7 @@ nonisolated struct SpeechEngine: Decodable, Identifiable, Hashable, Sendable {
         case error
         case notice
         case capabilities
+        case updateAvailable = "update_available"
     }
 
     init(from decoder: Decoder) throws {
@@ -164,6 +166,7 @@ nonisolated struct SpeechEngine: Decodable, Identifiable, Hashable, Sendable {
         error = try container.decodeIfPresent(String.self, forKey: .error)
         notice = try container.decodeIfPresent(String.self, forKey: .notice)
         capabilities = (try? container.decodeIfPresent([LossyDecodable<String>].self, forKey: .capabilities))?.compactMap(\.value) ?? []
+        updateAvailable = try container.decodeIfPresent(Bool.self, forKey: .updateAvailable) ?? false
     }
 
     init(
@@ -178,7 +181,8 @@ nonisolated struct SpeechEngine: Decodable, Identifiable, Hashable, Sendable {
         voices: [SpeechEngineVoice] = [],
         error: String? = nil,
         notice: String? = nil,
-        capabilities: [String] = []
+        capabilities: [String] = [],
+        updateAvailable: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -192,6 +196,7 @@ nonisolated struct SpeechEngine: Decodable, Identifiable, Hashable, Sendable {
         self.error = error
         self.notice = notice
         self.capabilities = capabilities
+        self.updateAvailable = updateAvailable
     }
 
     var trimmedNotice: String? {
@@ -201,6 +206,10 @@ nonisolated struct SpeechEngine: Decodable, Identifiable, Hashable, Sendable {
 
     func supports(_ capability: String) -> Bool {
         capabilities.contains(capability)
+    }
+
+    var needsUpdate: Bool {
+        installed && updateAvailable && !downloading
     }
 
     var isBuiltIn: Bool {

@@ -51,7 +51,7 @@ class DashboardViewModel: ObservableObject {
     private var selectionFailuresByApp: [String: Int] = [:]
     @Published var isBackendOnline = false
     @Published var isBackendInitializing = true // Start as initializing
-    @Published var isModelLoaded = false // Model in ONNX session RAM
+    @Published var isModelLoaded = false // The selected voice's engine is in memory
     private var lastPasteboardChangeCount = NSPasteboard.general.changeCount
     @Published private(set) var backendRecoveryMessage: String?
     @Published var selectedTab: String? = TabKey.home {
@@ -263,6 +263,10 @@ class DashboardViewModel: ObservableObject {
         Self.voiceName(for: selectedVoice)
     }
 
+    static func preparingLabel(buffered: Double?) -> String {
+        buffered.map { "Buffering \(Int(($0 * 100).rounded(.down)))%" } ?? "Preparing…"
+    }
+
     static func voiceName(for id: String) -> String {
         if let option = voicesByID[id] {
             return option.name
@@ -312,6 +316,7 @@ class DashboardViewModel: ObservableObject {
     private var errorResetTask: Task<Void, Never>?
     private(set) var errorResetGeneration = 0
     var awaitingFirstChunk = false
+    private var streamRates: [String: Double] = [:]
     private var actionFeedbackTask: Task<Void, Never>?
 
     private var cancellables = Set<AnyCancellable>()
@@ -356,13 +361,24 @@ class DashboardViewModel: ObservableObject {
             .map { voice, isOnline in isOnline ? voice : nil }
             .removeDuplicates()
             .compactMap(\.self)
-            .filter { SpeechEngineID.engine(forVoice: $0) == SpeechEngineID.ming }
             .debounce(for: .milliseconds(300), scheduler: DispatchQueue.main)
-            .sink { [weak self] _ in
-                guard let self else { return }
-                Task { await self.backend.warmEngine(SpeechEngineID.ming) }
+            .sink { [weak self] voice in
+                self?.prewarm(voice: voice, text: Self.sampleSentence(forVoice: voice))
             }
             .store(in: &cancellables)
+    }
+
+    private func prewarm(voice: String, text: String? = nil) {
+        let speed = speechSpeed
+        let delivery = speechDelivery(forVoice: voice)
+        let spoken = text.map(spokenForm(of:))
+        Task { [backend] in
+            await backend.prewarm(voice: voice, speed: speed, text: spoken, delivery: delivery)
+        }
+    }
+
+    private func spokenForm(of text: String) -> String {
+        TextProcessor.sanitize(text, options: .init(cleanURLs: cleanURLs, cleanHandles: true, fixLigatures: true, expandAbbr: true, expandNumbers: true, stripMarkdown: true))
     }
 
     private func setupBindings() {
@@ -501,7 +517,7 @@ class DashboardViewModel: ObservableObject {
             status = .thinking
             awaitingFirstChunk = true
 
-            let cleaned = TextProcessor.sanitize(text, options: .init(cleanURLs: cleanURLs, cleanHandles: true, fixLigatures: true, expandAbbr: true, expandNumbers: true, stripMarkdown: true))
+            let cleaned = spokenForm(of: text)
             let preferredVoice = autoDetectLanguage
                 ? LanguageDetector.voiceForText(cleaned, fallback: selectedVoice)
                 : selectedVoice
@@ -510,7 +526,7 @@ class DashboardViewModel: ObservableObject {
             VoqoraLog.debug("DashboardViewModel", "Starting new speak task", ["voice": effectiveVoice, "speed": "\(speechSpeed)", "volume": "\(speechVolume)"])
             spokenText = text.trimmingCharacters(in: .whitespacesAndNewlines)
 
-            audio.prepareForStream()
+            audio.prepareForStream(expectedRate: streamRates[engine])
             clipSpeed = speechSpeed
             audio.setEstimatedDuration(textLength: cleaned.count, speed: speechSpeed)
             speechFollower.follow(spokenText: spokenText)
@@ -534,21 +550,25 @@ class DashboardViewModel: ObservableObject {
                 }
                 let streamStart = ContinuousClock.now
                 var firstAudioMs: Double?
+                let playbackStarted = {
+                    guard firstAudioMs == nil else { return }
+                    SoundPlayer.shared.play(.speechStart)
+                    firstAudioMs = streamStart.duration(to: .now) / .milliseconds(1)
+                    self.awaitingFirstChunk = false
+                    if self.status == .thinking {
+                        self.status = .speaking
+                    }
+                }
 
                 for try await chunk in stream {
                     guard !Task.isCancelled, generation == speakGeneration else {
                         return
                     }
-                    if firstAudioMs == nil {
-                        SoundPlayer.shared.play(.speechStart)
-                        firstAudioMs = streamStart.duration(to: .now) / .milliseconds(1)
-                    }
-                    awaitingFirstChunk = false
-                    if status == .thinking {
-                        status = .speaking
-                    }
                     audio.playChunk(chunk, volume: audio.volume)
                     receivedAudio = true
+                    if audio.bufferingProgress == nil {
+                        playbackStarted()
+                    }
                 }
 
                 guard !Task.isCancelled, generation == speakGeneration else { return }
@@ -562,7 +582,11 @@ class DashboardViewModel: ObservableObject {
                     return
                 }
 
+                playbackStarted()
                 audio.finishStream()
+                if let rate = audio.streamRate {
+                    streamRates[engine] = rate
+                }
                 if let spokenText {
                     speechFollower.load(TranscriptDocument(
                         spokenText: spokenText,
@@ -852,7 +876,7 @@ class DashboardViewModel: ObservableObject {
                 consecutiveFailures = outcome.consecutiveFailures
                 let isNowOnline = outcome.isOnline
                 isBackendOnline = isNowOnline
-                isModelLoaded = health.isModelLoaded
+                isModelLoaded = health.loadedEngines.contains(SpeechEngineID.engine(forVoice: selectedVoice))
 
                 if wasOnline, !isNowOnline {
                     VoqoraLog.error("DashboardViewModel", "Backend crash detected, cancelling in-flight stream", ["status": "\(status)"])
@@ -941,14 +965,14 @@ class DashboardViewModel: ObservableObject {
                     hasReadableStringContent: pasteboard.canReadItem(withDataConformingToTypes: [NSPasteboard.PasteboardType.string.rawValue])
                 )
                 guard shouldPrewarm else { return }
-                Task { await self.backend.prewarm(pauseScale: self.speechPauseScale) }
+                prewarm(voice: selectedVoice)
             }
             .store(in: &cancellables)
 
         NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
             .sink { [weak self] _ in
                 guard let self, isBackendOnline, !self.isModelLoaded else { return }
-                Task { await self.backend.prewarm(pauseScale: self.speechPauseScale) }
+                prewarm(voice: selectedVoice)
             }
             .store(in: &cancellables)
     }

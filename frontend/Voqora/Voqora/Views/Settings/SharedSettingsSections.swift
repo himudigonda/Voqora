@@ -11,7 +11,7 @@ enum SharedSettingsCopy {
     static let matchSpeakingVoiceButton = "Use My Speaking Voice"
     static let narrationFooter = "New audiobooks are narrated with this voice. Text-based documents are narrated locally by default. " +
         "You can opt into AI cleanup for a difficult document, and scanned PDFs need an AI provider that can read images."
-    static let mingNarrationNote = "Ming narrates slower than real time, so long books take a while to finish. Kokoro is the quickest way to make an audiobook."
+    static let mingNarrationNote = "Ming narrates more slowly than Kokoro, so long books take a while to finish."
     static let exportFooter = "M4B exports are encoded as mono AAC. 64 kbps keeps narration clear and files small. " +
         "MP3 at 96 kbps suits spoken word; higher rates make larger files."
     static let accentDetail = "Tints buttons, chips and selected rows."

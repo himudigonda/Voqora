@@ -92,7 +92,7 @@ final class DashboardViewModelTests: XCTestCase {
     }
 
     private func warmRequests() -> [LibraryStubURLProtocol.Recorded] {
-        LibraryStubURLProtocol.requests.filter { $0.method == "POST" && $0.path.hasSuffix("/warm") }
+        LibraryStubURLProtocol.requests.filter { $0.method == "POST" && $0.path == "/prewarm" }
     }
 
     private func waitForWarmRequests(_ count: Int) async {
@@ -103,37 +103,55 @@ final class DashboardViewModelTests: XCTestCase {
         }
     }
 
-    func test_selectingMingVoiceWarmsTheEngineOnce() async {
-        LibraryStubURLProtocol.install { _ in .json(202, #"{"status":"warming","engine":"ming"}"#) }
+    func test_selectingAnyVoiceWarmsItWithTheSentenceItsSampleSpeaks() async throws {
+        for voice in ["af_heart", "supertonic:F2", "ming:US_James"] {
+            LibraryStubURLProtocol.install { _ in .json(200, #"{"status":"warming"}"#) }
+            defer { LibraryStubURLProtocol.reset() }
+            let vm = makeWarmupVM()
+            vm.speechSpeed = 1.25
+            vm.selectedVoice = voice
+            vm.isBackendOnline = true
+            await waitForWarmRequests(1)
+
+            let request = try XCTUnwrap(warmRequests().first, voice)
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: request.body) as? [String: Any])
+            XCTAssertEqual(body["voice"] as? String, voice)
+            XCTAssertEqual(body["speed"] as? Double, 1.25)
+            XCTAssertEqual(body["text"] as? String, "The quick brown fox jumps over the lazy dog.")
+        }
+    }
+
+    func test_rapidVoiceChangesWarmOnlyTheLastVoice() async throws {
+        LibraryStubURLProtocol.install { _ in .json(200, #"{"status":"warming"}"#) }
         defer { LibraryStubURLProtocol.reset() }
         let vm = makeWarmupVM()
         vm.isBackendOnline = true
         vm.selectedVoice = "ming:US_James"
-        await waitForWarmRequests(1)
-        try? await Task.sleep(nanoseconds: 500_000_000)
-        XCTAssertEqual(warmRequests().map(\.path), ["/engine/ming/warm"])
-    }
-
-    func test_rapidMingVoiceChangesSendOneWarmRequest() async {
-        LibraryStubURLProtocol.install { _ in .json(202, #"{"status":"warming","engine":"ming"}"#) }
-        defer { LibraryStubURLProtocol.reset() }
-        let vm = makeWarmupVM()
-        vm.isBackendOnline = true
-        vm.selectedVoice = "ming:US_James"
-        vm.selectedVoice = "ming:custom:travel"
-        await waitForWarmRequests(1)
-        try? await Task.sleep(nanoseconds: 500_000_000)
-        XCTAssertEqual(warmRequests().count, 1)
-    }
-
-    func test_selectingKokoroVoiceSendsNoWarmRequest() async {
-        LibraryStubURLProtocol.install { _ in .json(202, #"{"status":"warming","engine":"ming"}"#) }
-        defer { LibraryStubURLProtocol.reset() }
-        let vm = makeWarmupVM()
-        vm.isBackendOnline = true
         vm.selectedVoice = "af_heart"
-        try? await Task.sleep(nanoseconds: 600_000_000)
-        XCTAssertTrue(warmRequests().isEmpty)
+        await waitForWarmRequests(1)
+        try? await Task.sleep(nanoseconds: 500_000_000)
+
+        XCTAssertEqual(warmRequests().count, 1)
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(warmRequests().first).body) as? [String: Any])
+        XCTAssertEqual(body["voice"] as? String, "af_heart")
+    }
+
+    func test_backendLaunchReturnsAnUnloadedModelsMemory() {
+        let environment = BackendService.launchEnvironment(base: ["HOME": "/Users/test", "VOQORA_IPC_TOKEN": "stale"], token: "fresh")
+
+        XCTAssertEqual(environment["MallocLargeCache"], "0")
+        XCTAssertEqual(environment["VOQORA_IPC_TOKEN"], "fresh")
+        XCTAssertEqual(environment["HOME"], "/Users/test")
+    }
+
+    func test_healthNamesEveryLoadedEngine() {
+        XCTAssertEqual(BackendService.loadedEngines(in: Data(#"{"loaded":false,"loaded_engines":["ming"]}"#.utf8)), ["ming"])
+        XCTAssertEqual(BackendService.loadedEngines(in: Data(#"{"loaded":true}"#.utf8)), [])
+    }
+
+    func test_preparingLabelShowsHowMuchIsBuffered() {
+        XCTAssertEqual(DashboardViewModel.preparingLabel(buffered: nil), "Preparing…")
+        XCTAssertEqual(DashboardViewModel.preparingLabel(buffered: 0.428), "Buffering 42%")
     }
 
     func test_fastFailedBackendDoesNotRetainDeadProcessOwnership() {

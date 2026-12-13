@@ -45,7 +45,7 @@ struct SpeechHeroCard: View {
             }
             Spacer(minLength: 0)
             if vm.status == .thinking {
-                StatusChip(text: "Preparing", kind: .info)
+                StatusChip(text: DashboardViewModel.preparingLabel(buffered: audio.bufferingProgress), kind: .info)
             }
             ReadingModeButton()
         }

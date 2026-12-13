@@ -1,9 +1,9 @@
 import Foundation
 
 nonisolated enum ProcessingTimeEstimate {
-    static let mingRealTimeFactor = 3.2
-    static let mingColdStartSeconds = 60.0
-    static let mingNote = "Ming renders slower than real time."
+    static let mingRealTimeFactor = 1.0
+    static let mingColdStartSeconds = 20.0
+    static let mingNote = "Ming renders more slowly than Kokoro."
 
     static func seconds(forVoice voice: String, audioSeconds: Double, baselineSeconds: Double) -> Double {
         switch SpeechEngineID.engine(forVoice: voice) {

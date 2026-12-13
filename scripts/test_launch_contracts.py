@@ -148,7 +148,7 @@ def test_listener_descriptor_is_handed_over_through_standard_input() -> None:
         return
 
     check(
-        'env["VOQORA_IPC_LISTENER_FD"] = "0"' in service,
+        '"VOQORA_IPC_LISTENER_FD": "0"' in service,
         "BackendService must tell the backend the listener is on fd 0; any other value "
         "assumes Process preserves arbitrary descriptors across posix_spawn, which it does not",
     )

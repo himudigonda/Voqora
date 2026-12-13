@@ -39,7 +39,7 @@ final class SpeechEngineTests: XCTestCase {
     nonisolated static let mingJSON = """
     {"id":"ming","name":"Ming","installed":true,"downloading":false,"progress":1.0,"size_bytes":8000000000,
      "license":"MIT","languages":["en","zh","ja","ko","de","fr","es"],
-     "notice":"Renders slower than real time on most Macs. Best for audiobooks and exports.",
+     "notice":"Renders more slowly than Kokoro, so long books take a while to finish.",
      "capabilities":["emotion","style","pace","pitch","dialect","design","clone","tags"],
      "voices":[
        {"id":"ming:US_James","name":"James","gender":"male","lang":"en","description":"American accent; narration",
@@ -62,12 +62,23 @@ final class SpeechEngineTests: XCTestCase {
                 SpeechEngineVoice(id: "ming:CN_Xiaoyu", name: "Xiaoyu", gender: "female", lang: "zh"),
                 SpeechEngineVoice(id: "ming:custom:ab12", name: "My Narrator", gender: "female", lang: "en", custom: true),
             ],
-            notice: "Renders slower than real time on most Macs.",
+            notice: "Renders more slowly than Kokoro.",
             capabilities: ["emotion", "style"]
         )
     }
 
     static let kokoro = SpeechEngine(id: SpeechEngineID.kokoro, name: "Kokoro", installed: true, progress: 1)
+
+    func test_staleMingOffersAnUpdateUntilItStarts() throws {
+        let stale = Self.mingJSON.replacingOccurrences(of: #""error":null"#, with: #""error":null,"update_available":true"#)
+        let updating = stale.replacingOccurrences(of: #""downloading":false,"progress":1.0"#, with: #""downloading":true,"progress":0.4"#)
+
+        XCTAssertFalse(try JSONDecoder().decode(SpeechEngine.self, from: Data(Self.mingJSON.utf8)).needsUpdate)
+        XCTAssertTrue(try JSONDecoder().decode(SpeechEngine.self, from: Data(stale.utf8)).needsUpdate)
+        let running = try JSONDecoder().decode(SpeechEngine.self, from: Data(updating.utf8))
+        XCTAssertFalse(running.needsUpdate)
+        XCTAssertEqual(SpeechEngineRowText.transferLabel(for: running), "Updating 40%")
+    }
 
     func test_engineListDecodesTheEngineEndpoint() throws {
         let list = try JSONDecoder().decode(SpeechEngineList.self, from: Data(Self.engineJSON.utf8))
@@ -215,7 +226,7 @@ final class SpeechEngineTests: XCTestCase {
 
         XCTAssertEqual(engine.id, "ming")
         XCTAssertEqual(engine.license, "MIT")
-        XCTAssertEqual(engine.trimmedNotice, "Renders slower than real time on most Macs. Best for audiobooks and exports.")
+        XCTAssertEqual(engine.trimmedNotice, "Renders more slowly than Kokoro, so long books take a while to finish.")
         XCTAssertTrue(engine.supports("clone"))
         XCTAssertFalse(engine.supports("telepathy"))
         let james = try XCTUnwrap(engine.voices.first)

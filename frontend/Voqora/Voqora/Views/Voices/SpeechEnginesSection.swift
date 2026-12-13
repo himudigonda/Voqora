@@ -103,7 +103,7 @@ private struct EngineCard: View {
                 if engine.downloading {
                     progress
                 }
-                if let error = engine.error, !engine.installed, !engine.downloading {
+                if let error = engine.error, !engine.downloading {
                     Label(error, systemImage: "exclamationmark.triangle.fill")
                         .voqoraFont(.bodySmall)
                         .foregroundStyle(theme.danger)
@@ -113,6 +113,12 @@ private struct EngineCard: View {
                     Label(notice, systemImage: "hourglass")
                         .voqoraFont(.bodySmall)
                         .foregroundStyle(theme.warning)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if engine.needsUpdate {
+                    Label(Self.updateNote, systemImage: "bolt.fill")
+                        .voqoraFont(.bodySmall)
+                        .foregroundStyle(theme.onSurfaceVariant)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let note = licenseNote {
@@ -150,7 +156,7 @@ private struct EngineCard: View {
         if engine.isBuiltIn {
             StatusChip(text: "Built in", kind: .success, systemImage: "checkmark.circle.fill")
         } else if engine.downloading {
-            StatusChip(text: "Downloading \(SpeechEngineRowText.percent(engine.progress))", kind: .info)
+            StatusChip(text: SpeechEngineRowText.transferLabel(for: engine), kind: .info)
         } else if engine.installed {
             StatusChip(text: "Installed", kind: .success, systemImage: "checkmark.circle.fill")
         } else if engine.error != nil {
@@ -169,6 +175,13 @@ private struct EngineCard: View {
                 .controlSize(.small)
         } else if engine.installed {
             FlowLayout(spacing: Theme.Space.item, lineSpacing: Theme.Space.item) {
+                if engine.needsUpdate {
+                    Button(action: install) {
+                        Label("Update", systemImage: "arrow.down.circle")
+                    }
+                    .buttonStyle(.voqoraFilled)
+                    .disabled(!isOnline)
+                }
                 browseButton
                 if engine.id == SpeechEngineID.ming {
                     Button {
@@ -243,15 +256,17 @@ private struct EngineCard: View {
                 .foregroundStyle(theme.onSurfaceVariant)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Downloading \(engine.name)")
+        .accessibilityLabel("\(engine.installed ? "Updating" : "Downloading") \(engine.name)")
         .accessibilityValue(SpeechEngineRowText.percent(engine.progress))
     }
+
+    private static let updateNote = "An update makes Ming several times faster. Your voices and downloaded model stay as they are."
 
     private static func purpose(for engine: SpeechEngine) -> String {
         switch engine.id {
         case SpeechEngineID.kokoro: "Fast, natural voices that come with Voqora. Always available, even offline."
         case SpeechEngineID.supertonic: "A lightweight engine with extra voices in many languages."
-        case SpeechEngineID.ming: "An expressive engine that can design and clone voices. It runs slower than real time."
+        case SpeechEngineID.ming: "An expressive engine that can design and clone voices. It renders more slowly than Kokoro."
         default: SpeechEngineRowText.subtitle(for: engine)
         }
     }
@@ -274,6 +289,10 @@ nonisolated enum SpeechEngineRowText {
         }
         parts.append(engine.license)
         return parts.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    static func transferLabel(for engine: SpeechEngine) -> String {
+        "\(engine.installed ? "Updating" : "Downloading") \(percent(engine.progress))"
     }
 
     static func percent(_ progress: Double) -> String {

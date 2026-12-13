@@ -1,11 +1,8 @@
 import AppKit
 import Combine
 import Foundation
-import OSLog
 
 final class BackendService: NSObject, @unchecked Sendable {
-    private static let engineLog = Logger(subsystem: "me.himudigonda.Voqora", category: "engine")
-
     enum LogExportError: LocalizedError {
         case noLogsAvailable
         case couldNotSave
@@ -156,11 +153,7 @@ final class BackendService: NSObject, @unchecked Sendable {
         let p = Process()
         p.executableURL = executableURL
 
-        var env = ProcessInfo.processInfo.environment
-        env["PYTHONUNBUFFERED"] = "1"
-        env["VOQORA_IPC_TOKEN"] = launchConfiguration.token
-        env["VOQORA_IPC_LISTENER_FD"] = "0"
-        p.environment = env
+        p.environment = Self.launchEnvironment(base: ProcessInfo.processInfo.environment, token: launchConfiguration.token)
         p.standardInput = FileHandle(fileDescriptor: launchConfiguration.listenerFD, closeOnDealloc: false)
 
         let pipe = Pipe()
@@ -357,9 +350,9 @@ final class BackendService: NSObject, @unchecked Sendable {
 
     struct HealthStatus {
         let isOnline: Bool
-        let isModelLoaded: Bool
+        let loadedEngines: Set<String>
 
-        static let offline = HealthStatus(isOnline: false, isModelLoaded: false)
+        static let offline = HealthStatus(isOnline: false, loadedEngines: [])
     }
 
     func checkHealth() async -> HealthStatus {
@@ -372,34 +365,34 @@ final class BackendService: NSObject, @unchecked Sendable {
                 return .offline
             }
             stateQueue.sync { _isLaunching = false }
-            let loaded = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["loaded"] as? Bool ?? false
-            return HealthStatus(isOnline: true, isModelLoaded: loaded)
+            return HealthStatus(isOnline: true, loadedEngines: Self.loadedEngines(in: data))
         } catch {
             return .offline
         }
     }
 
-    func prewarm(pauseScale: Double = PauseScale.standard) async {
+    static func loadedEngines(in health: Data) -> Set<String> {
+        let body = (try? JSONSerialization.jsonObject(with: health)) as? [String: Any]
+        return Set(body?["loaded_engines"] as? [String] ?? [])
+    }
+
+    static func launchEnvironment(base: [String: String], token: String) -> [String: String] {
+        base.merging([
+            "PYTHONUNBUFFERED": "1",
+            "VOQORA_IPC_TOKEN": token,
+            "VOQORA_IPC_LISTENER_FD": "0",
+            // macOS malloc otherwise keeps an unloaded speech model's memory for good.
+            "MallocLargeCache": "0",
+        ]) { _, ours in ours }
+    }
+
+    func prewarm(voice: String, speed: Double, text: String? = nil, delivery: SpeechDelivery? = nil) async {
         guard var request = try? connection.request(path: "prewarm", method: "POST", timeout: 2) else {
             return
         }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try? JSONSerialization.data(withJSONObject: ["pause_scale": PauseScale.clamped(pauseScale)])
-        _ = try? await URLSession.shared.data(for: request)
-    }
-
-    func warmEngine(_ engine: String) async {
-        do {
-            let request = try connection.request(path: "engine/\(engine)/warm", method: "POST", timeout: 2)
-            let (_, response) = try await warmSession.data(for: request)
-            let status = (response as? HTTPURLResponse)?.statusCode ?? -1
-            guard status == 202 else {
-                Self.engineLog.error("warm \(engine, privacy: .public) status=\(status, privacy: .public)")
-                return
-            }
-        } catch {
-            Self.engineLog.error("warm \(engine, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
-        }
+        request.httpBody = try? JSONSerialization.data(withJSONObject: Self.prewarmPayload(voice: voice, speed: speed, text: text, delivery: delivery))
+        _ = try? await warmSession.data(for: request)
     }
 
     func streamAudio(
@@ -452,6 +445,15 @@ final class BackendService: NSObject, @unchecked Sendable {
                 continuation.finish(throwing: StreamError.requestEncodingFailed)
             }
         }
+    }
+
+    static func prewarmPayload(voice: String, speed: Double, text: String?, delivery: SpeechDelivery?) -> [String: Any] {
+        var payload: [String: Any] = ["voice": voice, "speed": speed]
+        payload["text"] = text
+        if SpeechEngineID.isMingVoice(voice), let delivery, !delivery.isEmpty {
+            payload["delivery"] = delivery.payload
+        }
+        return payload
     }
 
     static func speakPayload(

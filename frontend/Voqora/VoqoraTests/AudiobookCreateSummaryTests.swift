@@ -96,7 +96,7 @@ final class AudiobookCreateSummaryTests: XCTestCase {
     func test_processingSeconds_usesTheSlowerMingFactorWithColdStart() {
         let book = estimate(audioSeconds: 600)
 
-        XCTAssertEqual(AudiobookCreateSummary.processingSeconds(for: book, voice: "ming:US_James"), 600 * 3.2 + 60, accuracy: 0.001)
+        XCTAssertEqual(AudiobookCreateSummary.processingSeconds(for: book, voice: "ming:US_James"), 600 * 1.0 + 20, accuracy: 0.001)
     }
 
     func test_notices_flagDuplicatesAndCostEnvelope() {

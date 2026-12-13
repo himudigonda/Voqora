@@ -66,7 +66,7 @@ struct SpeechNowPlayingBar: View {
         } title: {
             Text(vm.spokenText ?? "Selected Text")
         } subtitle: {
-            Text(vm.status == .thinking ? "Preparing…" : vm.currentVoiceDisplay)
+            Text(vm.status == .thinking ? DashboardViewModel.preparingLabel(buffered: audio.bufferingProgress) : vm.currentVoiceDisplay)
         }
     }
 }

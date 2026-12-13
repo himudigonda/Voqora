@@ -34,6 +34,7 @@ class AudioService: NSObject, ObservableObject {
     @Published var isDragging = false
     @Published var playbackCompleted = false
     @Published var completedSessionID: String?
+    @Published private(set) var bufferingProgress: Double?
     @Published private(set) var volume: Float = 1.0
     @Published private(set) var playbackRate: Float = 1.0
 
@@ -59,6 +60,8 @@ class AudioService: NSObject, ObservableObject {
     private var isStreamActive = false
     private var hasStartedPlayback = false
     private var estimatedDuration: TimeInterval = 0
+    private var prebuffer = StreamPrebuffer(startedAt: 0)
+    private let clock: () -> TimeInterval
 
     private var currentAudioFile: AVAudioFile?
     private var audiobookFrameOffset: AVAudioFramePosition = 0
@@ -95,6 +98,10 @@ class AudioService: NSObject, ObservableObject {
         currentAudioFile != nil || !lastAudioData.isEmpty
     }
 
+    var streamRate: Double? {
+        prebuffer.measuredRate
+    }
+
     var availableDuration: TimeInterval {
         currentAudioFile != nil || !isStreamActive ? duration : renderedAudioSeconds
     }
@@ -102,8 +109,10 @@ class AudioService: NSObject, ObservableObject {
     init(
         startingEngine: Bool = !RuntimeEnvironment.isRunningTests,
         offlineRendering: Bool = false,
-        engineIdleSuspendDelay: Duration = .seconds(30)
+        engineIdleSuspendDelay: Duration = .seconds(30),
+        clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     ) {
+        self.clock = clock
         self.offlineRendering = offlineRendering
         self.engineIdleSuspendDelay = engineIdleSuspendDelay
         super.init()
@@ -208,6 +217,12 @@ class AudioService: NSObject, ObservableObject {
         }
         refreshPosition()
         reposition(to: currentTime, play: true)
+    }
+
+    private func beginStreamPlayback() {
+        hasStartedPlayback = true
+        bufferingProgress = nil
+        startNode()
     }
 
     private func startNode() {
@@ -319,7 +334,11 @@ class AudioService: NSObject, ObservableObject {
             reposition(to: playbackCompleted ? 0 : currentTime, play: true)
             return
         }
-        startNode()
+        if currentAudioFile == nil {
+            beginStreamPlayback()
+        } else {
+            startNode()
+        }
     }
 
     func seek(toSeconds seconds: TimeInterval) {
@@ -390,9 +409,8 @@ class AudioService: NSObject, ObservableObject {
             scheduleStreamBuffer(buffer)
         }
         nodePrimed = true
-        hasStartedPlayback = true
         if play {
-            startNode()
+            beginStreamPlayback()
         } else {
             timer?.cancel()
             isPlaying = false
@@ -405,8 +423,9 @@ class AudioService: NSObject, ObservableObject {
         duration = estimatedDuration
     }
 
-    func prepareForStream() {
+    func prepareForStream(expectedRate: Double? = nil) {
         stop()
+        prebuffer = StreamPrebuffer(startedAt: clock(), expectedRate: expectedRate)
         progress = 0
         currentTime = 0
         timelineOrigin = 0
@@ -442,7 +461,8 @@ class AudioService: NSObject, ObservableObject {
         pcmAccumulator.removeFirst(evenBytes)
 
         lastAudioData.append(chunk)
-        duration = max(estimatedDuration, Double(lastAudioData.count / 2) / format.sampleRate)
+        duration = max(estimatedDuration, renderedAudioSeconds)
+        prebuffer.receive(totalSeconds: renderedAudioSeconds, at: clock())
 
         // While a reposition is pending, chunks stay in `lastAudioData`; `reposition` schedules them all.
         guard !isDragging, !needsReposition, let buffer = dataToBuffer(Data(chunk)) else { return }
@@ -455,8 +475,10 @@ class AudioService: NSObject, ObservableObject {
         scheduleStreamBuffer(buffer)
         nodePrimed = true
         if !hasStartedPlayback, lastAudioData.count > 480 {
-            hasStartedPlayback = true
-            startNode()
+            bufferingProgress = prebuffer.progress(expectedDuration: estimatedDuration)
+            if bufferingProgress == nil {
+                beginStreamPlayback()
+            }
         }
     }
 
@@ -468,8 +490,7 @@ class AudioService: NSObject, ObservableObject {
         if !lastAudioData.isEmpty {
             duration = Double(lastAudioData.count / 2) / format.sampleRate
             if !hasStartedPlayback {
-                hasStartedPlayback = true
-                startNode()
+                beginStreamPlayback()
             }
         }
         if scheduledBufferCount == 0, isPlaying {
@@ -605,6 +626,7 @@ class AudioService: NSObject, ObservableObject {
         let wasStreaming = isStreamActive
         isPlaying = false
         hasStartedPlayback = false
+        bufferingProgress = nil
         isStreamActive = false
         hasStrippedHeader = false
         streamScheduledEndFrame = 0
