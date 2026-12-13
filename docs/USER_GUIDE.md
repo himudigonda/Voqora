@@ -233,8 +233,13 @@ under the OpenRAIL-M license, which carries use restrictions.
 **Ming** has 117 voices in English and Chinese, and speaks Japanese, Korean, German,
 French and Spanish. It is a one-time download of about 3.7 GB, and Voqora sets up
 its own private runtime during the download. Voqora warns when a Mac has less than
-16 GB of memory, where Ming may render very slowly. Ming is intended mainly for
-audiobooks and exports.
+16 GB of memory, where Ming may render very slowly. If your Mac cannot render as
+fast as it speaks, Voqora shows **Buffering** with a percentage and starts once it
+can read to the end without stopping; press Play to start sooner.
+
+If you installed Ming before its faster runtime, its card in
+**Settings -> Engines** shows **Update**. The update replaces the runtime only and
+keeps your voices and the downloaded model.
 
 Ming voices accept delivery controls, set in **Settings -> Voices** or on the New
 Audiobook page when a Ming voice narrates a book:

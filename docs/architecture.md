@@ -62,14 +62,33 @@ Configuration is in `app/core/config.py`. Data directories are under
 ## Speech path
 
 1. The app sends selected text, or screen text, to `POST /speak`.
-2. The backend segments the text and runs Kokoro through `kokoro_onnx`, with
-   phonemes from `espeakng_loader`. The response is a WAV stream
+2. `EngineManager` (`app/services/engine_manager.py`) picks the engine from the
+   voice ID and runs the shared pipeline below. The response is a WAV stream
    (`SpeechStreamResponse` in `app/services/speech_stream.py`).
-3. The app schedules the received buffers in `AudioService`.
+3. The app schedules the received buffers in `AudioService`. `StreamPrebuffer`
+   starts playback at once when the engine keeps ahead of it, and otherwise holds
+   back enough audio to finish without a stall, shown as "Buffering 42%".
 
-Interactive inference is serialized by `interactive_tts_lock` in
-`app/services/tts.py`, so playback of one segment overlaps generation of the next,
-not two inferences.
+Every engine is a `SpeechEngine` (`app/services/speech_engine.py`) that declares
+its `EngineCapabilities`: interactive and offline workers, and whether it streams. The
+pipeline has no engine-specific branches:
+
+1. `speech_segments.py` splits the text. Reads open with a short phrase and grow
+   from there; audiobooks and exports use full segments. The pause policy for every
+   engine is in the same file.
+2. Text preparation runs on one thread, because espeak-ng is not thread safe.
+3. `speak_segments` (`speech_pipeline.py`) synthesizes with the engine's worker
+   count and a bounded lookahead, trims the silence at each segment's edges, adds
+   the pause, and yields in order. Closing the generator cancels what is left.
+
+Reads hold `interactive_tts_lock`, one at a time. Audiobook and export work yields
+to them between segments.
+
+The app calls `POST /prewarm` when the selected voice changes, when text is copied
+and when Voqora becomes active, so the engine is in memory before it is needed.
+`GET /health` lists the loaded engines. An idle engine unloads: Kokoro and
+Supertonic after 900 seconds, Ming after 300. The app starts the backend with
+`MallocLargeCache=0`, without which macOS keeps an unloaded model's memory.
 
 ## Speech engines and voices
 
@@ -82,8 +101,10 @@ not two inferences.
   about 401 MB, downloaded from a pinned revision.
 - **Ming**: `ming_engine.py`, `ming_catalog.py`, `ming_installer.py`,
   `ming_voices.py`, and the worker in `app/engines/ming/worker.py`. 117 voices. The
-  download is about 3.7 GB (model, private runtime and code). The engine unloads
-  after 300 seconds without requests.
+  download is about 3.7 GB (model, private runtime and code). The worker runs the
+  model with MLX (`mlx_ming.py`) and streams audio as it is decoded. An install
+  from before MLX keeps working through PyTorch until the user chooses **Update**,
+  which reinstalls only the runtime.
 
 `engine_manager.py` lists engines, their installed status and default voices.
 Voice blends (`voice_blends.py`) combine two to four Kokoro voices with weights,

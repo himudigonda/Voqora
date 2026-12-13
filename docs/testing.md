@@ -34,6 +34,7 @@ not timed.
 | `make lint` | See above | 1.3 s wall on the recorded run, exit 0 |
 | `make format` | Ruff `--fix`, Black, SwiftFormat. Rewrites files. | not timed |
 | `make benchmark` | `backend/benchmarks/deep_profiler.py`, then `scripts/visualize_vitals.py`, `scripts/generate_vitals_table.py`, and last `scripts/check_bench_budgets.py` (see below) | not timed |
+| `make benchmark-engines` | `backend/benchmarks/engine_bench.py`: cold load, time to first audio, synth/audio ratio, sentence gap, stalls, offline throughput and peak memory for a Kokoro voice, a blend, Supertonic, Ming and a cloned Ming voice. Skips engines that are not installed. Options go in `ENGINE_BENCH_ARGS`: `--cases`, `--out`, `--before` (prints a before/after table) and `--audio-dir` (saves the audio). | about 4 min with every engine |
 | `make test` | Same as `make test-backend` | see below |
 | `make test-backend` | `pytest -q --no-cov` in `backend/` | 90 s pytest run on the recorded run |
 | `make test-swift` | Serial `xcodebuild test` under a lock in `build/.swift-test.lock`. Refuses to start if another `xcodebuild` is running. | about 5 min on the last recorded run |
@@ -166,7 +167,8 @@ reason, for example `snapshot capture unavailable: ... declined TCCs`.
 
 These are not part of `make test`. They measure quality or speed.
 
-- **Benchmarks**: `backend/benchmarks/` holds `deep_profiler.py` (run by `make benchmark`),
+- **Benchmarks**: `backend/benchmarks/` holds `engine_bench.py` (run by `make benchmark-engines`),
+  `deep_profiler.py` (run by `make benchmark`),
   `micro_profiler.py`, `thread_tuner.py`, and `test_bench_*.py`. The `test_bench_*`
   files are not collected by `make test` because pytest `testpaths` is `tests`.
   `scripts/benchmark_all.py`, `benchmark_api.sh` and `benchmark_stream.py` are run

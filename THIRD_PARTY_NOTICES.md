@@ -82,7 +82,7 @@ pinned revisions, into
   `LEGAL.md` kept next to it;
 - the `inclusionAI/Ming-3.0-tts-0.5B` weights from Hugging Face
   (`e5bd8da31ecf1b9276cdbdda821fa891068f1368`);
-- an isolated Python 3.11 runtime with PyTorch and the other packages Ming
+- an isolated Python 3.11 runtime with PyTorch, MLX and the other packages Ming
   needs, which Voqora builds with uv from a pinned requirements list.
 
 Ming-3.0-tts is released by Ant Group under the MIT License. uv (Astral) is
