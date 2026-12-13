@@ -21,8 +21,8 @@ from app.services.public_voices import (
     resolve_voice,
     voice_list,
 )
+from app.services.speech_pipeline import interactive_tts_lock
 from app.services.speech_stream import clamp_engine_speed
-from app.services.tts import interactive_tts_lock
 
 API_KEY = "test-local-api-key-0123456789abcdef"
 AUTH = {"Authorization": f"Bearer {API_KEY}"}

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import subprocess
+import sys
 
 import numpy as np
 import pytest
@@ -10,7 +12,7 @@ from ming_fakes import mark_installed, use_fake_worker, worker_requests
 from pydantic import ValidationError
 
 from app.services import ming_catalog as catalog
-from app.services import ming_engine
+from app.services import ming_engine, speech_engine
 from app.services.delivery import Delivery, delivery_from_record
 from app.services.engine_errors import EngineNotInstalledError, EngineWorkerError
 from app.services.engine_manager import EngineManager
@@ -22,7 +24,7 @@ from app.services.ming_engine import (
 )
 from app.services.ming_installer import MingInstaller
 from app.services.pronunciation import EMPTY_RULES, pronunciations
-from app.services.tts import segment_pause_seconds
+from app.services.speech_segments import segment_pause_seconds
 from app.services.voices import (
     is_known_voice,
     is_kokoro_voice,
@@ -384,10 +386,14 @@ def test_pronunciation_that_erases_a_segment_skips_it():
     assert speakable_keeping_tags(pronunciations.rules_for(None), "Um.") is None
 
 
+def total(chunks):
+    return sum(len(chunk) for chunk in chunks)
+
+
 @pytest.mark.asyncio
 async def test_generate_starts_the_worker_when_it_is_not_loaded(worker):
     assert not MingEngine.is_loaded()
-    assert len(await collect()) == 1
+    assert await collect()
     assert MingEngine.is_loaded()
 
 
@@ -405,14 +411,12 @@ async def test_initialize_refuses_when_not_installed():
 
 
 @pytest.mark.asyncio
-async def test_generate_emits_24khz_float32_with_the_supertonic_pause(worker):
+async def test_generate_emits_24khz_float32_with_the_shared_pause(worker):
     await MingEngine.ensure_loaded()
     chunks = await collect(text="Hello there.")
-    assert len(chunks) == 1
-    assert chunks[0].dtype == np.float32
-    assert chunks[0].ndim == 1
+    assert all(chunk.dtype == np.float32 and chunk.ndim == 1 for chunk in chunks)
     pause = round(segment_pause_seconds("Hello there.") * 24000)
-    assert len(chunks[0]) == pytest.approx(SPEECH_SAMPLES_24K + pause, abs=2)
+    assert total(chunks) == pytest.approx(SPEECH_SAMPLES_24K + pause, abs=2)
 
 
 @pytest.mark.asyncio
@@ -534,10 +538,10 @@ async def test_a_segment_that_stays_runaway_is_truncated_to_the_limit(worker, ca
     caplog.set_level(logging.WARNING, logger="app.services.ming_engine")
     await MingEngine.ensure_loaded()
     chunks = await collect(text="An endless segment.")
-    assert len(synthesize_requests(worker)) == 2
+    assert len(synthesize_requests(worker)) == 1
     limit = ming_engine.runaway_limit_seconds("An endless segment.", "en")
     assert limit == 4.0
-    speech = len(chunks[0]) - round(0.35 * 24000)
+    speech = total(chunks) - round(0.35 * 24000)
     assert speech == pytest.approx(limit * 24000, abs=2)
     assert any(r.getMessage() == "ming.runaway_segment" for r in caplog.records)
 
@@ -583,7 +587,7 @@ async def test_generate_scales_pause_by_speed(worker):
     await MingEngine.ensure_loaded()
     chunks = await collect(text="Hello there.", speed=0.5, pause_scale=2.0)
     pause = round(segment_pause_seconds("Hello there.") * 2.0 / 0.5 * 24000)
-    assert len(chunks[0]) == pytest.approx(SPEECH_SAMPLES_24K + pause, abs=2)
+    assert total(chunks) == pytest.approx(SPEECH_SAMPLES_24K + pause, abs=2)
 
 
 @pytest.mark.asyncio
@@ -594,7 +598,7 @@ async def test_a_failing_segment_is_reported_and_the_rest_continue(worker):
         text="This is bad news. This is fine now.", failed_segments=failed
     )
     assert failed == ["This is bad news."]
-    assert len(chunks) == 1
+    assert total(chunks) > SPEECH_SAMPLES_24K
     assert MingEngine.is_loaded()
 
 
@@ -607,7 +611,7 @@ async def test_a_worker_crash_fails_the_segment_and_the_next_one_restarts_it(wor
         text="This will crash now. This one is fine.", failed_segments=failed
     )
     assert failed == ["This will crash now."]
-    assert len(chunks) == 1
+    assert total(chunks) > SPEECH_SAMPLES_24K
     assert MingEngine.is_loaded()
     assert MingEngine._process is not first
     assert first.returncode is not None
@@ -626,9 +630,20 @@ async def test_stderr_is_drained_so_a_noisy_worker_never_blocks(worker, caplog):
     caplog.set_level(logging.DEBUG, logger="app.services.ming_engine")
     await MingEngine.ensure_loaded()
     chunks = await asyncio.wait_for(collect(text="Lots of noise here."), timeout=30)
-    assert len(chunks) == 1
+    assert chunks
+
+
+@pytest.mark.asyncio
+async def test_worker_output_is_logged_without_the_text_being_read(worker, caplog):
+    caplog.set_level(logging.DEBUG)
+    await MingEngine.ensure_loaded()
+    await collect(text="A leaky secret diary.")
     await asyncio.sleep(0.2)
-    assert any(r.getMessage() == "ming.worker_output" for r in caplog.records)
+    logged = [record for record in caplog.records if "ming" in record.getMessage()]
+    assert any(
+        getattr(record, "error_types", None) == ["ValueError"] for record in logged
+    )
+    assert not any("secret diary" in str(vars(record)) for record in logged)
 
 
 @pytest.mark.asyncio
@@ -678,9 +693,9 @@ async def test_idle_watcher_unloads_after_the_idle_timeout(worker, monkeypatch):
         if len(sleeps) > 1:
             raise asyncio.CancelledError
 
-    monkeypatch.setattr(ming_engine.asyncio, "sleep", fast_sleep)
+    monkeypatch.setattr(speech_engine.asyncio, "sleep", fast_sleep)
     monkeypatch.setattr(
-        ming_engine.time, "monotonic", lambda: 1.0 + MingEngine._IDLE_TIMEOUT + 1
+        speech_engine.time, "monotonic", lambda: 1.0 + MingEngine._IDLE_TIMEOUT + 1
     )
     with pytest.raises(asyncio.CancelledError):
         await MingEngine.idle_watcher()
@@ -701,9 +716,9 @@ async def test_idle_watcher_leaves_a_busy_worker_alone(worker, monkeypatch):
         if len(sleeps) > 1:
             raise asyncio.CancelledError
 
-    monkeypatch.setattr(ming_engine.asyncio, "sleep", fast_sleep)
+    monkeypatch.setattr(speech_engine.asyncio, "sleep", fast_sleep)
     monkeypatch.setattr(
-        ming_engine.time, "monotonic", lambda: 1.0 + MingEngine._IDLE_TIMEOUT + 1
+        speech_engine.time, "monotonic", lambda: 1.0 + MingEngine._IDLE_TIMEOUT + 1
     )
     try:
         with pytest.raises(asyncio.CancelledError):
@@ -887,30 +902,8 @@ async def test_manager_dispatches_ming_voices_with_delivery(worker):
             "Hello there.", VOICE, 1.0, delivery=Delivery(emotion="happy")
         )
     ]
-    assert len(chunks) == 1
+    assert chunks
     assert synthesize_requests(worker)[0]["task"] == "EMOTION"
-
-
-@pytest.mark.asyncio
-async def test_other_engines_ignore_delivery():
-    from unittest.mock import patch
-
-    from app.services.tts import TTSEngine
-
-    seen = {}
-
-    async def fake_generate(*args, **kwargs):
-        seen.update(kwargs)
-        yield np.zeros(10, dtype=np.float32)
-
-    with patch.object(TTSEngine, "generate", side_effect=fake_generate):
-        [
-            chunk
-            async for chunk in EngineManager.generate(
-                "Hello.", "af_bella", 1.0, delivery=Delivery(emotion="happy")
-            )
-        ]
-    assert "delivery" not in seen
 
 
 @pytest.mark.asyncio
@@ -925,3 +918,78 @@ async def test_a_cached_builtin_reference_is_served_without_starting_the_worker(
     assert not MingEngine.is_loaded()
     references = [r for r in worker_requests(worker) if r["op"] == "ip_reference"]
     assert len(references) == 1
+
+
+@pytest.mark.asyncio
+async def test_plain_speech_streams_while_the_worker_is_still_generating(worker):
+    await MingEngine.ensure_loaded()
+    stream = MingEngine.generate("Wait for paced words.", VOICE, 1.0)
+    first = await anext(stream)
+    assert first.size
+    assert MingEngine._unanswered
+    await stream.aclose()
+
+
+@pytest.mark.asyncio
+async def test_stopping_tells_the_worker_to_stop_and_the_next_request_is_clean(worker):
+    await MingEngine.ensure_loaded()
+    process = MingEngine._process
+    stream = MingEngine.generate("Wait for paced words.", VOICE, 1.0)
+    await anext(stream)
+    await stream.aclose()
+    assert await collect(text="Something else.")
+    assert MingEngine._process is process
+    assert MingEngine._unanswered == {}
+    stopped, _ = synthesize_requests(worker)
+    cancels = [r["id"] for r in worker_requests(worker) if r["op"] == "cancel"]
+    assert cancels == [stopped["id"]]
+
+
+@pytest.mark.asyncio
+async def test_background_speech_is_rendered_whole(worker):
+    parts = [
+        part
+        async for part in EngineManager.narrate(["One here.", "Two here."], VOICE, 1.0)
+    ]
+    assert {index for index, _ in parts} == {0, 1}
+    assert not any(r.get("stream") for r in synthesize_requests(worker))
+
+
+@pytest.mark.asyncio
+async def test_warming_a_voice_prepares_its_reference(worker):
+    await EngineManager.warm_voice(VOICE)
+    prepared = [r for r in worker_requests(worker) if r["op"] == "prepare"]
+    assert [r["reference_wav"] for r in prepared] == [
+        str(next(MingInstaller.references_dir().glob("*.wav")))
+    ]
+
+
+@pytest.mark.asyncio
+async def test_an_updated_runtime_replaces_the_running_worker(worker):
+    mark_installed(runtime_revision="old")
+    await MingEngine.ensure_loaded()
+    before = MingEngine._process
+    mark_installed()
+    await MingEngine.ensure_loaded()
+    assert MingEngine._process is not before
+    assert MingEngine.is_loaded()
+
+
+@pytest.mark.parametrize(("lead", "tail"), [(1.0, 1.0), (0.0, 0.0), (0.0, 2.0)])
+def test_the_worker_drops_silence_around_a_cloned_recording(lead, tail):
+    script = (
+        "import sys, numpy as np; sys.path.insert(0, sys.argv[1]); import worker\n"
+        "lead, tail = float(sys.argv[2]), float(sys.argv[3]); rate = 44100\n"
+        "hiss = lambda s: np.full(int(rate * s), 0.002, dtype=np.float32)\n"
+        "voice = np.full(rate * 2, 0.1, dtype=np.float32)\n"
+        "audio = np.concatenate([hiss(lead), voice, hiss(tail)])\n"
+        "worker.PROTOCOL.write(str(len(worker.trim_reference(audio, rate)) / rate))"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script, str(ming_engine.WORKER_PATH.parent)]
+        + [str(lead), str(tail)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert float(result.stdout) == pytest.approx(2.0, abs=0.15)

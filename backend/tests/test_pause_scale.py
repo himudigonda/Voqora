@@ -13,19 +13,22 @@ from app.main import app
 from app.services.audiobook_service import AudiobookService, _book_pause_scale
 from app.services.audiobook_store import AudiobookStore
 from app.services.engine_manager import EngineManager
-from app.services.tts import TTSEngine, segment_pause_seconds
+from app.services.speech_segments import segment_pause_seconds
+from app.services.tts import TTSEngine
+from tests.speech_fakes import SPELLED_OUT, narrating
 
 client = TestClient(app)
 SPEECH_SAMPLES = 2400
 
 
 class SilentKokoro:
+    tokenizer = SPELLED_OUT
     voices = {"af_bella": np.zeros((4, 1, 2), dtype=np.float32)}
 
     def __init__(self):
         self.calls = 0
 
-    def create(self, text, voice, speed, lang):
+    def create(self, text, voice, speed, lang, is_phonemes=False):
         self.calls += 1
         return np.ones(SPEECH_SAMPLES, dtype=np.float32), 24000
 
@@ -89,21 +92,13 @@ async def test_pause_scale_combines_with_speed(model):
 
 
 @pytest.mark.asyncio
-async def test_lookahead_key_includes_pause_scale(model):
-    await EngineManager.prewarm_with_lookahead("Hello there.", "af_bella", 1.0)
+async def test_prewarmed_audio_serves_any_pause_scale(model):
+    await EngineManager.prewarm("Hello there.", "af_bella", 1.0)
     async for _ in EngineManager.generate(
         "Hello there.", "af_bella", 1.0, pause_scale=1.5
     ):
         pass
-    assert model.calls == 2
-    await EngineManager.prewarm_with_lookahead(
-        "Hello there.", "af_bella", 1.0, pause_scale=1.5
-    )
-    async for _ in EngineManager.generate(
-        "Hello there.", "af_bella", 1.0, pause_scale=1.5
-    ):
-        pass
-    assert model.calls == 3
+    assert model.calls == 1
 
 
 @pytest.mark.parametrize("value", [0.49, 2.01, "nan", None])
@@ -234,8 +229,8 @@ async def test_tts_phase_uses_book_pause_scale(isolated_books):
         ),
         patch("app.services.audiobook_service.EngineManager.touch"),
         patch(
-            "app.services.audiobook_service.EngineManager.generate",
-            side_effect=fake_generate,
+            "app.services.audiobook_service.EngineManager.narrate",
+            side_effect=narrating(fake_generate),
         ),
         patch("app.services.audiobook_service.asyncio.sleep", new=AsyncMock()),
     ):

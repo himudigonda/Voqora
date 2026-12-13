@@ -55,6 +55,9 @@ default.profraw
 backend/*.wav
 backend/benchmarks/pipeline_stats.json
 backend/benchmarks/results.json
+backend/benchmarks/engines.json
+backend/benchmarks/before*.json
+backend/benchmarks/after*.json
 backend/benchmarks/cache_stats.json
 
 # Local secrets

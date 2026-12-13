@@ -33,11 +33,18 @@ def write_install_files(root: Path) -> None:
         (model / name).write_bytes(b"fake")
 
 
-def mark_installed(root: Path | None = None) -> None:
+def mark_installed(root: Path | None = None, *, runtime_revision=None) -> None:
     root = root or MingInstaller.install_dir()
     write_install_files(root)
     (root / INSTALL_MARKER).write_text(
-        json.dumps({"code_revision": CODE_REVISION, "model_revision": MODEL_REVISION})
+        json.dumps(
+            {
+                "code_revision": CODE_REVISION,
+                "model_revision": MODEL_REVISION,
+                "runtime_revision": runtime_revision
+                or MingInstaller.wanted_runtime_revision(),
+            }
+        )
     )
 
 

@@ -23,7 +23,7 @@ from app.core.logging import (
     set_correlation_id,
 )
 from app.services.audio import AudioService
-from app.services.tts import TTSEngine
+from app.services.speech_segments import split_segments
 
 # ---------- AudioService.apply_fade ----------
 
@@ -56,7 +56,7 @@ def test_apply_fade_preserves_length_and_does_not_clip(
         assert np.max(np.abs(out)) <= np.max(np.abs(arr)) + 1e-6
 
 
-# ---------- TTSEngine._split_segments ----------
+# ---------- split_segments ----------
 
 
 _SAFE_TEXT = st.text(
@@ -71,7 +71,7 @@ _SAFE_TEXT = st.text(
 @settings(max_examples=200, suppress_health_check=[HealthCheck.too_slow])
 @given(text=_SAFE_TEXT)
 def test_split_segments_reassembles_to_original_words(text: str) -> None:
-    segments = TTSEngine._split_segments(text)
+    segments = split_segments(text)
     # Concatenating segment words must equal original-text words (whitespace-
     # normalised). This is the privacy-adjacent invariant: the splitter must
     # never DROP user text, since dropped text would silently be omitted from
@@ -86,13 +86,13 @@ def test_split_segments_reassembles_to_original_words(text: str) -> None:
 @settings(max_examples=100)
 @given(text=_SAFE_TEXT)
 def test_split_segments_emits_no_empty_strings(text: str) -> None:
-    segments = TTSEngine._split_segments(text)
+    segments = split_segments(text)
     assert all(s.strip() for s in segments), "no empty / whitespace-only segments"
 
 
 def test_split_segments_empty_returns_empty_list() -> None:
-    assert TTSEngine._split_segments("") == []
-    assert TTSEngine._split_segments("   \n\t  ") == []
+    assert split_segments("") == []
+    assert split_segments("   \n\t  ") == []
 
 
 # ---------- Logging formatter robustness ----------
@@ -195,8 +195,8 @@ def test_logging_formatter_handles_non_serializable_value_without_crashing() -> 
     "text", ["", "Hello.", "First. Second. Third.", "no terminator"]
 )
 def test_split_segments_is_deterministic(text: str) -> None:
-    first = TTSEngine._split_segments(text)
-    second = TTSEngine._split_segments(text)
+    first = split_segments(text)
+    second = split_segments(text)
     assert first == second
 
 
@@ -260,4 +260,4 @@ def test_get_silence_returns_correct_length() -> None:
 def test_split_segments_never_breaks_after_an_abbreviation(text, expected):
     """Was: each "." was a segment break, so "Dr." was synthesized alone with a
     full stop and the transcript line split mid-sentence."""
-    assert TTSEngine._split_segments(text) == expected
+    assert split_segments(text) == expected

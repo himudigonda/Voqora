@@ -19,6 +19,7 @@ from app.core.config import settings
 from app.main import app
 from app.services.audiobook_service import SAMPLE_RATE, AudiobookService
 from app.services.audiobook_store import AudiobookStore
+from tests.speech_fakes import narrating
 from tests.test_mp3_encoder import first_mp3_frame
 
 
@@ -654,8 +655,8 @@ async def test_exports_follow_the_pipeline_transcript():
         ),
         patch("app.services.audiobook_service.EngineManager.touch", return_value=None),
         patch(
-            "app.services.audiobook_service.EngineManager.generate",
-            side_effect=one_second_per_segment,
+            "app.services.audiobook_service.EngineManager.narrate",
+            side_effect=narrating(one_second_per_segment),
         ),
         patch("app.services.audiobook_service.asyncio.sleep", new=AsyncMock()),
     ):

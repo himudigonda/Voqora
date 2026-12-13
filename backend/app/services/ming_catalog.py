@@ -36,7 +36,7 @@ CODE_PROGRESS_WEIGHT = 0.02
 MODEL_PROGRESS_WEIGHT = 0.78
 
 LICENSE_SUMMARY = "MIT"
-NOTICE = "Renders slower than real time on most Macs. Best for audiobooks and exports."
+NOTICE = "Renders more slowly than Kokoro, so long books take a while to finish."
 LOW_MEMORY_NOTICE = (
     "This Mac has less than 16 GB of memory, so Ming may render very slowly or stop "
     "partway. Kokoro is a better fit."

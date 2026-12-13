@@ -77,6 +77,7 @@ def test_engine_entry_has_the_documented_shape(monkeypatch):
         "languages",
         "voices",
         "error",
+        "update_available",
         "notice",
         "capabilities",
         "tags",
@@ -88,7 +89,7 @@ def test_engine_entry_has_the_documented_shape(monkeypatch):
     assert entry["size_bytes"] > 3_600_000_000
     assert entry["notice"] == NOTICE
     assert entry["notice"] == (
-        "Renders slower than real time on most Macs. Best for audiobooks and exports."
+        "Renders more slowly than Kokoro, so long books take a while to finish."
     )
     assert entry["capabilities"] == list(CAPABILITIES)
     assert entry["capabilities"] == [
@@ -147,39 +148,36 @@ def test_install_endpoint_starts_the_ming_install():
     start.assert_called_once_with()
 
 
-def test_warm_endpoint_loads_an_installed_engine_in_the_background(installed):
-    with patch.object(EngineManager, "ensure_loaded", new=AsyncMock()) as ensure:
-        response = client.post("/engine/ming/warm")
-    assert response.status_code == 202
-    assert response.json() == {"status": "warming", "engine": "ming"}
-    ensure.assert_awaited_once_with("ming")
-
-
-def test_warm_endpoint_conflicts_when_the_engine_is_not_installed():
-    from app.services.ming_installer import MingInstaller
-
+def test_prewarm_prepares_the_requested_voice_and_text(installed):
     with (
-        patch.object(MingInstaller, "is_installed", return_value=False),
-        patch.object(EngineManager, "ensure_loaded", new=AsyncMock()) as ensure,
+        patch.object(EngineManager, "warm_voice", new=AsyncMock()) as warm,
+        patch.object(EngineManager, "prewarm", new=AsyncMock()) as prewarm,
     ):
-        response = client.post("/engine/ming/warm")
-    assert response.status_code == 409
-    assert response.json()["code"] == "engine_not_installed"
-    ensure.assert_not_awaited()
+        response = client.post(
+            "/prewarm", json={"voice": "ming:US_James", "speed": 1.25, "text": "Hello."}
+        )
+    assert response.status_code == 200
+    warm.assert_awaited_once_with("ming:US_James")
+    prewarm.assert_awaited_once_with("Hello.", "ming:US_James", 1.25, delivery=None)
 
 
-def test_warm_endpoint_rejects_unknown_engines():
-    assert client.post("/engine/nope/warm").status_code == 404
-
-
-def test_warm_endpoint_accepts_a_failed_worker_start_without_raising(installed):
+def test_prewarm_accepts_a_failed_worker_start_without_raising(installed):
     failure = EngineWorkerError("worker did not start")
-    with patch.object(
-        EngineManager, "ensure_loaded", new=AsyncMock(side_effect=failure)
-    ) as ensure:
-        response = client.post("/engine/ming/warm")
-    assert response.status_code == 202
-    ensure.assert_awaited_once_with("ming")
+    with (
+        patch.object(EngineManager, "warm_voice", new=AsyncMock(side_effect=failure)),
+        patch.object(EngineManager, "prewarm", new=AsyncMock()) as prewarm,
+    ):
+        response = client.post(
+            "/prewarm", json={"voice": "ming:US_James", "speed": 1.0, "text": "Hello."}
+        )
+    assert response.status_code == 200
+    prewarm.assert_not_awaited()
+
+
+def test_health_names_every_loaded_engine(installed):
+    with patch.object(MingEngine, "is_loaded", return_value=True):
+        body = client.get("/health").json()
+    assert "ming" in body["loaded_engines"]
 
 
 def test_uninstall_removes_ming_and_stops_the_worker(installed):

@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.services.engine_manager import EngineManager
-from app.services.tts import interactive_tts_lock
+from app.services.speech_pipeline import interactive_tts_lock
 
 
 async def _one_chunk_then_fail(*_args, **_kwargs):

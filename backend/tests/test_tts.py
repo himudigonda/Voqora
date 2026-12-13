@@ -1,17 +1,37 @@
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
 
-from app.services.audio import AudioService
-from app.services.tts import TTSEngine
+from app.services.speech_pipeline import SpeechRequest
+from app.services.speech_segments import MAX_SEGMENT_WORDS, split_segments
+from app.services.tts import MAX_PHONEMES, TTSEngine
 from app.services.voices import builtin_spec
+from tests.speech_fakes import SPELLED_OUT, kokoro_mock
 
 
 class MockKokoro:
-    def create(self, text, voice, speed, lang):
+    tokenizer = SPELLED_OUT
+    voices = {"af_bella": object()}
+
+    def create(self, text, voice, speed, lang, is_phonemes=False):
         # Return dummy audio (1 second of ones)
         return np.ones(24000, dtype=np.float32), None
+
+
+def _request(**options):
+    return SpeechRequest(
+        voice=builtin_spec("af_bella"), speed=1.0, lang="en-us", **options
+    )
+
+
+def _key(segment):
+    return TTSEngine._lookahead_key(segment, _request())
+
+
+async def _prewarm(text):
+    await TTSEngine.prewarm(text, _request())
 
 
 @pytest.fixture(autouse=True)
@@ -35,7 +55,7 @@ async def test_tts_engine_sentence_splitting():
     with patch.object(TTSEngine, "_model", MockKokoro()):
         text = "Hello world. This is a test! Does it work?"
 
-        mock_model = MagicMock()
+        mock_model = kokoro_mock()
         mock_model.create.return_value = (np.ones(100), None)
         TTSEngine._model = mock_model
 
@@ -66,7 +86,7 @@ async def test_tts_engine_empty_text():
 async def test_tts_engine_newlines():
     with patch.object(TTSEngine, "_model", MockKokoro()):
         text = "Hi there"
-        mock_model = MagicMock()
+        mock_model = kokoro_mock()
         mock_model.create.return_value = (np.ones(100), None)
         TTSEngine._model = mock_model
 
@@ -81,36 +101,13 @@ async def test_tts_engine_newlines():
 
 
 @pytest.mark.asyncio
-async def test_tts_engine_no_inter_segment_fades():
-    # Verify that inter-segment fades are NOT applied (removed to prevent volume dips)
-    with patch.object(TTSEngine, "_model", MockKokoro()):
-        # "Good morning. How are you today?" → 2 segments:
-        # "Good morning." (ends with '.') and "How are you today?" (ends with '?')
-        text = "Good morning. How are you today?"
-
-        mock_model = MagicMock()
-        mock_model.create.return_value = (np.ones(100), None)
-        TTSEngine._model = mock_model
-
-        with patch(
-            "app.services.tts.AudioService.apply_fade", wraps=AudioService.apply_fade
-        ) as mock_fade:
-            gen = TTSEngine.generate(text, "af_bella", 1.0)
-            async for _ in gen:
-                pass
-
-            # apply_fade should NOT be called from generate() anymore
-            assert mock_fade.call_count == 0
-
-
-@pytest.mark.asyncio
 async def test_generate_passes_lang_through_to_model_create():
     """Regression: SpeakRequest.lang was accepted by the API but silently
     dropped everywhere downstream — every call to _model.create hardcoded
     "en-us" regardless of what was actually requested, so non-English text
     was always phonemized with English rules. lang must now actually reach
     the model."""
-    mock_model = MagicMock()
+    mock_model = kokoro_mock()
     mock_model.voices = {"af_bella": object()}
     mock_model.create.return_value = (np.ones(100), None)
     TTSEngine._model = mock_model
@@ -129,7 +126,7 @@ async def test_generate_passes_lang_through_to_model_create():
 async def test_generate_defaults_lang_to_en_us_when_unspecified():
     """Default must stay en-us so every existing caller's behavior is
     unchanged unless it explicitly passes a different lang."""
-    mock_model = MagicMock()
+    mock_model = kokoro_mock()
     mock_model.create.return_value = (np.ones(100), None)
     TTSEngine._model = mock_model
 
@@ -143,25 +140,26 @@ async def test_generate_defaults_lang_to_en_us_when_unspecified():
 
 
 @pytest.mark.asyncio
-async def test_tts_engine_not_initialized():
-    TTSEngine._model = None
-    with pytest.raises(RuntimeError, match="Model not initialized"):
-        gen = TTSEngine.generate("test", "af_bella", 1.0)
-        async for _ in gen:
-            pass
+async def test_generate_loads_an_unloaded_model(monkeypatch):
+    def load():
+        TTSEngine._model = kokoro_mock()
+
+    monkeypatch.setattr(TTSEngine, "initialize", load)
+    chunks = [c async for c in TTSEngine.generate("Hello there.", "af_bella", 1.0)]
+    assert len(chunks) == 1
 
 
 @pytest.mark.asyncio
 async def test_lookahead_cache_hit_skips_inference():
     """Cache hit: first segment is served from cache without calling model.create."""
-    mock_model = MagicMock()
+    mock_model = kokoro_mock()
     mock_model.create.return_value = (np.ones(100), None)
     TTSEngine._model = mock_model
 
     test_text = "Hello world. Great to meet you all."
     # Derive the exact first segment the way generate() does
-    first_seg = TTSEngine._split_segments(test_text)[0]  # "Hello world." with period
-    key = TTSEngine._lookahead_key(first_seg, builtin_spec("af_bella"), 1.0, "en-us")
+    first_seg = split_segments(test_text)[0]  # "Hello world." with period
+    key = _key(first_seg)
     cached_audio = np.ones(50, dtype=np.float32) * 0.5
     TTSEngine._lookahead_cache[key] = cached_audio
 
@@ -179,37 +177,39 @@ async def test_lookahead_cache_hit_skips_inference():
 
 
 @pytest.mark.asyncio
-async def test_prewarm_with_lookahead_populates_cache():
-    """prewarm_with_lookahead() stores inference result in _lookahead_cache."""
-    mock_model = MagicMock()
+async def test_prewarm_populates_cache():
+    """prewarm() stores inference result in _lookahead_cache."""
+    mock_model = kokoro_mock()
     cached_audio = np.ones(200, dtype=np.float32)
     mock_model.create.return_value = (cached_audio, None)
     TTSEngine._model = mock_model
 
-    await TTSEngine.prewarm_with_lookahead("Hello world test phrase", "af_bella", 1.0)
+    await _prewarm("Hello world test phrase")
 
     # "Hello world test phrase" has no punctuation and 4 words < _NORMAL_SEG_WORDS,
     # so it stays as a single segment (no force-split at 2 words anymore).
     expected_seg = "Hello world test phrase"
-    key = TTSEngine._lookahead_key(expected_seg, builtin_spec("af_bella"), 1.0, "en-us")
+    key = _key(expected_seg)
     assert key in TTSEngine._lookahead_cache
-    assert TTSEngine._lookahead_cache[key] is cached_audio
-    mock_model.create.assert_called_once_with(expected_seg, "af_bella", 1.0, "en-us")
+    assert np.array_equal(TTSEngine._lookahead_cache[key], cached_audio)
+    mock_model.create.assert_called_once_with(
+        expected_seg, "af_bella", 1.0, "en-us", is_phonemes=True
+    )
 
 
 @pytest.mark.asyncio
-async def test_prewarm_with_lookahead_no_op_when_cached():
-    """prewarm_with_lookahead() skips inference when key is already cached."""
-    mock_model = MagicMock()
+async def test_prewarm_no_op_when_cached():
+    """prewarm() skips inference when key is already cached."""
+    mock_model = kokoro_mock()
     TTSEngine._model = mock_model
 
     prewarm_text = "Hello world. Extra text."
-    # Derive exact first segment to match the cache key generation in prewarm_with_lookahead
-    first_seg = TTSEngine._split_segments(prewarm_text)[0]  # "Hello world." with period
-    key = TTSEngine._lookahead_key(first_seg, builtin_spec("af_bella"), 1.0, "en-us")
+    # Derive exact first segment to match the cache key generation in prewarm
+    first_seg = split_segments(prewarm_text)[0]  # "Hello world." with period
+    key = _key(first_seg)
     TTSEngine._lookahead_cache[key] = np.ones(50, dtype=np.float32)
 
-    await TTSEngine.prewarm_with_lookahead(prewarm_text, "af_bella", 1.0)
+    await _prewarm(prewarm_text)
 
     mock_model.create.assert_not_called()
 
@@ -217,7 +217,7 @@ async def test_prewarm_with_lookahead_no_op_when_cached():
 @pytest.mark.asyncio
 async def test_lookahead_cache_evicts_oldest_when_full():
     """When cache is full, the oldest entry is evicted before adding a new one."""
-    mock_model = MagicMock()
+    mock_model = kokoro_mock()
     mock_model.create.return_value = (np.ones(50, dtype=np.float32), None)
     TTSEngine._model = mock_model
 
@@ -228,7 +228,7 @@ async def test_lookahead_cache_evicts_oldest_when_full():
     oldest_key = ("seg0", "af_bella", 1.0, "en-us")
     assert oldest_key in TTSEngine._lookahead_cache
 
-    await TTSEngine.prewarm_with_lookahead("New entry here today", "af_bella", 1.0)
+    await _prewarm("New entry here today")
 
     # Oldest must be gone; total entries stay at MAX_CACHE_ENTRIES
     assert oldest_key not in TTSEngine._lookahead_cache
@@ -238,7 +238,7 @@ async def test_lookahead_cache_evicts_oldest_when_full():
 @pytest.mark.asyncio
 async def test_speed_scaled_pauses():
     """Verify that pause durations scale inversely with speed (faster = shorter pauses)."""
-    mock_model = MagicMock()
+    mock_model = kokoro_mock()
     # Return dummy audio: 1 second of samples at 24kHz
     mock_model.create.return_value = (np.ones(24000, dtype=np.float32), None)
     TTSEngine._model = mock_model
@@ -423,9 +423,9 @@ def test_speak_request_rejects_unsupported_language():
 
 
 def test_split_segments_breaks_on_cjk_and_devanagari_sentence_marks():
-    zh = TTSEngine._split_segments("你好。今天天气很好！我们去公园吧？")
+    zh = split_segments("你好。今天天气很好！我们去公园吧？")
     assert zh == ["你好。", "今天天气很好！", "我们去公园吧？"]
-    hi = TTSEngine._split_segments("नमस्ते। आप कैसे हैं।")
+    hi = split_segments("नमस्ते। आप कैसे हैं।")
     assert hi == ["नमस्ते।", "आप कैसे हैं।"]
 
 
@@ -433,7 +433,7 @@ def test_split_segments_breaks_on_cjk_and_devanagari_sentence_marks():
 async def test_generate_falls_back_to_default_voice_when_voice_unknown(caplog):
     from app.services.languages import DEFAULT_VOICE, espeak_lang_for_voice
 
-    mock_model = MagicMock()
+    mock_model = kokoro_mock()
     mock_model.voices = {DEFAULT_VOICE: object()}
     mock_model.create.return_value = (np.ones(100), None)
     TTSEngine._model = mock_model
@@ -452,7 +452,7 @@ async def test_generate_falls_back_to_default_voice_when_voice_unknown(caplog):
 
 @pytest.mark.asyncio
 async def test_generate_keeps_known_voice():
-    mock_model = MagicMock()
+    mock_model = kokoro_mock()
     mock_model.voices = {"ff_siwis": object()}
     mock_model.create.return_value = (np.ones(100), None)
     TTSEngine._model = mock_model
@@ -465,7 +465,7 @@ async def test_generate_keeps_known_voice():
 
 @pytest.mark.asyncio
 async def test_generate_reports_failed_segments_to_opt_in_caller():
-    mock_model = MagicMock()
+    mock_model = kokoro_mock()
     mock_model.create.side_effect = [
         (np.ones(100), None),
         RuntimeError("boom"),
@@ -490,7 +490,7 @@ async def test_generate_reports_failed_segments_to_opt_in_caller():
 
 @pytest.mark.asyncio
 async def test_generate_without_failed_segments_still_skips_failures_silently():
-    mock_model = MagicMock()
+    mock_model = kokoro_mock()
     mock_model.create.side_effect = [
         (np.ones(100), None),
         RuntimeError("boom"),
@@ -519,29 +519,32 @@ _LONG_PROSE = (
 
 
 def test_segments_are_whole_sentences_not_five_word_chunks():
-    segs = TTSEngine._split_segments(_LONG_PROSE, ramp=False)
+    segs = split_segments(_LONG_PROSE, ramp=False)
     assert segs[0].startswith("In the morning, the sun rose")
     assert segs[0].endswith("in the fields.")
     assert segs[1] == "It was a good day."
-    assert all(len(s.split()) <= TTSEngine._MAX_SEG_WORDS for s in segs)
+    assert all(len(s.split()) <= MAX_SEGMENT_WORDS for s in segs)
     assert " ".join(segs).split() == _LONG_PROSE.split()
 
 
 def test_long_live_request_ramps_first_segments_for_fast_start():
-    segs = TTSEngine._split_segments(_LONG_PROSE)
+    segs = split_segments(_LONG_PROSE)
     assert len(segs[0].split()) < len(segs[1].split()) <= 16
     assert " ".join(segs).split() == _LONG_PROSE.split()
 
 
-def test_short_request_is_not_ramped():
-    text = "The quick brown fox jumps over the lazy dog today, and then it naps."
-    assert TTSEngine._split_segments(text) == [text]
+def test_short_request_opens_at_its_first_phrase_break():
+    text = "The quick brown fox leaps past the lazy dog today, and then it naps."
+    assert split_segments(text) == [
+        "The quick brown fox leaps past the lazy dog today,",
+        "and then it naps.",
+    ]
 
 
 def test_segmentation_is_stable_on_its_own_output():
     """The audiobook pipeline feeds each segment back through generate()."""
-    for seg in TTSEngine._split_segments(_LONG_PROSE, ramp=False):
-        assert TTSEngine._split_segments(seg) == [seg]
+    for seg in split_segments(_LONG_PROSE, ramp=False):
+        assert split_segments(seg, ramp=False) == [seg]
 
 
 # --- Long unpunctuated runs must never overflow Kokoro's 510-phoneme window ---
@@ -552,81 +555,48 @@ _RUN_ON = " ".join(["the quick brown fox jumps over the lazy dog"] * 12)
 
 @pytest.mark.parametrize("text", [_RUN_ON, _TOC])
 def test_unpunctuated_runs_are_split_within_segment_limits(text):
-    segments = TTSEngine._split_segments(text, ramp=False)
+    segments = split_segments(text, ramp=False)
     assert len(segments) > 1
-    assert all(len(s.split()) <= TTSEngine._MAX_SEG_WORDS for s in segments)
+    assert all(len(s.split()) <= MAX_SEGMENT_WORDS for s in segments)
     assert " ".join(segments).split() == text.split(), "no word may be lost"
 
 
 def test_split_is_stable_on_its_own_output():
-    for segment in TTSEngine._split_segments(_RUN_ON, ramp=False):
-        assert TTSEngine._split_segments(segment, ramp=False) == [segment]
+    for segment in split_segments(_RUN_ON, ramp=False):
+        assert split_segments(segment, ramp=False) == [segment]
 
 
 def test_split_chunks_are_balanced():
-    sizes = [len(s.split()) for s in TTSEngine._split_segments(_RUN_ON, ramp=False)]
+    sizes = [len(s.split()) for s in split_segments(_RUN_ON, ramp=False)]
     assert max(sizes) - min(sizes) <= 1
 
 
-class _WindowedTokenizer:
-    """Phonemizes as one phoneme per character, like a dense digit run."""
-
-    def phonemize(self, text, lang):
-        return "x" * len(text)
-
-
-class _WindowedKokoro:
-    def __init__(self):
-        self.tokenizer = _WindowedTokenizer()
-        self.calls = []
-
-    def create(self, text, voice, speed, lang):
-        if len(text) > 510:
-            raise IndexError("index 511 is out of bounds for axis 0 with size 510")
-        self.calls.append(text)
-        return np.ones(len(text), dtype=np.float32), 24000
+def _phonemize(text, phonemes_per_character=1):
+    tokenizer = SimpleNamespace(
+        phonemize=lambda part, lang: part * phonemes_per_character
+    )
+    return TTSEngine._phonemize(SimpleNamespace(tokenizer=tokenizer), text, "en-us")
 
 
-def test_create_bounded_splits_text_that_would_overflow_the_window():
-    model = _WindowedKokoro()
-    text = " ".join(["one million two hundred thousand"] * 40)  # ~1,300 phonemes
-    with patch.object(TTSEngine, "_model", model):
-        audio, rate = TTSEngine._create_bounded(text, "voice", 1.0, "en-us")
-    assert rate == 24000
-    assert len(model.calls) > 1
-    assert all(len(call) <= TTSEngine._PHONEME_BUDGET for call in model.calls)
-    assert " ".join(model.calls).split() == text.split()
-    assert len(audio) == sum(len(call) for call in model.calls)
+def test_phonemes_that_would_overflow_the_window_are_split_between_words():
+    text = " ".join(["one million two hundred thousand"] * 40)
+    parts = _phonemize(text)
+    assert len(parts) > 1
+    assert all(len(part) <= MAX_PHONEMES for part in parts)
+    assert " ".join(parts).split() == text.split()
 
 
-def test_create_bounded_splits_a_single_giant_token():
-    model = _WindowedKokoro()
-    with patch.object(TTSEngine, "_model", model):
-        TTSEngine._create_bounded("a" * 2000, "voice", 1.0, "en-us")
-    assert "".join(model.calls) == "a" * 2000
+def test_a_single_giant_token_is_split():
+    parts = _phonemize("a" * 2000)
+    assert all(len(part) <= MAX_PHONEMES for part in parts)
+    assert "".join(parts) == "a" * 2000
 
 
-def test_create_bounded_passes_short_text_straight_through():
-    model = _WindowedKokoro()
-    with patch.object(TTSEngine, "_model", model):
-        TTSEngine._create_bounded("Hello there.", "voice", 1.0, "en-us")
-    assert model.calls == ["Hello there."]
+def test_short_text_is_phonemized_whole():
+    assert _phonemize("Hello there.") == ["Hello there."]
 
 
-def test_create_bounded_always_measures_short_text_with_digits():
-    class DigitHeavy(_WindowedKokoro):
-        def __init__(self):
-            super().__init__()
-            self.tokenizer.phonemize = lambda text, lang: "x" * (len(text) * 10)
-
-        def create(self, text, voice, speed, lang):
-            if len(text) * 10 > 510:
-                raise IndexError("index 510 is out of bounds")
-            self.calls.append(text)
-            return np.ones(1, dtype=np.float32), 24000
-
-    model = DigitHeavy()
-    text = " ".join(["1234567"] * 15)  # 119 chars, ~1,190 phonemes
-    with patch.object(TTSEngine, "_model", model):
-        TTSEngine._create_bounded(text, "voice", 1.0, "en-us")
-    assert " ".join(model.calls).split() == text.split()
+def test_short_text_with_dense_digits_is_still_measured():
+    parts = _phonemize(" ".join(["1234567"] * 15), phonemes_per_character=10)
+    assert len(parts) > 1
+    assert all(len(part) <= MAX_PHONEMES for part in parts)

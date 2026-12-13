@@ -57,8 +57,6 @@ class Settings(BaseSettings):
     MAX_AI_REQUEST_COST_USD: float = 2.0
     MAX_AI_REQUEST_TOKENS: int = 600_000
 
-    AUDIOBOOK_TTS_SEGMENT_PACING_S: float = 0.05
-
     LOCAL_API_MAX_BODY_BYTES: int = 1024 * 1024
     LOCAL_API_RATE_LIMIT_BURST: int = 60
     LOCAL_API_RATE_LIMIT_PER_SECOND: float = 2.0

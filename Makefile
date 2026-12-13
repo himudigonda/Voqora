@@ -31,7 +31,7 @@ XCODE_JOBS ?= 4
 LOCAL_SIGN_IDENTITY ?= Apple Development: himudigonda@gmail.com (C97M74Y2YF)
 LOCAL_DEVELOPMENT_TEAM ?= WL37Y6X6V9
 
-.PHONY: all setup backend app run clean clean-build nuke lint format benchmark test test-backend test-swift test-frozen-backend test-release-scripts test-extension test-ming-real test-smoke test-ci test-coverage test-mutation verify check-version release appcast ship help
+.PHONY: all setup backend app run clean clean-build nuke lint format benchmark benchmark-engines test test-backend test-swift test-frozen-backend test-release-scripts test-extension test-ming-real test-smoke test-ci test-coverage test-mutation verify check-version release appcast ship help
 
 # Default: Run the full pipeline
 all: run
@@ -237,6 +237,11 @@ benchmark:
 	uv run python scripts/generate_vitals_table.py
 	@echo "🎯 Checking benchmark budgets..."
 	python3 scripts/check_bench_budgets.py
+
+# One row per engine and voice type. ENGINE_BENCH_ARGS passes options through,
+# for example "--cases kokoro-builtin --before benchmarks/before.json".
+benchmark-engines:
+	cd backend && uv run python -m benchmarks.engine_bench $(ENGINE_BENCH_ARGS)
 
 # --- 🧪 TESTS ---
 # `make test` is deliberately the fast, headless backend suite. macOS unit

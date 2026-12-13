@@ -168,11 +168,13 @@ async def test_install_runs_runtime_then_code_then_model_then_verifies_the_move(
         "downloading": False,
         "progress": 1.0,
         "error": None,
+        "update_available": False,
     }
     final = MingInstaller.install_dir()
     assert json.loads((final / INSTALL_MARKER).read_text()) == {
         "code_revision": CODE_REVISION,
         "model_revision": MODEL_REVISION,
+        "runtime_revision": MingInstaller.wanted_runtime_revision(),
     }
     assert not MingInstaller.partial_dir().exists()
     assert not (final / ".uv-cache").exists()
@@ -595,6 +597,28 @@ async def test_start_is_a_no_op_when_already_installed(uv):
     recorder = Recorder()
     await install_with(recorder)
     assert recorder.events == []
+
+
+@pytest.mark.asyncio
+async def test_an_older_runtime_is_updated_in_place(uv):
+    mark_installed(runtime_revision="old")
+    before = MingInstaller.status()
+    assert (before["installed"], before["update_available"]) == (True, True)
+    recorder = Recorder()
+    await install_with(recorder)
+    assert recorder.events == ["pip"]
+    assert str(MingInstaller.runtime_python()) in recorder.commands[0]
+    assert MingInstaller.status()["update_available"] is False
+    assert not (MingInstaller.install_dir() / ".uv-cache").exists()
+
+
+@pytest.mark.asyncio
+async def test_a_failed_update_keeps_the_working_install(uv):
+    mark_installed(runtime_revision="old")
+    await install_with(Recorder(fail_on="pip"))
+    status = MingInstaller.status()
+    assert (status["installed"], status["update_available"]) == (True, True)
+    assert status["error"] == ming_installer.RUNTIME_FAILED_MESSAGE
 
 
 def test_uninstall_removes_the_install_and_partial_downloads():

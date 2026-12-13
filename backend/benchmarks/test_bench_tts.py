@@ -14,14 +14,16 @@ import numpy as np
 import pytest
 
 from app.services.tts import TTSEngine
+from tests.speech_fakes import SPELLED_OUT
 
 
 class _MockKokoro:
     """Mock Kokoro model: returns 1s of mid-amplitude noise at 24 kHz."""
 
+    tokenizer = SPELLED_OUT
     voices = {"af_bella": np.zeros((510, 1, 256), dtype=np.float32)}
 
-    def create(self, text, voice, speed, lang):
+    def create(self, text, voice, speed, lang, is_phonemes=False):
         return np.random.uniform(-0.5, 0.5, 24000).astype(np.float32), None
 
 

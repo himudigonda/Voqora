@@ -30,6 +30,7 @@ from app.services.audiobook_store import AudiobookStore
 from app.services.llm_cleaner import LLMCleaner, LLMUsage
 from app.services.llm_providers import LLMCredential
 from app.services.text_normalizer import has_residual_markup
+from tests.speech_fakes import narrating
 
 
 @pytest.fixture(autouse=True)
@@ -504,74 +505,6 @@ async def test_initialize_creates_bounded_worker_queue():
         await AudiobookService.shutdown(grace_seconds=0.1)
 
 
-# ---------- background TTS pacing (jira-cpu-ram-optimization.md T-7) ----------
-
-
-@pytest.mark.asyncio
-async def test_generate_full_page_paces_between_segments():
-    """_generate_full_page must yield the configured pacing delay after every
-    segment — this is the only caller of EngineManager.generate the audiobook
-    pipeline uses; interactive /speak is a separate call site, unaffected."""
-    from app.core.config import settings
-
-    async def mock_generate(*args, **kwargs):
-        yield np.zeros(100, dtype=np.float32)
-        yield np.zeros(100, dtype=np.float32)
-        yield np.zeros(100, dtype=np.float32)
-
-    sleep_mock = AsyncMock()
-    with (
-        patch(
-            "app.services.audiobook_service.EngineManager.generate",
-            side_effect=mock_generate,
-        ),
-        patch("app.services.audiobook_service.asyncio.sleep", new=sleep_mock),
-    ):
-        samples, lines = await AudiobookService._generate_full_page(
-            "test-book", "hello", "af_bella", 1.0
-        )
-
-    assert lines == [
-        {
-            "paragraph": 0,
-            "text": "hello",
-            "start": 0.0,
-            "end": round(300 / SAMPLE_RATE, 3),
-        }
-    ]
-    assert sleep_mock.call_count == 3
-    for call in sleep_mock.call_args_list:
-        assert call.args[0] == settings.AUDIOBOOK_TTS_SEGMENT_PACING_S
-    assert len(samples) == 300
-
-
-@pytest.mark.asyncio
-async def test_generate_full_page_pacing_adds_real_elapsed_time(monkeypatch):
-    """Integration-style check that pacing is a real yield, not a stubbed
-    no-op — uses a small pacing value so the test stays fast."""
-    monkeypatch.setattr(
-        "app.services.audiobook_service._settings.AUDIOBOOK_TTS_SEGMENT_PACING_S",
-        0.02,
-    )
-
-    async def mock_generate(*args, **kwargs):
-        for _ in range(4):
-            yield np.zeros(100, dtype=np.float32)
-
-    with patch(
-        "app.services.audiobook_service.EngineManager.generate",
-        side_effect=mock_generate,
-    ):
-        start = asyncio.get_running_loop().time()
-        await AudiobookService._generate_full_page(
-            "test-book", "hello", "af_bella", 1.0
-        )
-        elapsed = asyncio.get_running_loop().time() - start
-
-    # 4 segments * 0.02s pacing = 0.08s floor; generous slack for CI jitter.
-    assert elapsed >= 0.07
-
-
 # ---------- responsive mid-page cancellation (T-3) ----------
 
 
@@ -595,8 +528,8 @@ async def test_generate_full_page_stops_mid_page_once_cancelled():
 
     try:
         with patch(
-            "app.services.audiobook_service.EngineManager.generate",
-            side_effect=mock_generate,
+            "app.services.audiobook_service.EngineManager.narrate",
+            side_effect=narrating(mock_generate),
         ):
             with pytest.raises(AudiobookCancelled):
                 await AudiobookService._generate_full_page(
@@ -630,8 +563,8 @@ async def test_tts_phase_writes_per_page_wavs(monkeypatch):
             return_value=None,
         ),
         patch(
-            "app.services.audiobook_service.EngineManager.generate",
-            side_effect=_mock_generate_yielding,
+            "app.services.audiobook_service.EngineManager.narrate",
+            side_effect=narrating(_mock_generate_yielding),
         ),
     ):
         await AudiobookService._phase_tts(bid, meta)
@@ -666,8 +599,8 @@ async def test_transcript_publishes_exact_sentence_times_from_synthesis():
         ),
         patch("app.services.audiobook_service.EngineManager.touch", return_value=None),
         patch(
-            "app.services.audiobook_service.EngineManager.generate",
-            side_effect=one_second_per_segment,
+            "app.services.audiobook_service.EngineManager.narrate",
+            side_effect=narrating(one_second_per_segment),
         ),
         patch("app.services.audiobook_service.asyncio.sleep", new=AsyncMock()),
     ):
@@ -748,8 +681,8 @@ async def test_tts_missing_clean_text_still_advances_progress_and_emits_page_don
         ),
         patch("app.services.audiobook_service.EngineManager.touch", return_value=None),
         patch(
-            "app.services.audiobook_service.EngineManager.generate",
-            side_effect=_mock_generate_yielding,
+            "app.services.audiobook_service.EngineManager.narrate",
+            side_effect=narrating(_mock_generate_yielding),
         ),
         patch.object(AudiobookService, "_emit", classmethod(_capture_emit)),
     ):
@@ -808,8 +741,8 @@ async def test_tts_failure_marks_page_status_and_preserves_clean_text(monkeypatc
         ),
         patch("app.services.audiobook_service.EngineManager.touch", return_value=None),
         patch(
-            "app.services.audiobook_service.EngineManager.generate",
-            side_effect=_mock_generate_page_2_fails,
+            "app.services.audiobook_service.EngineManager.narrate",
+            side_effect=narrating(_mock_generate_page_2_fails),
         ),
     ):
         await AudiobookService._phase_tts(bid, AudiobookStore.read_meta(bid))
@@ -849,8 +782,8 @@ async def test_transcript_reflects_tts_failure_via_page_status(monkeypatch):
         ),
         patch("app.services.audiobook_service.EngineManager.touch", return_value=None),
         patch(
-            "app.services.audiobook_service.EngineManager.generate",
-            side_effect=_mock_generate_page_2_fails,
+            "app.services.audiobook_service.EngineManager.narrate",
+            side_effect=narrating(_mock_generate_page_2_fails),
         ),
     ):
         await AudiobookService._phase_tts(bid, AudiobookStore.read_meta(bid))
@@ -885,8 +818,8 @@ def _write_clean_pages(bid, texts):
 @pytest.mark.asyncio
 async def test_generate_full_page_raises_when_a_segment_fails():
     with patch(
-        "app.services.audiobook_service.EngineManager.generate",
-        side_effect=_mock_generate_reporting_failed_segment,
+        "app.services.audiobook_service.EngineManager.narrate",
+        side_effect=narrating(_mock_generate_reporting_failed_segment),
     ):
         with pytest.raises(PageSegmentsFailed) as caught:
             await AudiobookService._generate_full_page(
@@ -903,7 +836,8 @@ async def test_generate_full_page_all_segments_fail_raises():
         yield
 
     with patch(
-        "app.services.audiobook_service.EngineManager.generate", side_effect=all_fail
+        "app.services.audiobook_service.EngineManager.narrate",
+        side_effect=narrating(all_fail),
     ):
         with pytest.raises(PageSegmentsFailed) as caught:
             await AudiobookService._generate_full_page(
@@ -935,8 +869,8 @@ async def test_tts_phase_flags_partial_segment_failure(monkeypatch):
         ),
         patch("app.services.audiobook_service.EngineManager.touch", return_value=None),
         patch(
-            "app.services.audiobook_service.EngineManager.generate",
-            side_effect=fail_page_2_partially,
+            "app.services.audiobook_service.EngineManager.narrate",
+            side_effect=narrating(fail_page_2_partially),
         ),
     ):
         await AudiobookService._phase_tts(bid, AudiobookStore.read_meta(bid))
@@ -964,8 +898,8 @@ async def test_phase_tts_ensures_model_loaded_each_page():
         patch("app.services.audiobook_service.EngineManager.ensure_loaded", ensure),
         patch("app.services.audiobook_service.EngineManager.touch", return_value=None),
         patch(
-            "app.services.audiobook_service.EngineManager.generate",
-            side_effect=_mock_generate_yielding,
+            "app.services.audiobook_service.EngineManager.narrate",
+            side_effect=narrating(_mock_generate_yielding),
         ),
     ):
         await AudiobookService._phase_tts(bid, meta)
@@ -1039,8 +973,8 @@ async def test_concat_logs_warning_when_created_at_unparseable(caplog):
         ),
         patch("app.services.audiobook_service.EngineManager.touch"),
         patch(
-            "app.services.audiobook_service.EngineManager.generate",
-            side_effect=_mock_generate_yielding,
+            "app.services.audiobook_service.EngineManager.narrate",
+            side_effect=narrating(_mock_generate_yielding),
         ),
     ):
         await AudiobookService._phase_tts(bid, AudiobookStore.read_meta(bid))
@@ -1096,8 +1030,8 @@ async def test_done_sse_payload_includes_failed_pages(monkeypatch):
         ),
         patch("app.services.audiobook_service.EngineManager.touch", return_value=None),
         patch(
-            "app.services.audiobook_service.EngineManager.generate",
-            side_effect=_mock_generate_always_fails,
+            "app.services.audiobook_service.EngineManager.narrate",
+            side_effect=narrating(_mock_generate_always_fails),
         ),
     ):
         q = AudiobookService.subscribe(bid)
@@ -3607,8 +3541,8 @@ async def test_markdown_source_full_pipeline_produces_speakable_transcript():
         ),
         patch("app.services.audiobook_service.EngineManager.touch", return_value=None),
         patch(
-            "app.services.audiobook_service.EngineManager.generate",
-            side_effect=_mock_generate_yielding,
+            "app.services.audiobook_service.EngineManager.narrate",
+            side_effect=narrating(_mock_generate_yielding),
         ),
     ):
         await _svc.AudiobookService._phase_extract(bid)

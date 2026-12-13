@@ -33,11 +33,14 @@ from app.services.voices import (
     voice_spec,
     voice_with_fallback,
 )
+from tests.speech_fakes import SPELLED_OUT, narrating
 
 client = TestClient(app)
 
 
 class FakeKokoro:
+    tokenizer = SPELLED_OUT
+
     def __init__(self, voices=("af_bella", "am_adam", "bf_emma", "ff_siwis")):
         self.voices = {
             voice: np.full((4, 1, 2), index + 1, dtype=np.float32)
@@ -48,7 +51,7 @@ class FakeKokoro:
     def get_voice_style(self, name):
         return self.voices[name]
 
-    def create(self, text, voice, speed, lang):
+    def create(self, text, voice, speed, lang, is_phonemes=False):
         self.calls.append((text, voice, speed, lang))
         return np.ones(240, dtype=np.float32), 24000
 
@@ -355,7 +358,7 @@ async def test_blend_with_missing_model_voice_falls_back_to_default(fake_model):
 @pytest.mark.asyncio
 async def test_lookahead_key_includes_blend_version(fake_model):
     blend = voice_blends.create("Mix", [("af_bella", 0.5), ("am_adam", 0.5)])
-    await EngineManager.prewarm_with_lookahead("Hello world.", blend.id, 1.0)
+    await EngineManager.prewarm("Hello world.", blend.id, 1.0)
     assert len(TTSEngine._lookahead_cache) == 1
     voice_blends.update(blend.id, "Mix", [("af_bella", 0.9), ("am_adam", 0.1)])
     async for _ in EngineManager.generate("Hello world.", blend.id, 1.0):
@@ -367,7 +370,7 @@ async def test_lookahead_key_includes_blend_version(fake_model):
 @pytest.mark.asyncio
 async def test_prewarmed_blend_is_served_from_cache(fake_model):
     blend = voice_blends.create("Mix", [("af_bella", 0.5), ("am_adam", 0.5)])
-    await EngineManager.prewarm_with_lookahead("Hello world.", blend.id, 1.0)
+    await EngineManager.prewarm("Hello world.", blend.id, 1.0)
     async for _ in EngineManager.generate("Hello world.", blend.id, 1.0):
         pass
     assert len(fake_model.calls) == 1
@@ -609,14 +612,12 @@ def test_prewarm_accepts_blend(_ensure):
     async def fake_prewarm(text, voice, speed, **kwargs):
         calls.append((voice, kwargs))
 
-    with patch.object(
-        EngineManager, "prewarm_with_lookahead", side_effect=fake_prewarm
-    ):
+    with patch.object(EngineManager, "prewarm", side_effect=fake_prewarm):
         response = client.post(
             "/prewarm", json={"text": "Hi.", "voice": created["id"], "speed": 1.0}
         )
     assert response.status_code == 200
-    assert calls == [(created["id"], {"pause_scale": 1.0})]
+    assert calls == [(created["id"], {"delivery": None})]
     missing = f"blend:{'2' * 8}-2222-4222-8222-{'2' * 12}"
     assert client.post("/prewarm", json={"voice": missing}).status_code == 422
 
@@ -693,8 +694,8 @@ async def _run_tts_phase(book_id):
         ),
         patch("app.services.audiobook_service.EngineManager.touch"),
         patch(
-            "app.services.audiobook_service.EngineManager.generate",
-            side_effect=fake_generate,
+            "app.services.audiobook_service.EngineManager.narrate",
+            side_effect=narrating(fake_generate),
         ),
         patch("app.services.audiobook_service.asyncio.sleep", new=AsyncMock()),
     ):

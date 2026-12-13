@@ -17,6 +17,7 @@ from app.services.audiobook_service import (
 )
 from app.services.audiobook_store import AudiobookStore
 from app.services.llm_providers import LLMCredential
+from tests.speech_fakes import narrating
 
 
 @pytest.fixture(autouse=True)
@@ -280,8 +281,8 @@ async def test_text_matching_old_blank_marker_pattern_is_narrated():
         ),
         patch("app.services.audiobook_service.EngineManager.touch", return_value=None),
         patch(
-            "app.services.audiobook_service.EngineManager.generate",
-            side_effect=real_tts,
+            "app.services.audiobook_service.EngineManager.narrate",
+            side_effect=narrating(real_tts),
         ),
         patch("app.services.audiobook_service.asyncio.sleep", new=AsyncMock()),
     ):
@@ -311,7 +312,7 @@ async def test_literal_dash_marker_still_produces_silence():
             new=AsyncMock(return_value=None),
         ),
         patch("app.services.audiobook_service.EngineManager.touch", return_value=None),
-        patch("app.services.audiobook_service.EngineManager.generate", generate),
+        patch("app.services.audiobook_service.EngineManager.narrate", generate),
     ):
         await AudiobookService._phase_tts(bid, meta)
 

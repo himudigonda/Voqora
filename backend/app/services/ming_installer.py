@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tarfile
+from collections.abc import Callable
 from pathlib import Path
 
 import httpx
@@ -200,6 +202,25 @@ class MingInstaller:
         )
 
     @classmethod
+    def wanted_runtime_revision(cls) -> str:
+        return hashlib.sha256(REQUIREMENTS_PATH.read_bytes()).hexdigest()[:16]
+
+    @classmethod
+    def runtime_revision(cls) -> str | None:
+        try:
+            marker = json.loads((cls.install_dir() / INSTALL_MARKER).read_text())
+        except (OSError, ValueError):
+            return None
+        return marker.get("runtime_revision")
+
+    @classmethod
+    def update_available(cls) -> bool:
+        return (
+            cls.is_installed()
+            and cls.runtime_revision() != cls.wanted_runtime_revision()
+        )
+
+    @classmethod
     def is_downloading(cls) -> bool:
         return cls._task is not None and not cls._task.done()
 
@@ -213,20 +234,24 @@ class MingInstaller:
             progress = min(cls._progress, MAX_REPORTED_PROGRESS)
         else:
             progress = 0.0
+        update_available = cls.update_available()
+        settled = installed and not update_available
         return {
             "installed": installed,
             "downloading": downloading,
             "progress": round(progress, 4),
-            "error": None if installed or downloading else cls._error,
+            "error": None if settled or downloading else cls._error,
+            "update_available": update_available,
         }
 
     @classmethod
     def start(cls) -> None:
-        if cls.is_installed() or cls.is_downloading():
+        if cls.is_downloading() or (cls.is_installed() and not cls.update_available()):
             return
         cls._error = None
         cls._progress = 0.0
-        cls._task = asyncio.get_running_loop().create_task(cls._run())
+        work = cls._update_runtime if cls.is_installed() else cls._install
+        cls._task = asyncio.get_running_loop().create_task(cls._run(work))
 
     @classmethod
     async def wait(cls) -> None:
@@ -259,9 +284,9 @@ class MingInstaller:
         return total
 
     @classmethod
-    async def _run(cls) -> None:
+    async def _run(cls, work: Callable[[], None]) -> None:
         loop = asyncio.get_running_loop()
-        install = loop.run_in_executor(None, cls._install)
+        install = loop.run_in_executor(None, work)
         while True:
             done, _ = await asyncio.wait({install}, timeout=PROGRESS_POLL_SECONDS)
             measured = await loop.run_in_executor(None, cls._measure_progress)
@@ -346,13 +371,21 @@ class MingInstaller:
             RUNTIME_FAILED_MESSAGE,
             UV_TIMEOUT_SECONDS,
         )
+        cls._install_requirements(uv, partial, environment)
+        shutil.rmtree(cache_dir, ignore_errors=True)
+        marker.touch()
+
+    @classmethod
+    def _install_requirements(
+        cls, uv: Path, root: Path, environment: dict[str, str]
+    ) -> None:
         cls._run_command(
             [
                 str(uv),
                 "pip",
                 "install",
                 "--python",
-                str(cls.runtime_python(partial)),
+                str(cls.runtime_python(root)),
                 "-r",
                 str(REQUIREMENTS_PATH),
             ],
@@ -360,8 +393,33 @@ class MingInstaller:
             RUNTIME_FAILED_MESSAGE,
             UV_TIMEOUT_SECONDS,
         )
-        shutil.rmtree(cache_dir, ignore_errors=True)
-        marker.touch()
+
+    @classmethod
+    def _update_runtime(cls) -> None:
+        root = cls.install_dir()
+        cache_dir = root / ".uv-cache"
+        try:
+            cls._install_requirements(
+                resolve_uv(), root, cls._uv_environment(root / "python", cache_dir)
+            )
+        finally:
+            shutil.rmtree(cache_dir, ignore_errors=True)
+        cls._write_marker(root)
+
+    @classmethod
+    def _write_marker(cls, root: Path) -> None:
+        marker = root / INSTALL_MARKER
+        partial = marker.with_suffix(".partial")
+        partial.write_text(
+            json.dumps(
+                {
+                    "code_revision": CODE_REVISION,
+                    "model_revision": MODEL_REVISION,
+                    "runtime_revision": cls.wanted_runtime_revision(),
+                }
+            )
+        )
+        os.replace(partial, marker)
 
     @classmethod
     def _install_code(cls, partial: Path) -> None:
@@ -475,11 +533,7 @@ class MingInstaller:
         except EngineInstallError:
             cls._return_to_partial(final, partial)
             raise
-        (final / INSTALL_MARKER).write_text(
-            json.dumps(
-                {"code_revision": CODE_REVISION, "model_revision": MODEL_REVISION}
-            )
-        )
+        cls._write_marker(final)
 
     @classmethod
     def _return_to_partial(cls, final: Path, partial: Path) -> None:

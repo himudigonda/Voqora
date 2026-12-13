@@ -48,9 +48,9 @@ from app.services.llm_cleaner import LLMCleaner
 from app.services.llm_providers import PROVIDERS, LLMCredential, api_key_problem
 from app.services.pdf_extractor import PDFExtractor
 from app.services.pronunciation import pronunciations
+from app.services.speech_segments import MAX_PAUSE_SCALE, MIN_PAUSE_SCALE
 from app.services.text_extractor import TextExtractor
 from app.services.transcript_export import with_word_timings
-from app.services.tts import MAX_PAUSE_SCALE, MIN_PAUSE_SCALE
 from app.services.url_guard import MAX_URL_CHARS
 from app.services.voices import resolve_voice
 from app.services.web_fetcher import WebFetcher, web_fetcher

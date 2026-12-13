@@ -13,12 +13,12 @@ from starlette.requests import ClientDisconnect
 from app.main import app
 from app.services.audio import AudioService
 from app.services.engine_manager import EngineManager
+from app.services.speech_pipeline import interactive_tts_lock
 from app.services.speech_stream import (
     SpeechStreamResponse,
     open_speech_samples,
     speakable_text,
 )
-from app.services.tts import interactive_tts_lock
 
 
 async def _generate(*_args, **_kwargs):

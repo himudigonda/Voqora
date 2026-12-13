@@ -142,7 +142,9 @@ PYINSTALLER_FLAGS=(
     --add-data 'kokoro-v1.0.onnx:.'
     --add-data 'voices-v1.0.bin:.'
     --add-binary "$UV_BINARY:."
-    --add-data 'app/engines/ming:app/engines/ming'
+    --add-data 'app/engines/ming/worker.py:app/engines/ming'
+    --add-data 'app/engines/ming/mlx_ming.py:app/engines/ming'
+    --add-data 'app/engines/ming/requirements.txt:app/engines/ming'
     --add-data 'app/services/ming_voices.json:app/services'
     --add-data "$ESPEAK_PATH:espeakng_loader"
     --collect-all 'phonemizer'

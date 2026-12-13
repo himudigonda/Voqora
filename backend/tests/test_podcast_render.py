@@ -8,7 +8,7 @@ import os
 import shutil
 import tempfile
 import wave
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import numpy as np
 import pytest
@@ -21,9 +21,12 @@ from app.services.audiobook_service import SAMPLE_RATE, AudiobookService
 from app.services.audiobook_store import AudiobookStore
 from app.services.import_limits import ImportLimitError
 from app.services.podcast_script import PODCAST_KIND, PodcastScript
+from app.services.tts import TTSEngine
 from app.services.voice_blends import VoiceBlendStore
+from tests.speech_fakes import narrating
 
 SPEECH_SECONDS = 0.5
+AVAILABLE_VOICES = {"af_bella", "am_adam", "bf_emma"}
 
 
 @pytest.fixture(autouse=True)
@@ -43,10 +46,7 @@ def isolated_audiobooks_dir(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def reset_audiobook_service(monkeypatch):
-    monkeypatch.setattr(
-        "app.services.audiobook_service._settings.AUDIOBOOK_TTS_SEGMENT_PACING_S", 0.0
-    )
+def reset_audiobook_service():
     AudiobookService._subscribers.clear()
     AudiobookService._cancel_flags.clear()
     AudiobookService._scheduled_book_ids.clear()
@@ -135,8 +135,8 @@ def _engine_patches(engine: FakeEngine):
         ),
         patch("app.services.audiobook_service.EngineManager.touch", return_value=None),
         patch(
-            "app.services.audiobook_service.EngineManager.generate",
-            side_effect=engine.generate,
+            "app.services.audiobook_service.EngineManager.narrate",
+            side_effect=narrating(engine.generate),
         ),
     )
 
@@ -279,9 +279,9 @@ async def test_render_speaks_a_blend_speaker_through_the_engine(blend_store):
     bid = podcast_library.create_item(_blend_script(blend.id), "Tides Explained")
     spoken: list[tuple[object, str]] = []
 
-    async def tts_generate(text, voice, speed, lang, failed_segments, **kwargs):
-        spoken.append((voice, lang))
-        yield np.full(int(SPEECH_SECONDS * SAMPLE_RATE), 0.1, dtype=np.float32)
+    async def render(segments, request, failed_segments):
+        spoken.append((request.voice, request.lang))
+        yield 0, np.full(int(SPEECH_SECONDS * SAMPLE_RATE), 0.1, dtype=np.float32)
 
     with (
         patch(
@@ -289,9 +289,8 @@ async def test_render_speaks_a_blend_speaker_through_the_engine(blend_store):
             new=AsyncMock(return_value=None),
         ),
         patch("app.services.audiobook_service.EngineManager.touch", return_value=None),
-        patch(
-            "app.services.engine_manager.TTSEngine.generate", side_effect=tts_generate
-        ),
+        patch.object(TTSEngine, "_model", MagicMock(voices=AVAILABLE_VOICES)),
+        patch.object(TTSEngine, "render", side_effect=render),
     ):
         await AudiobookService._run_pipeline(bid)
 

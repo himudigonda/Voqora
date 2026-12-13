@@ -14,7 +14,7 @@ import pytest
 
 from app.services.speech_normalizer import find_unspoken
 from app.services.speech_normalizer import normalize_for_speech as n
-from app.services.tts import TTSEngine
+from app.services.speech_segments import split_segments
 
 CURRENCY = [
     ("$1,253.50", "one thousand two hundred fifty-three dollars and fifty cents"),
@@ -309,7 +309,7 @@ def test_corpus_is_large_enough_to_guard_the_release():
 
 
 def _spoken_segments(text: str) -> list[str]:
-    return [n(s) for s in TTSEngine._split_segments(text, ramp=False)]
+    return [n(s) for s in split_segments(text, ramp=False)]
 
 
 @pytest.mark.parametrize(

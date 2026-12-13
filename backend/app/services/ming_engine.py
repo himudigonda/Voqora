@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import itertools
 import json
 import os
+import re
 import tempfile
-import time
 from collections.abc import AsyncGenerator
-from dataclasses import dataclass
+from contextlib import aclosing
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +19,7 @@ import soundfile as sf
 
 from app.core.config import settings
 from app.core.logging import get_logger
-from app.services.audio import AudioService, resample
+from app.services.audio import resample
 from app.services.child_processes import SECRET_ENVIRONMENT_KEYS
 from app.services.delivery import Delivery
 from app.services.engine_errors import EngineNotInstalledError, EngineWorkerError
@@ -45,9 +47,11 @@ from app.services.ming_voices import (
     is_plausible_design,
     ming_voices,
 )
-from app.services.pronunciation import EMPTY_RULES, PronunciationRules
-from app.services.tts import TTSEngine
-from app.services.voices import VoiceSpec, voice_spec
+from app.services.pronunciation import PronunciationRules
+from app.services.speech_engine import SpeechEngine
+from app.services.speech_pipeline import EngineCapabilities, SpeechRequest
+from app.services.speech_segments import split_segments
+from app.services.voices import VoiceSpec
 
 log = get_logger(__name__)
 
@@ -55,7 +59,10 @@ WORKER_PATH = Path(settings.RESOURCE_PATH) / "app" / "engines" / "ming" / "worke
 LOAD_TIMEOUT_SECONDS = 600.0
 REQUEST_TIMEOUT_SECONDS = 900.0
 STDERR_CHUNK_BYTES = 64 * 1024
-STDERR_LOG_CHARS = 1000
+ERROR_LOG_CHARS = 100
+WORKER_EXCEPTION_RE = re.compile(
+    rb"^(?:\w+\.)*(\w+(?:Error|Exception))\b", re.MULTILINE
+)
 PROTOCOL_LINE_LIMIT = 1024 * 1024
 MIN_SPEED = 0.5
 MAX_SPEED = 2.0
@@ -74,6 +81,7 @@ NEUTRAL_EMOTION = "neutral"
 RUNAWAY_FACTOR = 3.0
 RUNAWAY_MIN_SECONDS = 4.0
 RUNAWAY_FADE_SECONDS = 0.03
+RUNAWAY_MARGIN_SECONDS = 0.5
 
 
 @dataclass(frozen=True)
@@ -88,6 +96,32 @@ class TaskChoice:
 class Reference:
     wav_path: Path
     text: str
+
+
+@dataclass(frozen=True)
+class MingSegment:
+    text: str
+    language: str
+    reference: Reference
+    choice: TaskChoice
+    limit_seconds: float
+
+    def payload(
+        self, seed: int, reference_text: str | None, sample_rate: int
+    ) -> dict[str, Any]:
+        return {
+            "op": "synthesize",
+            "text": self.text,
+            "language": self.language if self.choice.sends_language else None,
+            "reference_wav": str(self.reference.wav_path),
+            "reference_text": reference_text,
+            "task": self.choice.task,
+            "controls": self.choice.controls,
+            "instruction": self.choice.instruction,
+            "seed": seed,
+            "sample_rate": sample_rate,
+            "max_seconds": self.limit_seconds + RUNAWAY_MARGIN_SECONDS,
+        }
 
 
 def clamp_speed(speed: float) -> float:
@@ -158,10 +192,11 @@ def runaway_limit_seconds(text: str, language: str) -> float:
     return max(RUNAWAY_MIN_SECONDS, RUNAWAY_FACTOR * expected_seconds(text, language))
 
 
-def truncate_runaway(audio: np.ndarray, limit_seconds: float) -> np.ndarray:
-    clipped = audio[: int(limit_seconds * SAMPLE_RATE)].copy()
-    fade = int(RUNAWAY_FADE_SECONDS * SAMPLE_RATE)
-    clipped[-fade:] *= np.linspace(1.0, 0.0, fade, dtype=np.float32)
+def truncate_runaway(audio: np.ndarray, samples: int) -> np.ndarray:
+    clipped = audio[:samples].copy()
+    fade = min(len(clipped), int(RUNAWAY_FADE_SECONDS * settings.AUDIO_SAMPLE_RATE))
+    if fade:
+        clipped[-fade:] *= np.linspace(1.0, 0.0, fade, dtype=np.float32)
     return clipped
 
 
@@ -189,38 +224,33 @@ def worker_environment() -> dict[str, str]:
     return environment
 
 
-class MingEngine:
+class MingEngine(SpeechEngine):
+    LOG_NAME = "ming"
+    LOAD_FAILED_MESSAGE = WORKER_FAILED_MESSAGE
+    CAPABILITIES = EngineCapabilities(streams=True)
+
     _process: asyncio.subprocess.Process | None = None
     _starting: asyncio.subprocess.Process | None = None
     _stderr_task: asyncio.Task | None = None
     _reapers: set[asyncio.Task] = set()
     _lock: asyncio.Lock = asyncio.Lock()
     _reference_lock: asyncio.Lock = asyncio.Lock()
-    _is_initializing: bool = False
-    _load_event: asyncio.Event = asyncio.Event()
+    _runtime_revision: str | None = None
     _request_ids = itertools.count(1)
     _unanswered: dict[int, str | None] = {}
-    _last_request_time: float = 0.0
-    _IDLE_TIMEOUT: float = 300.0
-    _active_generations: int = 0
-
-    @classmethod
-    def touch(cls) -> None:
-        cls._last_request_time = time.monotonic()
 
     @classmethod
     def is_loaded(cls) -> bool:
         return cls._process is not None and cls._process.returncode is None
 
     @classmethod
-    def is_busy(cls) -> bool:
-        return cls._is_initializing or cls._active_generations > 0
-
-    @classmethod
     def command(cls) -> list[str]:
         return [
             str(MingInstaller.runtime_python()),
             "-I",
+            # The app verifies its extracted files, so Python must not cache beside them.
+            "-X",
+            f"pycache_prefix={MingInstaller.install_dir() / 'pycache'}",
             str(WORKER_PATH),
             "--code",
             str(MingInstaller.code_dir()),
@@ -229,22 +259,18 @@ class MingEngine:
         ]
 
     @classmethod
+    async def load(cls) -> None:
+        await cls.initialize()
+
+    @classmethod
     async def ensure_loaded(cls) -> None:
-        if cls._is_initializing:
-            await cls._load_event.wait()
-            if not cls.is_loaded():
-                raise EngineWorkerError(WORKER_FAILED_MESSAGE)
-            return
-        if cls.is_loaded():
-            return
-        cls._is_initializing = True
-        cls._load_event.clear()
-        try:
-            log.info("ming.cold_start")
-            await cls.initialize()
-        finally:
-            cls._is_initializing = False
-            cls._load_event.set()
+        if (
+            cls.is_loaded()
+            and not cls.is_busy()
+            and cls._runtime_revision != MingInstaller.runtime_revision()
+        ):
+            cls.unload()
+        await super().ensure_loaded()
 
     @classmethod
     async def initialize(cls) -> None:
@@ -286,6 +312,7 @@ class MingEngine:
             raise EngineWorkerError(WORKER_FAILED_MESSAGE)
         cls._starting = None
         cls._process = process
+        cls._runtime_revision = MingInstaller.runtime_revision()
         cls.touch()
         log.info("ming.ready")
 
@@ -307,14 +334,12 @@ class MingEngine:
             chunk = await stream.read(STDERR_CHUNK_BYTES)
             if not chunk:
                 return
-            log.warning(
-                "ming.worker_output",
-                extra={
-                    "output": chunk.decode("utf-8", errors="replace")[
-                        -STDERR_LOG_CHARS:
-                    ].replace(os.path.expanduser("~"), "~")
-                },
-            )
+            errors = WORKER_EXCEPTION_RE.findall(chunk)
+            if errors:
+                log.warning(
+                    "ming.worker_exception",
+                    extra={"error_types": [name.decode() for name in errors]},
+                )
 
     @classmethod
     def unload(cls) -> None:
@@ -322,6 +347,7 @@ class MingEngine:
         cls._process = None
         cls._starting = None
         drain, cls._stderr_task = cls._stderr_task, None
+        cls._lookahead_cache.clear()
         abandoned = [path for path in cls._unanswered.values() if path]
         cls._unanswered.clear()
         for path in abandoned:
@@ -352,20 +378,10 @@ class MingEngine:
             await asyncio.gather(*cls._reapers, return_exceptions=True)
 
     @classmethod
-    async def idle_watcher(cls) -> None:
-        while True:
-            await asyncio.sleep(60)
-            if not cls.is_loaded() or cls.is_busy():
-                continue
-            if cls._last_request_time == 0:
-                continue
-            if time.monotonic() - cls._last_request_time > cls._IDLE_TIMEOUT:
-                cls.unload()
-
-    @classmethod
-    async def _read_reply(
+    async def _read_replies(
         cls, process: asyncio.subprocess.Process, request_id: int
-    ) -> dict[str, Any]:
+    ) -> AsyncGenerator[dict[str, Any], None]:
+        """Yield this request's messages, ending with its final reply."""
         loop = asyncio.get_running_loop()
         deadline = loop.time() + REQUEST_TIMEOUT_SECONDS
         while True:
@@ -376,17 +392,31 @@ class MingEngine:
                 raise EOFError("worker closed its output")
             reply = json.loads(line)
             reply_id = reply["id"]
-            if reply_id == request_id:
-                cls._unanswered.pop(request_id, None)
-                return reply
             if reply_id not in cls._unanswered:
                 raise ValueError("worker replied to a request nobody sent")
-            abandoned_output = cls._unanswered.pop(reply_id)
-            if abandoned_output is not None:
-                Path(abandoned_output).unlink(missing_ok=True)
+            finished = "chunk" not in reply
+            if reply_id == request_id:
+                if finished:
+                    cls._unanswered.pop(request_id)
+                yield reply
+                if finished:
+                    return
+            elif finished:
+                abandoned_output = cls._unanswered.pop(reply_id)
+                if abandoned_output is not None:
+                    Path(abandoned_output).unlink(missing_ok=True)
 
     @classmethod
-    async def _request(cls, payload: dict[str, Any]) -> dict[str, Any]:
+    def _abandon(cls, process: asyncio.subprocess.Process, request_id: int) -> None:
+        if request_id in cls._unanswered and process.stdin is not None:
+            process.stdin.write(
+                json.dumps({"op": "cancel", "id": request_id}).encode() + b"\n"
+            )
+
+    @classmethod
+    async def _exchange(
+        cls, payload: dict[str, Any]
+    ) -> AsyncGenerator[dict[str, Any], None]:
         async with cls._lock:
             process = cls._process
             if (
@@ -406,8 +436,15 @@ class MingEngine:
                 process.stdin.write(line_out)
                 cls._unanswered[request_id] = payload.get("out_path")
                 await process.stdin.drain()
-                reply = await cls._read_reply(process, request_id)
-            except asyncio.CancelledError:
+                async with aclosing(cls._read_replies(process, request_id)) as replies:
+                    async for reply in replies:
+                        if reply.get("ok") is False:
+                            break
+                        yield reply
+                    else:
+                        return
+            except (asyncio.CancelledError, GeneratorExit):
+                cls._abandon(process, request_id)
                 raise
             except Exception:
                 log.error(
@@ -418,20 +455,25 @@ class MingEngine:
                 if cls._process is process:
                     cls.unload()
                 raise EngineWorkerError(WORKER_FAILED_MESSAGE) from None
-            if not reply.get("ok"):
-                log.warning(
-                    "ming.request_error",
-                    extra={
-                        "failure_code": "ming_request_failed",
-                        "op": payload["op"],
-                        "worker_error": str(reply.get("error"))[:STDERR_LOG_CHARS],
-                    },
-                )
-                raise EngineWorkerError(WORKER_FAILED_MESSAGE)
-            return reply
+            log.warning(
+                "ming.request_error",
+                extra={
+                    "failure_code": "ming_request_failed",
+                    "op": payload["op"],
+                    "worker_error": str(reply.get("error"))[:ERROR_LOG_CHARS],
+                },
+            )
+            raise EngineWorkerError(WORKER_FAILED_MESSAGE)
 
     @classmethod
-    async def _render(cls, payload: dict[str, Any]) -> np.ndarray:
+    async def _request(cls, payload: dict[str, Any]) -> dict[str, Any]:
+        async with aclosing(cls._exchange(payload)) as replies:
+            return [reply async for reply in replies][-1]
+
+    @classmethod
+    async def _render(
+        cls, payload: dict[str, Any], sample_rate: int = SAMPLE_RATE
+    ) -> np.ndarray:
         descriptor, out_path = tempfile.mkstemp(prefix="ming-", suffix=".f32")
         os.close(descriptor)
         try:
@@ -441,7 +483,18 @@ class MingEngine:
             Path(out_path).unlink(missing_ok=True)
         if audio.size == 0:
             raise EngineWorkerError(WORKER_FAILED_MESSAGE)
-        return resample(audio, int(reply.get("sample_rate", SAMPLE_RATE)), SAMPLE_RATE)
+        return resample(audio, int(reply.get("sample_rate", SAMPLE_RATE)), sample_rate)
+
+    @classmethod
+    async def _stream(cls, payload: dict[str, Any]) -> AsyncGenerator[np.ndarray, None]:
+        heard = False
+        async with aclosing(cls._exchange({**payload, "stream": True})) as replies:
+            async for reply in replies:
+                if "chunk" in reply:
+                    heard = True
+                    yield np.frombuffer(base64.b64decode(reply["chunk"]), dtype="<f4")
+        if not heard:
+            raise EngineWorkerError(WORKER_FAILED_MESSAGE)
 
     @classmethod
     def _builtin_reference_paths(cls, ip: str) -> tuple[Path, Path]:
@@ -487,50 +540,80 @@ class MingEngine:
         return Reference(wav_path, custom.transcript)
 
     @classmethod
-    async def _synthesize(
-        cls,
-        text: str,
-        spec: VoiceSpec,
-        lang: str | None,
-        speed: float,
-        delivery: Delivery | None,
-    ) -> np.ndarray:
-        await cls.ensure_loaded()
-        reference = await cls.reference_for(spec)
-        choice = select_task(delivery, speed)
-        language = ming_language(lang) or spec.lang
-        limit_seconds = runaway_limit_seconds(text, language)
-        attempts = (
-            (REFERENCE_SEED, reference.text if choice.task == TASK_TTS else None),
-            (REFERENCE_SEED + 1, reference.text),
+    def resolve(cls, request: SpeechRequest, text: str) -> SpeechRequest:
+        return replace(
+            request,
+            speed=clamp_speed(request.speed),
+            lang=ming_language(request.lang or None) or request.voice.lang,
         )
-        for seed, reference_text in attempts:
+
+    @classmethod
+    def segments(cls, text: str, request: SpeechRequest) -> list[str]:
+        streamed = select_task(request.delivery, request.speed).task == TASK_TTS
+        return split_segments(text, ramp=not streamed, lang=request.lang)
+
+    @classmethod
+    async def prepare(cls, segment: str, request: SpeechRequest) -> MingSegment | None:
+        spoken = speakable_keeping_tags(request.rules, segment)
+        if spoken is None:
+            return None
+        await cls.ensure_loaded()
+        return MingSegment(
+            text=spoken,
+            language=request.lang,
+            reference=await cls.reference_for(request.voice),
+            choice=select_task(request.delivery, request.speed),
+            limit_seconds=runaway_limit_seconds(spoken, request.lang),
+        )
+
+    @classmethod
+    async def synthesize(
+        cls, prepared: MingSegment, request: SpeechRequest
+    ) -> AsyncGenerator[np.ndarray, None]:
+        if not request.interactive or prepared.choice.task != TASK_TTS:
+            yield await cls._synthesize_whole(prepared)
+            return
+        payload = prepared.payload(
+            REFERENCE_SEED, prepared.reference.text, settings.AUDIO_SAMPLE_RATE
+        )
+        remaining = int(prepared.limit_seconds * settings.AUDIO_SAMPLE_RATE)
+        async with aclosing(cls._stream(payload)) as chunks:
+            async for samples in chunks:
+                if samples.size > remaining:
+                    cls._log_runaway(prepared, REFERENCE_SEED)
+                    yield truncate_runaway(samples, remaining)
+                    return
+                remaining -= samples.size
+                yield samples
+
+    @classmethod
+    async def _synthesize_whole(cls, prepared: MingSegment) -> np.ndarray:
+        rate = settings.AUDIO_SAMPLE_RATE
+        limit = int(prepared.limit_seconds * rate)
+        text = prepared.reference.text
+        for seed, reference_text in (
+            (REFERENCE_SEED, text if prepared.choice.task == TASK_TTS else None),
+            (REFERENCE_SEED + 1, text),
+        ):
             audio = await cls._render(
-                {
-                    "op": "synthesize",
-                    "text": text,
-                    "language": language if choice.sends_language else None,
-                    "reference_wav": str(reference.wav_path),
-                    "reference_text": reference_text,
-                    "task": choice.task,
-                    "controls": choice.controls,
-                    "instruction": choice.instruction,
-                    "seed": seed,
-                }
+                prepared.payload(seed, reference_text, rate), sample_rate=rate
             )
-            if audio.size / SAMPLE_RATE <= limit_seconds:
+            if audio.size <= limit:
                 return audio
-            log.warning(
-                "ming.runaway_segment",
-                extra={
-                    "failure_code": "ming_runaway_segment",
-                    "task": choice.task,
-                    "seed": seed,
-                    "seconds": round(audio.size / SAMPLE_RATE, 1),
-                    "limit_seconds": round(limit_seconds, 1),
-                },
-            )
-        return truncate_runaway(audio, limit_seconds)
+            cls._log_runaway(prepared, seed)
+        return truncate_runaway(audio, limit)
+
+    @classmethod
+    def _log_runaway(cls, prepared: MingSegment, seed: int) -> None:
+        log.warning(
+            "ming.runaway_segment",
+            extra={
+                "failure_code": "ming_runaway_segment",
+                "task": prepared.choice.task,
+                "seed": seed,
+                "limit_seconds": round(prepared.limit_seconds, 1),
+            },
+        )
 
     @classmethod
     def cached_builtin_reference(cls, voice_id: str) -> Reference | None:
@@ -584,56 +667,12 @@ class MingEngine:
             cls._active_generations -= 1
 
     @classmethod
-    async def generate(
-        cls,
-        text: str,
-        voice: str | VoiceSpec,
-        speed: float,
-        lang: str | None = None,
-        failed_segments: list[str] | None = None,
-        *,
-        pause_scale: float = 1.0,
-        pronunciation: PronunciationRules | None = None,
-        delivery: Delivery | None = None,
-    ) -> AsyncGenerator[np.ndarray, None]:
-        await cls.ensure_loaded()
-
-        segments = TTSEngine._split_segments(text)
-        if not segments:
-            return
-
-        spec = voice_spec(voice)
-        effective_speed = clamp_speed(speed)
-        rules = pronunciation or EMPTY_RULES
-
+    async def warm_voice(cls, spec: VoiceSpec) -> None:
         cls._active_generations += 1
         try:
-            for segment in segments:
-                cls.touch()
-                stripped = segment.strip()
-                spoken = speakable_keeping_tags(rules, stripped)
-                if spoken is None:
-                    continue
-                try:
-                    audio = await cls._synthesize(
-                        spoken, spec, lang, effective_speed, delivery
-                    )
-                except Exception as error:
-                    log.warning(
-                        "ming.segment_error",
-                        extra={
-                            "segment_chars": len(segment),
-                            "error_type": type(error).__name__,
-                        },
-                        exc_info=True,
-                    )
-                    if failed_segments is not None:
-                        failed_segments.append(stripped)
-                    continue
-                audio = resample(audio, SAMPLE_RATE, settings.AUDIO_SAMPLE_RATE)
-                silence = AudioService.get_silence(
-                    TTSEngine._pause_seconds(stripped, effective_speed, pause_scale)
-                )
-                yield np.concatenate([audio, silence])
+            reference = await cls.reference_for(spec)
+            await cls._request(
+                {"op": "prepare", "reference_wav": str(reference.wav_path)}
+            )
         finally:
             cls._active_generations -= 1

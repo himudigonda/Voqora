@@ -10,7 +10,6 @@ from __future__ import annotations
 import asyncio
 from unittest.mock import MagicMock
 
-import numpy as np
 import pytest
 
 from app.services.engine_manager import (
@@ -18,7 +17,9 @@ from app.services.engine_manager import (
     KOKORO_VOICES,
     EngineManager,
 )
+from app.services.speech_pipeline import SpeechRequest
 from app.services.tts import TTSEngine
+from app.services.voices import voice_spec
 
 
 @pytest.fixture(autouse=True)
@@ -135,30 +136,19 @@ def test_state_exposes_language_catalog():
     assert len(state["voice_catalog"]) == len(state["voices"]) == 28
 
 
-@pytest.mark.asyncio
-async def test_generate_derives_language_from_voice(monkeypatch):
-    seen = []
-
-    async def fake_generate(text, voice, speed, lang, failed_segments=None, **_):
-        seen.append(lang)
-        yield np.zeros(1, dtype=np.float32)
-
-    monkeypatch.setattr(TTSEngine, "generate", fake_generate)
-    for voice in ("ff_siwis", "hf_alpha", "zf_xiaoxiao", "bm_george"):
-        async for _ in EngineManager.generate("x", voice, 1.0):
-            pass
-    async for _ in EngineManager.generate("x", "ff_siwis", 1.0, "en-us"):
-        pass
-    assert seen == ["fr-fr", "hi", "cmn", "en-gb", "en-us"]
-
-
-@pytest.mark.asyncio
-async def test_prewarm_uses_voice_language(monkeypatch):
-    calls = []
-
-    async def fake_prewarm(text, voice, speed, lang="en-us", **_options):
-        calls.append(lang)
-
-    monkeypatch.setattr(TTSEngine, "prewarm_with_lookahead", fake_prewarm)
-    await EngineManager.prewarm_with_lookahead("Hola", "ef_dora", 1.0)
-    assert calls == ["es"]
+@pytest.mark.parametrize(
+    ("voice", "requested", "spoken"),
+    [
+        ("ff_siwis", "", "fr-fr"),
+        ("hf_alpha", "", "hi"),
+        ("zf_xiaoxiao", "", "cmn"),
+        ("bm_george", "", "en-gb"),
+        ("ff_siwis", "en-us", "en-us"),
+    ],
+)
+def test_kokoro_speaks_the_voices_language_unless_told_otherwise(
+    voice, requested, spoken
+):
+    TTSEngine._model = MagicMock(voices={voice: object()})
+    request = SpeechRequest(voice=voice_spec(voice), speed=1.0, lang=requested)
+    assert TTSEngine.resolve(request, "x").lang == spoken

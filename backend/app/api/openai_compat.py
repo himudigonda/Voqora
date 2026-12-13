@@ -31,13 +31,13 @@ from app.services.speech_relay import (
     client_name,
     speech_relay,
 )
+from app.services.speech_segments import MAX_PAUSE_SCALE, MIN_PAUSE_SCALE
 from app.services.speech_stream import (
     MAX_SPEECH_CHARS,
     clamp_engine_speed,
     open_speech_samples,
     speakable_text,
 )
-from app.services.tts import MAX_PAUSE_SCALE, MIN_PAUSE_SCALE
 
 router = APIRouter()
 log = get_logger("voqora.local_api")

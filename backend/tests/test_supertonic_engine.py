@@ -12,13 +12,14 @@ from supertonic import config as package_config
 from supertonic_fakes import FakeSupertonic, mark_installed
 
 from app.main import app
+from app.services import speech_engine, supertonic_engine
 from app.services import supertonic_catalog as catalog
-from app.services import supertonic_engine
 from app.services.engine_errors import EngineNotInstalledError, EngineWorkerError
 from app.services.pronunciation import pronunciations
+from app.services.speech_pipeline import SpeechRequest
+from app.services.speech_segments import segment_pause_seconds
 from app.services.supertonic_engine import SupertonicEngine, clamp_speed, resample
 from app.services.supertonic_installer import SupertonicInstaller
-from app.services.tts import segment_pause_seconds
 from app.services.voices import (
     VoiceSpec,
     is_known_voice,
@@ -170,7 +171,8 @@ async def test_generate_detects_the_language_when_none_is_given(engine):
     await collect(text="The cat and the dog went to the park.")
     await collect(text="안녕하세요 여러분 반갑습니다.")
     await collect(text="Le chat et le chien vont au parc.")
-    assert [call["lang"] for call in engine.calls] == ["en", "ko", "na"]
+    spoken = [call["lang"] for call in engine.calls]
+    assert list(dict.fromkeys(spoken)) == ["en", "ko", "na"]
 
 
 @pytest.mark.asyncio
@@ -309,15 +311,20 @@ async def test_generate_reports_failed_segments_and_continues(engine):
 
 
 @pytest.mark.asyncio
-async def test_generate_requires_a_loaded_model():
+async def test_generate_requires_an_installed_model():
     SupertonicEngine.unload()
-    with pytest.raises(RuntimeError):
+    with pytest.raises(EngineNotInstalledError):
         await collect()
 
 
-def test_native_rate_is_resampled_to_the_pipeline_rate(engine):
-    out = SupertonicEngine._synthesize(engine, "Hello.", "supertonic:M1", 1.0, "en")
-    assert len(out) == pytest.approx(2400, abs=2)
+@pytest.mark.asyncio
+async def test_native_rate_is_resampled_to_the_pipeline_rate(engine):
+    request = SupertonicEngine.resolve(
+        SpeechRequest(voice=voice_spec("supertonic:M1"), speed=1.0), "Hello."
+    )
+    prepared = await SupertonicEngine.prepare("Hello.", request)
+    parts = [part async for part in SupertonicEngine.synthesize(prepared, request)]
+    assert [len(part) for part in parts] == [pytest.approx(2400, abs=2)]
 
 
 def test_voice_styles_are_cached(engine):
@@ -376,9 +383,9 @@ async def test_idle_watcher_unloads_after_the_idle_timeout(engine, monkeypatch):
         if len(sleeps) > 1:
             raise asyncio.CancelledError
 
-    monkeypatch.setattr(supertonic_engine.asyncio, "sleep", fast_sleep)
+    monkeypatch.setattr(speech_engine.asyncio, "sleep", fast_sleep)
     monkeypatch.setattr(
-        supertonic_engine.time,
+        speech_engine.time,
         "monotonic",
         lambda: 1.0 + SupertonicEngine._IDLE_TIMEOUT + 1,
     )

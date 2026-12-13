@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import numpy as np
 import pytest
@@ -11,13 +11,14 @@ from app.api.public_app import create_public_app
 from app.main import app
 from app.services.audiobook_store import AudiobookStore
 from app.services.engine_errors import EngineNotInstalledError
-from app.services.engine_manager import EngineManager
+from app.services.engine_manager import ENGINES, EngineManager
 from app.services.pronunciation import pronunciations
 from app.services.public_voices import require_voice, voice_list
 from app.services.speech_stream import open_speech_samples
 from app.services.supertonic_engine import SupertonicEngine
 from app.services.supertonic_installer import SupertonicInstaller
 from app.services.tts import TTSEngine
+from tests.speech_fakes import kokoro_mock, narrating
 
 client = TestClient(app)
 SUPERTONIC_VOICE = "supertonic:M1"
@@ -67,7 +68,7 @@ async def test_generate_dispatches_by_voice_engine():
         await drain("af_bella")
         await drain(SUPERTONIC_VOICE)
     assert [tag for tag, _, _ in calls] == ["kokoro", "supertonic"]
-    assert calls[0][1][3] == "en-us"
+    assert calls[0][1][1].lang == "en-us"
     assert calls[1][1][1].id == SUPERTONIC_VOICE
 
 
@@ -78,7 +79,11 @@ async def test_audiobook_page_language_is_detected_once_for_supertonic_voices():
     calls: list = []
     page = "The cat sat on the mat and the dog was in the yard. Bonjour."
     with (
-        patch.object(EngineManager, "generate", side_effect=stream("manager", calls)),
+        patch.object(
+            EngineManager,
+            "narrate",
+            side_effect=narrating(stream("manager", calls)),
+        ),
         patch("app.services.audiobook_service.asyncio.sleep", new=AsyncMock()),
     ):
         await AudiobookService._generate_full_page("book", page, SUPERTONIC_VOICE, 1.0)
@@ -134,11 +139,13 @@ async def test_ensure_loaded_refuses_an_uninstalled_engine():
 
 
 @pytest.mark.asyncio
-async def test_prewarm_skips_the_kokoro_cache_for_supertonic_voices():
-    with patch.object(TTSEngine, "prewarm_with_lookahead", new=AsyncMock()) as warm:
-        await EngineManager.prewarm_with_lookahead("Hello.", SUPERTONIC_VOICE, 1.0)
-        await EngineManager.prewarm_with_lookahead("Hello.", "af_bella", 1.0)
-    warm.assert_awaited_once()
+@pytest.mark.parametrize("engine", ENGINES)
+async def test_prewarm_reaches_the_voices_own_engine(engine):
+    voice = EngineManager.default_voice(engine)
+    with patch.object(ENGINES[engine], "prewarm", new=AsyncMock()) as warm:
+        await EngineManager.prewarm("Hello.", voice, 1.5)
+    text, request = warm.await_args.args
+    assert (text, request.voice.id, request.speed) == ("Hello.", voice, 1.5)
 
 
 @pytest.mark.asyncio
@@ -158,7 +165,7 @@ async def test_prewarm_loads_the_voices_engine_and_ignores_missing_ones(installe
 async def test_open_speech_samples_checks_installation_before_taking_the_lock():
     with pytest.raises(EngineNotInstalledError):
         await open_speech_samples("hi", SUPERTONIC_VOICE, 1.0)
-    from app.services.tts import interactive_tts_lock
+    from app.services.speech_pipeline import interactive_tts_lock
 
     assert not interactive_tts_lock.locked()
 
@@ -242,15 +249,12 @@ def test_book_scoped_speak_applies_the_books_rules():
         whole_word=True,
         scope=book_id,
     )
-    model = MagicMock()
-    model.create.return_value = (np.zeros(240, dtype=np.float32), 24000)
-    from concurrent.futures import ThreadPoolExecutor
+    model = kokoro_mock(240)
+    model.voices = {"af_bella": object()}
 
     with (
         patch.object(TTSEngine, "_model", model),
-        patch.object(TTSEngine, "_executor", ThreadPoolExecutor(max_workers=1)),
         patch.object(TTSEngine, "ensure_loaded", new=AsyncMock()),
-        patch.object(TTSEngine, "_has_voices", return_value=True),
     ):
         b"".join(
             client.post(

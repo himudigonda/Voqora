@@ -17,6 +17,7 @@ from app.services.engine_errors import EngineNotInstalledError
 from app.services.engine_manager import EngineManager
 from app.services.ming_engine import MingEngine
 from app.services.tts import TTSEngine
+from tests.speech_fakes import narrating
 
 client = TestClient(app)
 MING_VOICE = "ming:US_James"
@@ -64,7 +65,7 @@ async def test_generate_dispatches_ming_voices_to_the_ming_engine():
     assert [tag for tag, _, _ in calls] == ["kokoro", "ming"]
     assert calls[1][1][1].id == MING_VOICE
     assert calls[1][2]["delivery"] == Delivery(emotion="sad")
-    assert "delivery" not in calls[0][2]
+    assert calls[0][2]["delivery"] is None
 
 
 @pytest.mark.asyncio
@@ -86,20 +87,22 @@ async def test_ensure_loaded_refuses_ming_when_not_installed():
 
 
 @pytest.mark.asyncio
-async def test_prewarm_skips_ming_voices(installed):
-    with patch.object(TTSEngine, "prewarm_with_lookahead", new=AsyncMock()) as warm:
-        await EngineManager.prewarm_with_lookahead("Hello.", MING_VOICE, 1.0)
-    warm.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_prewarm_never_loads_the_ming_worker(installed):
+async def test_prewarm_prepares_the_ming_voice_and_its_opening(installed):
     from app.api.tts import PrewarmRequest, _do_prewarm
 
-    request = PrewarmRequest(text="Hello.", voice=MING_VOICE, speed=1.0)
-    with patch.object(EngineManager, "ensure_loaded", new=AsyncMock()) as loaded:
+    request = PrewarmRequest(
+        text="Hello.", voice=MING_VOICE, speed=1.0, delivery={"emotion": "happy"}
+    )
+    with (
+        patch.object(MingEngine, "ensure_loaded", new=AsyncMock()) as loaded,
+        patch.object(MingEngine, "warm_voice", new=AsyncMock()) as warmed,
+        patch.object(MingEngine, "prewarm", new=AsyncMock()) as opening,
+    ):
         await _do_prewarm(request)
-    loaded.assert_not_awaited()
+    loaded.assert_awaited_once()
+    assert warmed.await_args.args[0].id == MING_VOICE
+    assert opening.await_args.args[0] == "Hello."
+    assert opening.await_args.args[1].delivery == Delivery(emotion="happy")
 
 
 def test_speak_with_a_ming_voice_conflicts_when_not_installed():
@@ -196,7 +199,7 @@ async def test_the_audiobook_pipeline_hands_the_books_delivery_to_the_engine(ins
         yield np.zeros(240, dtype=np.float32)
 
     with (
-        patch.object(EngineManager, "generate", side_effect=fake_generate),
+        patch.object(EngineManager, "narrate", side_effect=narrating(fake_generate)),
         patch("app.services.audiobook_service.asyncio.sleep", new=AsyncMock()),
     ):
         await AudiobookService._generate_full_page(
@@ -237,8 +240,8 @@ async def test_the_tts_phase_reads_the_delivery_saved_with_the_book(installed):
         ),
         patch("app.services.audiobook_service.EngineManager.touch"),
         patch(
-            "app.services.audiobook_service.EngineManager.generate",
-            side_effect=fake_generate,
+            "app.services.audiobook_service.EngineManager.narrate",
+            side_effect=narrating(fake_generate),
         ),
         patch("app.services.audiobook_service.asyncio.sleep", new=AsyncMock()),
     ):

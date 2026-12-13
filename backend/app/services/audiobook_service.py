@@ -27,6 +27,7 @@ import struct
 import time
 import uuid
 import wave
+from contextlib import aclosing
 from typing import Any
 
 import numpy as np
@@ -47,16 +48,16 @@ from app.services.llm_providers import (
     LLMRateLimitError,
 )
 from app.services.pdf_extractor import PDFExtractor, strip_layout_noise
+from app.services.speech_pipeline import interactive_tts_lock
+from app.services.speech_segments import (
+    MAX_PAUSE_SCALE,
+    MIN_PAUSE_SCALE,
+    segment_pause_seconds,
+)
 from app.services.text_extractor import TextExtractor
 from app.services.text_normalizer import (
     has_residual_markup,
     strip_markdown_for_narration,
-)
-from app.services.tts import (
-    MAX_PAUSE_SCALE,
-    MIN_PAUSE_SCALE,
-    interactive_tts_lock,
-    segment_pause_seconds,
 )
 from app.services.voices import VoiceSpec, voice_with_fallback
 
@@ -1620,51 +1621,51 @@ class AudiobookService:
     ) -> tuple[np.ndarray, list[dict[str, Any]]]:
         """Synthesize a page into one float32 array plus per-sentence timings.
 
-        Paced with a short yield between segments (AUDIOBOOK_TTS_SEGMENT_PACING_S)
-        so audiobook synthesis doesn't monopolize the CPU — applies to every
-        audiobook TTS pass (foreground or auto-resumed alike; the backend has
-        no signal to tell them apart). This is the only caller of
-        EngineManager.generate used by the audiobook pipeline — interactive
-        /speak (app/api/tts.py) calls it directly and is unaffected. See
-        jira-cpu-ram-optimization.md.
+        Segments render in parallel at the engine's offline width, and no new
+        one starts while interactive speech is active.
 
         `book_id` is checked for cancellation between segments — not just at
         the page boundary in `_phase_tts`'s loop — so a mid-page cancel
         responds within roughly one segment's synthesis time instead of
         waiting for the whole (possibly multi-segment) page to finish.
         """
-        chunks: list[np.ndarray] = []
-        timings: list[tuple[int, str, int, int, bool]] = []
+        plan = [
+            (paragraph, segment, index == len(segments) - 1)
+            for paragraph, unit in _speech_units(text)
+            for segments in [EngineManager.split_segments(unit)]
+            for index, segment in enumerate(segments)
+        ]
+        chunks: list[list[np.ndarray]] = [[] for _ in plan]
         failed_segments: list[str] = []
+        async with aclosing(
+            EngineManager.narrate(
+                [segment for _, segment, _ in plan],
+                voice,
+                speed,
+                EngineManager.detected_language(voice, text),
+                failed_segments,
+                pause_scale=pause_scale,
+                book_id=book_id,
+                delivery=delivery,
+            )
+        ) as narration:
+            async for index, samples in narration:
+                cls._check_cancel(book_id)
+                chunks[index].append(samples)
+        timings: list[tuple[int, str, int, int, bool]] = []
         cursor = 0
-        language = EngineManager.detected_language(voice, text)
-        for paragraph, unit in _speech_units(text):
-            segments = EngineManager.split_segments(unit)
-            for index, segment in enumerate(segments):
-                start = cursor
-                extras = {} if delivery is None else {"delivery": delivery}
-                async for chunk in EngineManager.generate(
-                    segment,
-                    voice,
-                    speed,
-                    language,
-                    failed_segments=failed_segments,
-                    pause_scale=pause_scale,
-                    book_id=book_id,
-                    **extras,
-                ):
-                    cls._check_cancel(book_id)
-                    chunks.append(chunk)
-                    cursor += len(chunk)
-                    await asyncio.sleep(_settings.AUDIOBOOK_TTS_SEGMENT_PACING_S)
-                timings.append(
-                    (paragraph, segment, start, cursor, index == len(segments) - 1)
-                )
+        for (paragraph, segment, ends_unit), parts in zip(plan, chunks, strict=True):
+            start = cursor
+            cursor += sum(len(part) for part in parts)
+            timings.append((paragraph, segment, start, cursor, ends_unit))
         if failed_segments:
             raise PageSegmentsFailed(failed_segments)
-        if not chunks:
+        if not cursor:
             return np.zeros(int(0.3 * SAMPLE_RATE), dtype=np.float32), []
-        return np.concatenate(chunks), _sentence_lines(timings)
+        return (
+            np.concatenate([part for parts in chunks for part in parts]),
+            _sentence_lines(timings),
+        )
 
     @classmethod
     def _enforce_narration_limits(cls, produced_bytes: int) -> None:

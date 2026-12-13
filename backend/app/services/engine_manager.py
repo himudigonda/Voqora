@@ -1,10 +1,11 @@
 """EngineManager — TTS dispatch layer.
 
-Single point of dispatch for inference. Routes each request to Kokoro,
-Supertonic or Ming by engine id, so endpoints never import an engine directly.
+Single point of dispatch for inference. Routes each request to its engine
+through one table, so endpoints never import an engine directly.
 """
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Sequence
+from contextlib import aclosing
 
 import numpy as np
 
@@ -27,6 +28,9 @@ from app.services.ming_engine import MingEngine
 from app.services.ming_installer import MingInstaller
 from app.services.ming_voices import ming_voices
 from app.services.pronunciation import pronunciations
+from app.services.speech_engine import SpeechEngine
+from app.services.speech_pipeline import SpeechRequest
+from app.services.speech_segments import split_segments
 from app.services.supertonic_engine import SupertonicEngine
 from app.services.supertonic_installer import SupertonicInstaller
 from app.services.tts import TTSEngine
@@ -36,7 +40,13 @@ from app.services.voices import VoiceSpec, voice_spec
 
 SUPERTONIC = catalog.ENGINE_ID
 MING = ming_catalog.ENGINE_ID
-ENGINE_IDS = (KOKORO, SUPERTONIC, MING)
+ENGINES: dict[str, type[SpeechEngine]] = {
+    KOKORO: TTSEngine,
+    SUPERTONIC: SupertonicEngine,
+    MING: MingEngine,
+}
+INSTALLERS = {SUPERTONIC: SupertonicInstaller, MING: MingInstaller}
+ENGINE_IDS = tuple(ENGINES)
 KOKORO_VOICES = [voice["id"] for voice in VOICES]
 KOKORO_DEFAULT_VOICE = DEFAULT_VOICE
 KOKORO_LICENSE = "Apache 2.0"
@@ -53,9 +63,8 @@ class EngineManager:
     @classmethod
     def is_installed(cls, engine: str) -> bool:
         cls.require_known(engine)
-        if engine == MING:
-            return MingInstaller.is_installed()
-        return engine == KOKORO or SupertonicInstaller.is_installed()
+        installer = INSTALLERS.get(engine)
+        return installer is None or installer.is_installed()
 
     @classmethod
     def require_installed(cls, engine: str) -> str:
@@ -134,6 +143,7 @@ class EngineManager:
                 "languages": list(ming_catalog.LANGUAGES),
                 "voices": cls.ming_voice_entries(),
                 "error": ming["error"],
+                "update_available": ming["update_available"],
                 "notice": ming_catalog.notice(),
                 "capabilities": list(ming_catalog.CAPABILITIES),
                 "tags": list(ming_catalog.PARALINGUISTIC_TAGS),
@@ -155,31 +165,22 @@ class EngineManager:
     @classmethod
     def install(cls, engine: str) -> dict:
         cls.require_known(engine)
-        if engine == SUPERTONIC:
-            SupertonicInstaller.start()
-        if engine == MING:
-            MingInstaller.start()
+        if engine in INSTALLERS:
+            INSTALLERS[engine].start()
         return cls.engine_info(engine)
 
     @classmethod
     def uninstall(cls, engine: str) -> dict:
         cls.require_known(engine)
-        if engine == KOKORO:
+        if engine not in INSTALLERS:
             raise EngineInstallError("Kokoro is built in and cannot be removed.")
-        if engine == SUPERTONIC:
-            if SupertonicEngine.is_busy():
-                raise EngineBusyError(
-                    "Supertonic is loading or speaking. Try again when it finishes."
-                )
-            SupertonicInstaller.uninstall()
-            SupertonicEngine.unload()
-        if engine == MING:
-            if MingEngine.is_busy():
-                raise EngineBusyError(
-                    "Ming is loading or speaking. Try again when it finishes."
-                )
-            MingInstaller.uninstall()
-            MingEngine.unload()
+        if ENGINES[engine].is_busy():
+            raise EngineBusyError(
+                f"{engine.capitalize()} is loading or speaking. "
+                "Try again when it finishes."
+            )
+        INSTALLERS[engine].uninstall()
+        ENGINES[engine].unload()
         return cls.engine_info(engine)
 
     @classmethod
@@ -190,21 +191,11 @@ class EngineManager:
     @classmethod
     async def ensure_loaded(cls, engine: str = KOKORO) -> None:
         cls.require_installed(engine)
-        if engine == SUPERTONIC:
-            await SupertonicEngine.ensure_loaded()
-        elif engine == MING:
-            await MingEngine.ensure_loaded()
-        else:
-            await TTSEngine.ensure_loaded()
+        await ENGINES[engine].ensure_loaded()
 
     @classmethod
     def touch(cls, engine: str = KOKORO) -> None:
-        if engine == SUPERTONIC:
-            SupertonicEngine.touch()
-        elif engine == MING:
-            MingEngine.touch()
-        else:
-            TTSEngine.touch()
+        ENGINES[engine].touch()
 
     @classmethod
     async def generate(
@@ -220,40 +211,52 @@ class EngineManager:
         delivery: Delivery | None = None,
     ) -> AsyncGenerator[np.ndarray, None]:
         spec = voice_spec(voice)
-        rules = pronunciations.rules_for(book_id)
-        if spec.engine == SUPERTONIC:
-            chunks = SupertonicEngine.generate(
-                text,
-                spec,
-                speed,
-                lang,
-                failed_segments,
+        chunks = ENGINES[spec.engine].generate(
+            text,
+            spec,
+            speed,
+            lang,
+            failed_segments,
+            pause_scale=pause_scale,
+            pronunciation=pronunciations.rules_for(book_id),
+            delivery=delivery,
+        )
+        async with aclosing(chunks):
+            async for chunk in chunks:
+                yield chunk
+
+    @classmethod
+    async def narrate(
+        cls,
+        segments: Sequence[str],
+        voice: str | VoiceSpec,
+        speed: float,
+        lang: str | None = None,
+        failed_segments: list[str] | None = None,
+        *,
+        pause_scale: float = 1.0,
+        book_id: str | None = None,
+        delivery: Delivery | None = None,
+    ) -> AsyncGenerator[tuple[int, np.ndarray], None]:
+        """Render segments for a file: full width, yielding to interactive speech."""
+        spec = voice_spec(voice)
+        engine = ENGINES[spec.engine]
+        await engine.ensure_loaded()
+        request = engine.resolve(
+            SpeechRequest(
+                voice=spec,
+                speed=speed,
+                lang=lang or "",
                 pause_scale=pause_scale,
-                pronunciation=rules,
-            )
-        elif spec.engine == MING:
-            chunks = MingEngine.generate(
-                text,
-                spec,
-                speed,
-                lang,
-                failed_segments,
-                pause_scale=pause_scale,
-                pronunciation=rules,
+                rules=pronunciations.rules_for(book_id),
                 delivery=delivery,
-            )
-        else:
-            chunks = TTSEngine.generate(
-                text,
-                spec,
-                speed,
-                lang or spec.lang,
-                failed_segments,
-                pause_scale=pause_scale,
-                pronunciation=rules,
-            )
-        async for chunk in chunks:
-            yield chunk
+                interactive=False,
+            ),
+            " ".join(segments),
+        )
+        async with aclosing(engine.render(segments, request, failed_segments)) as parts:
+            async for index, samples in parts:
+                yield index, samples
 
     @classmethod
     def detected_language(cls, voice: str | VoiceSpec, text: str) -> str | None:
@@ -263,24 +266,38 @@ class EngineManager:
 
     @classmethod
     def split_segments(cls, text: str) -> list[str]:
-        return TTSEngine._split_segments(text, ramp=False)
+        return split_segments(text, ramp=False)
 
     @classmethod
-    async def prewarm_with_lookahead(
-        cls, text: str, voice: str, speed: float, *, pause_scale: float = 1.0
+    async def warm_voice(cls, voice: str) -> None:
+        spec = voice_spec(voice)
+        await cls.ensure_loaded(spec.engine)
+        await ENGINES[spec.engine].warm_voice(spec)
+
+    @classmethod
+    async def prewarm(
+        cls,
+        text: str,
+        voice: str,
+        speed: float,
+        *,
+        delivery: Delivery | None = None,
     ) -> None:
         spec = voice_spec(voice)
-        if spec.engine in (SUPERTONIC, MING):
-            return
-        await TTSEngine.prewarm_with_lookahead(
+        await ENGINES[spec.engine].prewarm(
             text,
-            spec,
-            speed,
-            spec.lang,
-            pause_scale=pause_scale,
-            pronunciation=pronunciations.rules_for(None),
+            SpeechRequest(
+                voice=spec,
+                speed=speed,
+                rules=pronunciations.rules_for(None),
+                delivery=delivery,
+            ),
         )
 
     @classmethod
     def is_loaded(cls) -> bool:
         return TTSEngine.is_loaded()
+
+    @classmethod
+    def loaded_engines(cls) -> list[str]:
+        return [name for name, engine in ENGINES.items() if engine.is_loaded()]

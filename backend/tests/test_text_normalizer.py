@@ -281,7 +281,7 @@ def test_has_residual_markup_flags_markdown_and_clears_on_clean_prose():
 
 
 # ---------------------------------------------------------------------------
-# Structure. Newlines cost nothing in audio (TTSEngine._split_segments flattens
+# Structure. Newlines cost nothing in audio (split_segments flattens
 # them before synthesis), so line structure is purely what the reader sees --
 # and joining everything into run-on blocks is what made the transcript
 # unreadable.

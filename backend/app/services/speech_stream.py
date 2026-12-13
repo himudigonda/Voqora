@@ -9,8 +9,8 @@ from starlette.types import Receive, Scope, Send
 from app.core.logging import get_logger
 from app.services.delivery import Delivery
 from app.services.engine_manager import EngineManager
+from app.services.speech_pipeline import interactive_tts_lock
 from app.services.text_normalizer import strip_markdown_for_narration
-from app.services.tts import interactive_tts_lock
 
 log = get_logger(__name__)
 

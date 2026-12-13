@@ -5,6 +5,7 @@ import time
 
 import psutil
 
+from app.services.engine_manager import EngineManager
 from app.services.tts import TTSEngine
 
 # Define our input styles
@@ -138,7 +139,7 @@ async def run_lookahead_cache_benchmark():
         miss_times.append(miss_ms)
 
         # ── Cache hit: prewarm then generate immediately ───────────────────
-        await TTSEngine.prewarm_with_lookahead(text, voice, speed)
+        await EngineManager.prewarm(text, voice, speed)
         t0 = time.perf_counter()
         async for _ in TTSEngine.generate(text, voice, speed):
             hit_ms = (time.perf_counter() - t0) * 1000

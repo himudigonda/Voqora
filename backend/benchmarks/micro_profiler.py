@@ -8,6 +8,7 @@ from kokoro_onnx import Kokoro
 
 from app.core.config import settings
 from app.services.audio import AudioService
+from app.services.speech_segments import split_segments
 
 
 def profile_inference():
@@ -66,13 +67,13 @@ def profile_inference():
     times = []
     for _ in range(1000):
         t0 = time.perf_counter()
-        AudioService.generate_silence(0.35)
+        AudioService.get_silence(0.35)
         t1 = time.perf_counter()
         times.append((t1 - t0) * 1000)
-    print(f"generate_silence (0.35s):  {sum(times)/len(times):.3f}ms avg")
+    print(f"get_silence (0.35s):       {sum(times)/len(times):.3f}ms avg")
 
     # np.concatenate
-    silence = AudioService.generate_silence(0.35)
+    silence = AudioService.get_silence(0.35)
     times = []
     for _ in range(1000):
         t0 = time.perf_counter()
@@ -101,16 +102,15 @@ def profile_inference():
     print(f"np.copy (1s audio):        {sum(times)/len(times):.3f}ms avg")
 
     # Segment splitting
-    from app.services.tts import TTSEngine
 
     long_text = "This is a very long and complex sentence designed to stress the inference engine by providing a massive amount of phonemes for the ONNX model to process at once."
     times = []
     for _ in range(10000):
         t0 = time.perf_counter()
-        TTSEngine._split_segments(long_text)
+        split_segments(long_text)
         t1 = time.perf_counter()
         times.append((t1 - t0) * 1000)
-    print(f"_split_segments (30w):     {sum(times)/len(times):.4f}ms avg")
+    print(f"split_segments (30w):     {sum(times)/len(times):.4f}ms avg")
 
     # asyncio.get_running_loop + run_in_executor overhead (measured separately)
     print("\n=== Event Loop Overhead ===")

@@ -26,6 +26,7 @@ from app.services.engine_manager import MING, EngineManager
 from app.services.languages import DEFAULT_VOICE, LANGUAGES
 from app.services.ming_catalog import ming_language
 from app.services.pronunciation import is_book_scope
+from app.services.speech_segments import MAX_PAUSE_SCALE, MIN_PAUSE_SCALE
 from app.services.speech_stream import (
     MAX_ENGINE_SPEED,
     MAX_SPEECH_CHARS,
@@ -34,7 +35,7 @@ from app.services.speech_stream import (
     open_speech_samples,
 )
 from app.services.text_normalizer import strip_markdown_for_narration
-from app.services.tts import MAX_PAUSE_SCALE, MIN_PAUSE_SCALE, TTSEngine
+from app.services.tts import TTSEngine
 from app.services.voices import is_known_voice, voice_spec
 
 router = APIRouter()
@@ -119,6 +120,8 @@ class PrewarmRequest(BaseModel):
     speed: float | None = Field(default=None, ge=MIN_ENGINE_SPEED, le=MAX_ENGINE_SPEED)
     pause_scale: float = Field(default=1.0, ge=MIN_PAUSE_SCALE, le=MAX_PAUSE_SCALE)
 
+    delivery: Delivery | None = None
+
     @field_validator("voice")
     @classmethod
     def require_known_voice(cls, value: str | None) -> str | None:
@@ -140,10 +143,15 @@ def health_check():
     heartbeat to kill and restart the entire process unnecessarily.
 
     The `loaded` field lets the UI distinguish "fully ready" from "cold standby"
-    (model will auto-reload on the next /speak request).
+    (model will auto-reload on the next /speak request). `loaded_engines` names
+    every engine in memory, so the client warms the one its voice needs.
     """
     loaded = EngineManager.is_loaded()
-    return {"status": "ready" if loaded else "cold", "loaded": loaded}
+    return {
+        "status": "ready" if loaded else "cold",
+        "loaded": loaded,
+        "loaded_engines": EngineManager.loaded_engines(),
+    }
 
 
 @router.get("/engine")
@@ -177,25 +185,6 @@ async def install_engine(engine_id: str):
         raise HTTPException(status_code=404, detail=f"Unknown engine: {engine_id}")
 
 
-async def _warm_engine(engine_id: str) -> None:
-    try:
-        await EngineManager.ensure_loaded(engine_id)
-    except Exception:
-        log.error("engine.warm_failed", extra={"engine": engine_id}, exc_info=True)
-
-
-@router.post("/engine/{engine_id}/warm", status_code=202)
-async def warm_engine(engine_id: str, background_tasks: BackgroundTasks):
-    try:
-        EngineManager.require_installed(engine_id)
-    except UnknownEngineError:
-        raise HTTPException(status_code=404, detail=f"Unknown engine: {engine_id}")
-    except EngineNotInstalledError as error:
-        raise ApiError(409, str(error), "engine_not_installed") from error
-    background_tasks.add_task(_warm_engine, engine_id)
-    return {"status": "warming", "engine": engine_id}
-
-
 @router.delete("/engine/{engine_id}")
 async def uninstall_engine(engine_id: str):
     try:
@@ -210,16 +199,17 @@ async def uninstall_engine(engine_id: str):
 
 async def _do_prewarm(req: PrewarmRequest | None) -> None:
     """Background task: ensure model is loaded, then optionally fill lookahead cache."""
-    engine = EngineManager.engine_for_voice(req.voice) if req and req.voice else None
-    if engine == MING:
-        return
+    voice = (req and req.voice) or EngineManager.default_voice()
     try:
-        await EngineManager.ensure_loaded(engine or "kokoro")
+        await EngineManager.warm_voice(voice)
     except EngineNotInstalledError:
         return
+    except Exception:
+        log.error("engine.warm_failed", extra={"voice": voice}, exc_info=True)
+        return
     if req and req.text and req.voice and req.speed is not None:
-        await EngineManager.prewarm_with_lookahead(
-            req.text, req.voice, req.speed, pause_scale=req.pause_scale
+        await EngineManager.prewarm(
+            req.text, req.voice, req.speed, delivery=req.delivery
         )
 
 

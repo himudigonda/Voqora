@@ -55,8 +55,7 @@ async def speak(voice: str, delivery: Delivery | None = None) -> np.ndarray:
         chunk
         async for chunk in MingEngine.generate(SENTENCE, voice, 1.0, delivery=delivery)
     ]
-    assert len(chunks) == 1
-    return chunks[0]
+    return np.concatenate(chunks)
 
 
 def assert_plausible_speech(audio: np.ndarray) -> None:

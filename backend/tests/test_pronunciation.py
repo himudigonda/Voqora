@@ -28,7 +28,7 @@ from app.services.pronunciation import (
     pronunciations,
 )
 from app.services.tts import TTSEngine
-from app.services.voices import builtin_spec
+from tests.speech_fakes import SPELLED_OUT, narrating
 
 client = TestClient(app)
 BOOK_ID = "a" * 32
@@ -52,6 +52,7 @@ def _apply(entries, text, book_entries=()):
 
 
 class RecordingKokoro:
+    tokenizer = SPELLED_OUT
     voices = {"af_bella": np.zeros((4, 1, 2), dtype=np.float32)}
 
     def __init__(self):
@@ -60,7 +61,7 @@ class RecordingKokoro:
     def get_voice_style(self, name):
         return self.voices[name]
 
-    def create(self, text, voice, speed, lang):
+    def create(self, text, voice, speed, lang, is_phonemes=False):
         self.texts.append(text)
         return np.ones(2400, dtype=np.float32), 24000
 
@@ -593,7 +594,7 @@ async def test_segmentation_follows_original_text(recording_model):
 
 @pytest.mark.asyncio
 async def test_lookahead_key_includes_dictionary_version(recording_model):
-    await EngineManager.prewarm_with_lookahead("GIF is fun.", "af_bella", 1.0)
+    await EngineManager.prewarm("GIF is fun.", "af_bella", 1.0)
     assert recording_model.texts == ["GIF is fun."]
     _post(match="GIF", replacement="jif")
     async for _ in EngineManager.generate("GIF is fun.", "af_bella", 1.0):
@@ -604,11 +605,8 @@ async def test_lookahead_key_includes_dictionary_version(recording_model):
 @pytest.mark.asyncio
 async def test_prewarm_caches_spoken_audio_under_current_version(recording_model):
     _post(match="GIF", replacement="jif")
-    await EngineManager.prewarm_with_lookahead("GIF is fun.", "af_bella", 1.0)
-    key = TTSEngine._lookahead_key(
-        "GIF is fun.", builtin_spec("af_bella"), 1.0, "en-us", 1, 1.0
-    )
-    assert key in TTSEngine._lookahead_cache
+    await EngineManager.prewarm("GIF is fun.", "af_bella", 1.0)
+    assert len(TTSEngine._lookahead_cache) == 1
     assert recording_model.texts == ["jif is fun."]
     async for _ in EngineManager.generate("GIF is fun.", "af_bella", 1.0):
         pass
@@ -618,7 +616,7 @@ async def test_prewarm_caches_spoken_audio_under_current_version(recording_model
 @pytest.mark.asyncio
 async def test_prewarm_skips_segment_that_becomes_blank(recording_model):
     _post(match="um", replacement="")
-    await EngineManager.prewarm_with_lookahead("Um.", "af_bella", 1.0)
+    await EngineManager.prewarm("Um.", "af_bella", 1.0)
     assert recording_model.texts == []
     assert TTSEngine._lookahead_cache == {}
 
@@ -664,8 +662,8 @@ async def test_audiobook_tts_phase_scopes_dictionary_to_book(isolated_books):
         ),
         patch("app.services.audiobook_service.EngineManager.touch"),
         patch(
-            "app.services.audiobook_service.EngineManager.generate",
-            side_effect=fake_generate,
+            "app.services.audiobook_service.EngineManager.narrate",
+            side_effect=narrating(fake_generate),
         ),
         patch("app.services.audiobook_service.asyncio.sleep", new=AsyncMock()),
     ):

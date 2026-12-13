@@ -10,7 +10,6 @@ SWIFT_CALLS: list[tuple[str, str]] = [
     ("POST", "/speak"),
     ("GET", "/engine"),
     ("POST", "/engine/{engine_id}/install"),
-    ("POST", "/engine/{engine_id}/warm"),
     ("DELETE", "/engine/{engine_id}"),
     ("POST", "/ai/summarize"),
     ("POST", "/ai/translate"),

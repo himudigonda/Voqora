@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-import asyncio
-import concurrent.futures
+import functools
 import os
-import time
 from collections import OrderedDict
 from collections.abc import AsyncGenerator
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -14,10 +13,11 @@ from supertonic.config import MAX_SPEED, MIN_SPEED
 
 from app.core.config import settings
 from app.core.logging import get_logger
-from app.services.audio import AudioService, resample
-from app.services.engine_errors import EngineNotInstalledError, EngineWorkerError
-from app.services.pronunciation import EMPTY_RULES, PronunciationRules
+from app.services.audio import resample
+from app.services.engine_errors import EngineNotInstalledError
+from app.services.speech_engine import PooledEngine
 from app.services.speech_normalizer import normalize_for_speech
+from app.services.speech_pipeline import EngineCapabilities, SpeechRequest
 from app.services.supertonic_catalog import (
     ENGINE_ID,
     MODEL_NAME,
@@ -25,68 +25,46 @@ from app.services.supertonic_catalog import (
     style_name,
 )
 from app.services.supertonic_installer import SupertonicInstaller
-from app.services.tts import TTSEngine
-from app.services.voices import VoiceSpec, voice_spec
 
 log = get_logger(__name__)
 
 WARMUP_TEXT = "Hello."
 WARMUP_LANGUAGE = "en"
 CHUNK_GAP_SECONDS = 0.1
-LOAD_FAILED_MESSAGE = "Supertonic failed to load. Try again."
+INTERACTIVE_WORKERS = 2
+OFFLINE_WORKERS = 4
 
 
 def clamp_speed(speed: float) -> float:
     return min(max(speed, MIN_SPEED), MAX_SPEED)
 
 
-class SupertonicEngine:
+@dataclass(frozen=True)
+class SupertonicSegment:
+    text: str
+    style: Any
+
+
+class SupertonicEngine(PooledEngine):
+    LOG_NAME = "supertonic"
+    LOAD_FAILED_MESSAGE = "Supertonic failed to load. Try again."
+    CAPABILITIES = EngineCapabilities(
+        workers=INTERACTIVE_WORKERS, offline_workers=OFFLINE_WORKERS
+    )
+
     _model: Any = None
-    _executor: concurrent.futures.ThreadPoolExecutor | None = None
-    _is_initializing: bool = False
-    _load_event: asyncio.Event = asyncio.Event()
-    _last_request_time: float = 0.0
-    _IDLE_TIMEOUT: float = 300.0
     _styles: OrderedDict[str, Any] = OrderedDict()
     _MAX_STYLES: int = 10
-    _active_generations: int = 0
-
-    @classmethod
-    def touch(cls) -> None:
-        cls._last_request_time = time.monotonic()
 
     @classmethod
     def is_loaded(cls) -> bool:
         return cls._model is not None
 
     @classmethod
-    def is_busy(cls) -> bool:
-        return cls._is_initializing or cls._active_generations > 0
-
-    @classmethod
-    async def ensure_loaded(cls) -> None:
-        if cls._model is not None:
-            return
-        if cls._is_initializing:
-            await cls._load_event.wait()
-            if not cls.is_loaded():
-                raise EngineWorkerError(LOAD_FAILED_MESSAGE)
-            return
-        cls._is_initializing = True
-        cls._load_event.clear()
-        try:
-            log.info("supertonic.cold_start")
-            await asyncio.get_running_loop().run_in_executor(None, cls.initialize)
-        finally:
-            cls._is_initializing = False
-            cls._load_event.set()
-
-    @classmethod
     def initialize(cls) -> None:
         if not SupertonicInstaller.is_installed():
             raise EngineNotInstalledError(ENGINE_ID)
-        if cls._executor is None:
-            cls._executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        cls.start_executors()
         if cls._model is None:
             try:
                 model = TTS(
@@ -116,22 +94,19 @@ class SupertonicEngine:
         if cls._model is None and cls._executor is None:
             return
         cls._model = None
-        if cls._executor is not None:
-            cls._executor.shutdown(wait=False, cancel_futures=True)
-            cls._executor = None
+        cls.stop_executors()
+        cls._lookahead_cache.clear()
         cls._styles.clear()
         log.info("supertonic.unloaded")
 
     @classmethod
-    async def idle_watcher(cls) -> None:
-        while True:
-            await asyncio.sleep(60)
-            if cls._model is None or cls.is_busy():
-                continue
-            if cls._last_request_time == 0:
-                continue
-            if time.monotonic() - cls._last_request_time > cls._IDLE_TIMEOUT:
-                cls.unload()
+    def resolve(cls, request: SpeechRequest, text: str) -> SpeechRequest:
+        return replace(
+            request,
+            lang=resolve_language(request.lang or None, text),
+            speed=clamp_speed(request.speed),
+            model=cls._model,
+        )
 
     @classmethod
     def _style(cls, model: Any, voice_id: str) -> Any:
@@ -146,90 +121,40 @@ class SupertonicEngine:
         return style
 
     @classmethod
-    def _synthesize(
-        cls, model: Any, text: str, voice_id: str, speed: float, language: str
-    ) -> np.ndarray | None:
-        processor = model.model.text_processor
-        _, unsupported = processor.validate_text(text)
-        if unsupported:
-            text = "".join(ch for ch in text if ch not in unsupported).strip()
-        if not text:
+    def _prepare_text(
+        cls, segment: str, request: SpeechRequest
+    ) -> SupertonicSegment | None:
+        spoken, _ = request.rules.speakable(segment)
+        if spoken is None:
             return None
-        wav, _ = model.synthesize(
-            text,
-            cls._style(model, voice_id),
-            speed=clamp_speed(speed),
-            lang=language,
-            silence_duration=CHUNK_GAP_SECONDS,
-        )
-        audio = np.asarray(wav, dtype=np.float32).reshape(-1)
-        return resample(audio, model.sample_rate, settings.AUDIO_SAMPLE_RATE)
+        spoken = normalize_for_speech(spoken, request.lang)
+        _, unsupported = request.model.model.text_processor.validate_text(spoken)
+        if unsupported:
+            spoken = "".join(ch for ch in spoken if ch not in unsupported).strip()
+        if not spoken:
+            return None
+        return SupertonicSegment(spoken, cls._style(request.model, request.voice.id))
 
     @classmethod
-    async def generate(
-        cls,
-        text: str,
-        voice: str | VoiceSpec,
-        speed: float,
-        lang: str | None = None,
-        failed_segments: list[str] | None = None,
-        *,
-        pause_scale: float = 1.0,
-        pronunciation: PronunciationRules | None = None,
+    async def prepare(
+        cls, segment: str, request: SpeechRequest
+    ) -> SupertonicSegment | None:
+        return await cls.in_order(cls._prepare_text, segment, request)
+
+    @classmethod
+    async def synthesize(
+        cls, prepared: SupertonicSegment, request: SpeechRequest
     ) -> AsyncGenerator[np.ndarray, None]:
-        model = cls._model
-        executor = cls._executor
-        if not model or not executor:
-            raise RuntimeError("Supertonic is not loaded. Call ensure_loaded() first.")
-
-        segments = TTSEngine._split_segments(text)
-        if not segments:
-            return
-
-        spec = voice_spec(voice)
-        language = resolve_language(lang, text)
-        effective_speed = clamp_speed(speed)
-        rules = pronunciation or EMPTY_RULES
-        loop = asyncio.get_running_loop()
-
-        cls._active_generations += 1
-        try:
-            for segment in segments:
-                cls.touch()
-                stripped = segment.strip()
-                spoken, _ = rules.speakable(stripped)
-                if spoken is None:
-                    continue
-                spoken = normalize_for_speech(spoken, language)
-                failed = False
-                try:
-                    audio = await loop.run_in_executor(
-                        executor,
-                        cls._synthesize,
-                        model,
-                        spoken,
-                        spec.id,
-                        effective_speed,
-                        language,
-                    )
-                except Exception as error:
-                    log.warning(
-                        "supertonic.segment_error",
-                        extra={
-                            "segment_chars": len(segment),
-                            "error_type": type(error).__name__,
-                        },
-                        exc_info=True,
-                    )
-                    audio = None
-                    failed = True
-                if audio is None:
-                    if failed and failed_segments is not None:
-                        failed_segments.append(stripped)
-                    continue
-                silence = AudioService.get_silence(
-                    TTSEngine._pause_seconds(stripped, effective_speed, pause_scale)
-                )
-                yield np.concatenate([audio, silence])
-        finally:
-            cls._active_generations -= 1
+        model = request.model
+        wav, _ = await cls.in_pool(
+            functools.partial(
+                model.synthesize,
+                prepared.text,
+                prepared.style,
+                speed=request.speed,
+                lang=request.lang,
+                silence_duration=CHUNK_GAP_SECONDS,
+            )
+        )
+        audio = np.asarray(wav, dtype=np.float32).reshape(-1)
+        yield resample(audio, model.sample_rate, settings.AUDIO_SAMPLE_RATE)

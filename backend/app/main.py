@@ -33,11 +33,8 @@ from app.core.logging import configure as configure_logging
 from app.core.logging import get_logger
 from app.services import child_processes
 from app.services.engine_errors import EngineWorkerError
-from app.services.engine_manager import EngineManager
-from app.services.ming_engine import MingEngine
+from app.services.engine_manager import ENGINES, EngineManager
 from app.services.speech_relay import speech_relay
-from app.services.supertonic_engine import SupertonicEngine
-from app.services.tts import TTSEngine
 
 os.environ["ANYIO_BACKEND"] = "asyncio"
 
@@ -80,7 +77,6 @@ async def _load_engine_background() -> None:
 
     /health returns {"status": "cold", "loaded": false} until this finishes.
     /speak calls EngineManager.ensure_loaded() which waits transparently.
-    Idle-watcher task is started only after the model is in memory.
     """
     try:
         log.info("startup.engine_load.begin")
@@ -94,14 +90,12 @@ async def _load_engine_background() -> None:
         )
         return
 
-    _spawn_bg(TTSEngine.idle_watcher())
-
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     _spawn_bg(_load_engine_background())
-    _spawn_bg(SupertonicEngine.idle_watcher())
-    _spawn_bg(MingEngine.idle_watcher())
+    for engine in ENGINES.values():
+        _spawn_bg(engine.idle_watcher())
 
     from app.services.audiobook_service import AudiobookService
     from app.services.audiobook_store import AudiobookStore
@@ -115,7 +109,8 @@ async def lifespan(app: FastAPI):
     yield
     child_processes.kill_all()
     speech_relay.close_all()
-    await MingEngine.shutdown()
+    for engine in ENGINES.values():
+        await engine.shutdown()
     await local_api_server.shutdown()
     from app.services.audiobook_service import AudiobookService as _AS
 

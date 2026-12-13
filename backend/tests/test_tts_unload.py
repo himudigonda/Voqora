@@ -5,7 +5,7 @@ Three groups of invariants:
      no-op when model is None; idempotent.
   2. idle_watcher(): the four guard conditions that prevent a premature unload
      (model None, is_initializing, last_request_time==0, within timeout window).
-  3. _split_segments(): pipe "|" is NOT a sentence boundary (our regex fix);
+  3. split_segments(): pipe "|" is NOT a sentence boundary (our regex fix);
      colon/semicolon still work; no text is lost.
 """
 
@@ -21,6 +21,7 @@ import numpy as np
 import pytest
 
 from app.services.engine_errors import EngineWorkerError
+from app.services.speech_segments import split_segments
 from app.services.tts import TTSEngine
 
 # ---------------------------------------------------------------------------
@@ -220,7 +221,7 @@ def test_idle_watcher_unloads_after_timeout():
 
 
 # ===========================================================================
-# 3. _split_segments() — pipe character regression fix
+# 3. split_segments() — pipe character regression fix
 # ===========================================================================
 
 
@@ -228,7 +229,7 @@ def test_pipe_is_not_a_sentence_boundary():
     """Pipe '|' must NOT trigger a split. Regression: it was erroneously in
     the character class [.!?|:;,] which shattered TOC-style text at every pipe."""
     text = "Chapter 1 | Introduction | Overview"
-    segments = TTSEngine._split_segments(text)
+    segments = split_segments(text)
     # All words must be present in output
     joined = " ".join(segments)
     for word in ["Chapter", "Introduction", "Overview"]:
@@ -238,7 +239,7 @@ def test_pipe_is_not_a_sentence_boundary():
 def test_pipe_heavy_toc_stays_manageable():
     """TOC text with many pipes must not be shattered into single-word fragments."""
     text = "The Merchant of Venice | Act I | Scene I | Enter Bassanio and Lorenzo"
-    segments = TTSEngine._split_segments(text)
+    segments = split_segments(text)
     # Pipe should NOT create 5+ separate segments for 10 words
     assert (
         len(segments) <= 3
@@ -252,7 +253,7 @@ def test_pipe_heavy_toc_stays_manageable():
 def test_all_words_preserved_with_multiple_pipes():
     """Property: words are never dropped even when pipes appear throughout."""
     text = "foo bar | baz qux | hello world | extra content now here"
-    segments = TTSEngine._split_segments(text)
+    segments = split_segments(text)
     joined = " ".join(segments)
     for word in text.replace("|", "").split():
         assert word in joined, f"word '{word}' lost in segments"
@@ -262,7 +263,7 @@ def test_colon_is_still_a_boundary():
     """Colon ':' remains a valid split character after the pipe fix."""
     # The sentence has ≥5 words after the colon, so a split can occur
     text = "Important announcement: this event has been cancelled immediately today."
-    segments = TTSEngine._split_segments(text)
+    segments = split_segments(text)
     all_text = " ".join(segments)
     assert "Important" in all_text
     assert "cancelled" in all_text
@@ -271,7 +272,7 @@ def test_colon_is_still_a_boundary():
 def test_semicolon_is_still_a_boundary():
     """Semicolon ';' remains a valid split character."""
     text = "First clause starts here; second clause follows after this point."
-    segments = TTSEngine._split_segments(text)
+    segments = split_segments(text)
     all_text = " ".join(segments)
     assert "First" in all_text
     assert "second" in all_text
@@ -280,7 +281,7 @@ def test_semicolon_is_still_a_boundary():
 def test_sentence_ending_punctuation_still_works():
     """The basic .!? sentence splitting must still work after the pipe fix."""
     text = "Hello world. How are you today? I am fine!"
-    segments = TTSEngine._split_segments(text)
+    segments = split_segments(text)
     assert len(segments) >= 2
     # Segments legitimately retain punctuation ("world."), so compare on
     # punctuation-stripped tokens.
@@ -292,15 +293,15 @@ def test_sentence_ending_punctuation_still_works():
 def test_no_empty_segments_with_pipes():
     """No segment should be empty or whitespace-only even with many pipes."""
     text = "A | B | C | D | E word more content here please"
-    segments = TTSEngine._split_segments(text)
+    segments = split_segments(text)
     for s in segments:
         assert s.strip(), f"empty segment in output: {segments!r}"
 
 
 def test_split_segments_is_deterministic_with_pipe():
     text = "Col A | Col B | Col C is a value here"
-    first = TTSEngine._split_segments(text)
-    second = TTSEngine._split_segments(text)
+    first = split_segments(text)
+    second = split_segments(text)
     assert first == second
 
 
@@ -309,7 +310,7 @@ def test_no_pipe_character_in_any_segment():
     The pipe character is passed through to Kokoro as-is (it reads it as punctuation).
     """
     text = "Section one | section two here"
-    segments = TTSEngine._split_segments(text)
+    segments = split_segments(text)
     # Pipe is in the text — it should appear somewhere in the segments
     all_text = " ".join(segments)
     # All non-pipe words should be there
@@ -326,14 +327,14 @@ def test_no_pipe_character_in_any_segment():
     ],
 )
 def test_no_segment_ends_on_a_pipe(text):
-    segments = TTSEngine._split_segments(text)
+    segments = split_segments(text)
     assert not any(s.endswith("|") for s in segments), segments
 
 
 def test_long_text_of_lowercase_sentences_splits_in_linear_time() -> None:
     text = "word of the day. " * 3000
     started = time.perf_counter()
-    segments = TTSEngine._split_segments(text)
+    segments = split_segments(text)
     assert time.perf_counter() - started < 0.5
     assert segments
 
@@ -381,7 +382,7 @@ async def test_idle_watcher_keeps_model_while_a_stalled_generation_is_in_flight(
     entered = threading.Event()
     release = threading.Event()
 
-    def stalled_create(text, voice, speed, lang):
+    def stalled_create(text, voice, speed, lang, is_phonemes):
         entered.set()
         release.wait(5)
         return np.ones(100, dtype=np.float32), None
@@ -391,13 +392,13 @@ async def test_idle_watcher_keeps_model_while_a_stalled_generation_is_in_flight(
     stream = None
     first = None
     try:
-        with patch.object(TTSEngine, "_create_bounded", side_effect=stalled_create):
-            stream = TTSEngine.generate("Hello world.", "af_bella", 1.0)
-            first = asyncio.create_task(anext(stream))
-            assert await asyncio.to_thread(entered.wait, 5)
-            TTSEngine._last_request_time = 1.0
-            await _run_idle_watcher_one_tick(monkeypatch)
-            assert TTSEngine._model is not None
+        TTSEngine._model.create.side_effect = stalled_create
+        stream = TTSEngine.generate("Hello world.", "af_bella", 1.0)
+        first = asyncio.create_task(anext(stream))
+        assert await asyncio.to_thread(entered.wait, 5)
+        TTSEngine._last_request_time = 1.0
+        await _run_idle_watcher_one_tick(monkeypatch)
+        assert TTSEngine._model is not None
     finally:
         release.set()
         if first is not None:

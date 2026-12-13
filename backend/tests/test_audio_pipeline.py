@@ -40,6 +40,7 @@ from app.services.audiobook_service import (
     _wav_header,
 )
 from app.services.audiobook_store import AudiobookStore
+from tests.speech_fakes import narrating
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -495,8 +496,8 @@ async def test_tts_phase_writes_valid_wavs(monkeypatch):
         ),
         patch("app.services.audiobook_service.EngineManager.touch"),
         patch(
-            "app.services.audiobook_service.EngineManager.generate",
-            side_effect=_mock_generate,
+            "app.services.audiobook_service.EngineManager.narrate",
+            side_effect=narrating(_mock_generate),
         ),
     ):
         await AudiobookService._phase_tts(bid, AudiobookStore.read_meta(bid))
@@ -538,8 +539,8 @@ async def test_tts_blank_page_writes_silence(monkeypatch):
         ),
         patch("app.services.audiobook_service.EngineManager.touch"),
         patch(
-            "app.services.audiobook_service.EngineManager.generate",
-            side_effect=counting_generate,
+            "app.services.audiobook_service.EngineManager.narrate",
+            side_effect=narrating(counting_generate),
         ),
     ):
         await AudiobookService._phase_tts(bid, AudiobookStore.read_meta(bid))
@@ -576,8 +577,8 @@ async def test_tts_failure_writes_silence_and_records_failed_page(monkeypatch):
         ),
         patch("app.services.audiobook_service.EngineManager.touch"),
         patch(
-            "app.services.audiobook_service.EngineManager.generate",
-            side_effect=flaky_generate,
+            "app.services.audiobook_service.EngineManager.narrate",
+            side_effect=narrating(flaky_generate),
         ),
     ):
         await AudiobookService._phase_tts(bid, AudiobookStore.read_meta(bid))
@@ -639,8 +640,8 @@ async def test_end_to_end_pipeline_produces_valid_wav(monkeypatch):
         ),
         patch("app.services.audiobook_service.EngineManager.touch"),
         patch(
-            "app.services.audiobook_service.EngineManager.generate",
-            side_effect=rotating_generate,
+            "app.services.audiobook_service.EngineManager.narrate",
+            side_effect=narrating(rotating_generate),
         ),
     ):
         await AudiobookService._phase_tts(bid, meta)
