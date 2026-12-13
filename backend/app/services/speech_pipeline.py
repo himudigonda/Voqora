@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections import deque
-from collections.abc import AsyncGenerator, AsyncIterator, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -107,6 +108,7 @@ class SegmentJob:
         self.index = index
         self.segment = segment
         self.failed = False
+        self.seconds = 0.0
         self._engine = engine
         self._request = request
         self._slots = slots
@@ -172,7 +174,26 @@ class SegmentJob:
             return
         pause = pause_after(self.segment, continues=self._continues)
         silence = AudioService.get_silence(pause * request.pause_scale / request.speed)
-        self._chunks.put_nowait(np.concatenate([*ready, trimmer.finish(), silence]))
+        spoken = np.concatenate([*ready, trimmer.finish(), silence])
+        self.seconds = spoken.size / settings.AUDIO_SAMPLE_RATE
+        self._chunks.put_nowait(spoken)
+
+
+async def _await_safe_opening(
+    jobs: deque[SegmentJob], look_ahead: Callable[[], None]
+) -> None:
+    """On a busy Mac, hold the opening until the segment after it is ready."""
+    opening = jobs[0]
+    started = time.monotonic()
+    await asyncio.wait({opening.task})
+    elapsed = time.monotonic() - started
+    look_ahead()
+    if len(jobs) < 2:
+        return
+    following = jobs[1]
+    expected = elapsed * len(following.segment) / max(len(opening.segment), 1)
+    if expected > opening.seconds:
+        await asyncio.wait({following.task})
 
 
 async def speak_segments(
@@ -210,6 +231,8 @@ async def speak_segments(
     width = workers * LOOKAHEAD_PER_WORKER
     look_ahead(1 if request.interactive else width)
     try:
+        if jobs and request.interactive and not capabilities.streams:
+            await _await_safe_opening(jobs, lambda: look_ahead(width))
         while jobs:
             job = jobs[0]
             async for samples in job.chunks():

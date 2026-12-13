@@ -80,6 +80,8 @@ pipeline has no engine-specific branches:
 3. `speak_segments` (`speech_pipeline.py`) synthesizes with the engine's worker
    count and a bounded lookahead, trims the silence at each segment's edges, adds
    the pause, and yields in order. Closing the generator cancels what is left.
+   When the Mac is too busy for the second segment to arrive in time, the first one
+   waits for it.
 
 Reads hold `interactive_tts_lock`, one at a time. Audiobook and export work yields
 to them between segments.

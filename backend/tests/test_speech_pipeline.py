@@ -2,6 +2,7 @@ import asyncio
 import subprocess
 import sys
 import time
+from contextlib import aclosing
 
 import numpy as np
 import pytest
@@ -329,3 +330,17 @@ def test_ming_worker_leaves_no_cache_inside_the_verified_app_files(
     flags = command[1 : command.index(str(ming_engine.WORKER_PATH))]
     subprocess.run([sys.executable, *flags, str(script)], check=True)
     assert sorted(path.name for path in bundle.iterdir()) == ["helper.py", "worker.py"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("opening_delay", "held"), [(0.001, False), (0.5, True)])
+async def test_a_slow_opening_waits_until_the_next_segment_can_follow_it(
+    opening_delay, held
+):
+    engine = engine_class()
+    engine.delays = {"open.": opening_delay, "next.": 0.2}
+    async with aclosing(
+        speak_segments(engine, ["open.", "next.", "last."], request())
+    ) as chunks:
+        await anext(chunks)
+        assert ("next." in engine.finished) is held
