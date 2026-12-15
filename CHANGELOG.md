@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.2.1] - 2026-12-15
+
+- Speech starts about twice as fast with Kokoro and Supertonic, with even
+  pauses between sentences
+- Ming starts speaking in under a second, renders faster than real time after
+  its one-time **Update**, and never stops mid-read
+- Cloned Ming voices no longer come out silent when the recording has quiet
+  edges
+- Voqora shows **Buffering** with a percentage when your Mac cannot keep up,
+  and frees an idle speech engine's memory
+
 ## [2.2.0] - 2026-12-09
 
 Voqora 2 is a full redesign and the first public release since 1.2.6. It is
