@@ -41,6 +41,7 @@ final class AudiobookCreateForm: ObservableObject {
     @Published private(set) var isCreating = false
 
     private var isConfigured = false
+    private var suggestedTitle = ""
     private var stagingTask: Task<Void, Never>?
 
     var narrationKey: NarrationKey {
@@ -176,7 +177,7 @@ final class AudiobookCreateForm: ObservableObject {
         stagingTask?.cancel()
         stagingTask = nil
         library.cancelUpload()
-        titleDraft = ""
+        clearTitle()
         linkProblem = nil
     }
 
@@ -186,9 +187,10 @@ final class AudiobookCreateForm: ObservableObject {
     }
 
     func create(library: AudiobookViewModel) async -> Bool {
-        guard !isCreating, let estimate = library.pendingEstimate else { return false }
+        guard !isCreating, library.pendingEstimate != nil else { return false }
         isCreating = true
         defer { isCreating = false }
+        guard let estimate = await library.estimate(retitled: titleDraft) else { return false }
         let title = AudiobookImportStaging.displayName(from: estimate.title)
         let started = await library.beginProcessing(useCleanup: useCleanup)
         guard started else { return false }
@@ -202,9 +204,22 @@ final class AudiobookCreateForm: ObservableObject {
         linkProblem = nil
         pasteText = ""
         pasteTitle = ""
-        titleDraft = ""
+        clearTitle()
         useCleanup = false
         sourceTab = .file
+    }
+
+    func adoptTitle(from estimate: AudiobookEstimateResponse) {
+        let title = AudiobookImportStaging.displayName(from: estimate.title)
+        if titleDraft.isEmpty || titleDraft == suggestedTitle {
+            titleDraft = title
+        }
+        suggestedTitle = title
+    }
+
+    private func clearTitle() {
+        titleDraft = ""
+        suggestedTitle = ""
     }
 
     private func adoptDefaults(from library: AudiobookViewModel) {

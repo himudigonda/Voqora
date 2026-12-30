@@ -76,7 +76,10 @@ struct VoiceCatalogView: View {
                 self.language = nil
             }
         }
-        .onDisappear { stopPreviews() }
+        .onDisappear {
+            stopPreviews()
+            store.dismissActionError()
+        }
         .onAppear(perform: consumePendingEngine)
         .onChange(of: vm.pendingCatalogEngine) { _, _ in consumePendingEngine() }
     }
@@ -172,6 +175,7 @@ struct VoiceCatalogView: View {
             enginePreviewVoice = entry.id
             Task { await SpeechSource.$current.withValue(.sample) { await vm.speak(text: DashboardViewModel.sampleSentence(forVoice: entry.id), voice: entry.id) } }
         } else {
+            vm.silenceSpeech(for: "voice sample")
             player.play(voice: entry.id, speed: vm.speechSpeed)
         }
     }

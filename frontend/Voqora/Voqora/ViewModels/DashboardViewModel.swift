@@ -382,6 +382,15 @@ class DashboardViewModel: ObservableObject {
     }
 
     private func setupBindings() {
+        audio.$outputFailed
+            .filter(\.self)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                currentSpeakTask?.cancel()
+                showTransientError(Self.outputFailureMessage)
+            }
+            .store(in: &cancellables)
+
         audio.$isPlaying
             .sink { [weak self] isPlaying in
                 guard let self else { return }
@@ -565,6 +574,7 @@ class DashboardViewModel: ObservableObject {
                         return
                     }
                     audio.playChunk(chunk, volume: audio.volume)
+                    guard !audio.outputFailed else { return }
                     receivedAudio = true
                     if audio.bufferingProgress == nil {
                         playbackStarted()
@@ -582,18 +592,14 @@ class DashboardViewModel: ObservableObject {
                     return
                 }
 
-                playbackStarted()
                 audio.finishStream()
+                guard !audio.outputFailed else { return }
+                playbackStarted()
                 if let rate = audio.streamRate {
                     streamRates[engine] = rate
                 }
                 if let spokenText {
-                    speechFollower.load(TranscriptDocument(
-                        spokenText: spokenText,
-                        duration: audio.duration,
-                        pauses: audio.streamPauses(),
-                        speed: speechSpeed
-                    ))
+                    loadTranscript(of: spokenText, duration: audio.duration, speed: speechSpeed, generation: generation)
                 }
                 if source.isKeptInHistory {
                     history.log(text: spokenText ?? cleaned, voice: effectiveVoice)
@@ -645,6 +651,16 @@ class DashboardViewModel: ObservableObject {
                     Task { await VoiceBlendStore.shared.refresh() }
                 }
             }
+        }
+    }
+
+    static let outputFailureMessage = "Voqora could not start audio output. Check your sound output and try again."
+
+    private func loadTranscript(of text: String, duration: TimeInterval, speed: Double, generation: Int) {
+        Task { [weak self, audio] in
+            let pauses = await audio.streamPauses()
+            guard let self, generation == speakGeneration else { return }
+            speechFollower.load(TranscriptDocument(spokenText: text, duration: duration, pauses: pauses, speed: speed))
         }
     }
 
@@ -902,7 +918,7 @@ class DashboardViewModel: ObservableObject {
                 } else {
                     if Self.shouldRestartHungProcess(outcome, processUptime: backend.ownedProcessUptime) {
                         VoqoraLog.error("DashboardViewModel", "Backend unresponsive with a live process handle, forcing restart", ["consecutiveFailures": "\(consecutiveFailures)"])
-                        backend.forceRestart()
+                        await backend.forceRestart()
                     }
                     backend.start()
                     let failure = backend.lastLaunchFailure

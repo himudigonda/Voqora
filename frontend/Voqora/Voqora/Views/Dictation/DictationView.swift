@@ -304,6 +304,7 @@ struct DictationTranscriptRow: View {
                     .contentShape(Rectangle())
                     .onTapGesture { isExpanded.toggle() }
                     .help(isExpanded ? "Show less" : "Show full transcript")
+                    .accessibilityAction(named: isExpanded ? "Show less" : "Show full transcript") { isExpanded.toggle() }
             }
             Button(action: copy) {
                 Image(systemName: "doc.on.doc")

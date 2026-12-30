@@ -1,3 +1,4 @@
+import Accelerate
 import AppKit
 import AVFoundation
 import Combine
@@ -62,6 +63,8 @@ class AudioService: NSObject, ObservableObject {
     private var estimatedDuration: TimeInterval = 0
     private var prebuffer = StreamPrebuffer(startedAt: 0)
     private let clock: () -> TimeInterval
+    private let startEngine: (AVAudioEngine) throws -> Void
+    @Published private(set) var outputFailed = false
 
     private var currentAudioFile: AVAudioFile?
     private var audiobookFrameOffset: AVAudioFramePosition = 0
@@ -110,9 +113,11 @@ class AudioService: NSObject, ObservableObject {
         startingEngine: Bool = !RuntimeEnvironment.isRunningTests,
         offlineRendering: Bool = false,
         engineIdleSuspendDelay: Duration = .seconds(30),
-        clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+        clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+        startEngine: @escaping (AVAudioEngine) throws -> Void = { try $0.start() }
     ) {
         self.clock = clock
+        self.startEngine = startEngine
         self.offlineRendering = offlineRendering
         self.engineIdleSuspendDelay = engineIdleSuspendDelay
         super.init()
@@ -148,7 +153,7 @@ class AudioService: NSObject, ObservableObject {
             object: engine
         )
         do {
-            try timedEngineCall("engine.start") { try engine.start() }
+            try timedEngineCall("engine.start") { try startEngine(engine) }
             scheduleEngineIdleSuspend()
         } catch {
             VoqoraLog.error("AudioService", "Engine start error", ["failureCode": "engine_start_failed"])
@@ -207,7 +212,7 @@ class AudioService: NSObject, ObservableObject {
             return
         }
         do {
-            try timedEngineCall("engine.start") { try engine.start() }
+            try timedEngineCall("engine.start") { try startEngine(engine) }
         } catch {
             VoqoraLog.error("AudioService", "Engine restart after device change failed", ["failureCode": "engine_restart_failed"])
             nodePrimed = false
@@ -231,11 +236,15 @@ class AudioService: NSObject, ObservableObject {
         engineIdleTask = nil
         do {
             if !engine.isRunning {
-                try timedEngineCall("engine.start") { try engine.start() }
+                try timedEngineCall("engine.start") { try startEngine(engine) }
             }
         } catch {
             VoqoraLog.error("AudioService", "Start error", ["failureCode": "playback_start_failed"])
+            outputFailed = true
             return
+        }
+        if outputFailed {
+            outputFailed = false
         }
         playerNode.play()
         isPlaying = true
@@ -435,9 +444,10 @@ class AudioService: NSObject, ObservableObject {
         pcmAccumulator = Data()
         headerAccumulator = Data()
         estimatedDuration = 0
+        outputFailed = false
         isStreamActive = true
         if engineConfigured, !engine.isRunning {
-            try? timedEngineCall("engine.start") { try engine.start() }
+            try? timedEngineCall("engine.start") { try startEngine(engine) }
         }
         hasStartedPlayback = false
         isPlaying = false
@@ -465,20 +475,30 @@ class AudioService: NSObject, ObservableObject {
         prebuffer.receive(totalSeconds: renderedAudioSeconds, at: clock())
 
         // While a reposition is pending, chunks stay in `lastAudioData`; `reposition` schedules them all.
-        guard !isDragging, !needsReposition, let buffer = dataToBuffer(Data(chunk)) else { return }
-        if fadeTimer != nil {
-        } else if abs(playerNode.volume - volume) > 0.02 {
-            rampVolume(to: volume)
-        } else {
-            playerNode.volume = volume
+        if !needsReposition {
+            guard let buffer = dataToBuffer(Data(chunk)) else { return }
+            if fadeTimer != nil {
+            } else if abs(playerNode.volume - volume) > 0.02 {
+                rampVolume(to: volume)
+            } else {
+                playerNode.volume = volume
+            }
+            scheduleStreamBuffer(buffer)
+            nodePrimed = true
         }
-        scheduleStreamBuffer(buffer)
-        nodePrimed = true
         if !hasStartedPlayback, lastAudioData.count > 480 {
             bufferingProgress = prebuffer.progress(expectedDuration: estimatedDuration)
             if bufferingProgress == nil {
-                beginStreamPlayback()
+                startBufferedStream()
             }
+        }
+    }
+
+    private func startBufferedStream() {
+        if needsReposition {
+            reposition(to: currentTime, play: true)
+        } else {
+            beginStreamPlayback()
         }
     }
 
@@ -490,7 +510,7 @@ class AudioService: NSObject, ObservableObject {
         if !lastAudioData.isEmpty {
             duration = Double(lastAudioData.count / 2) / format.sampleRate
             if !hasStartedPlayback {
-                beginStreamPlayback()
+                startBufferedStream()
             }
         }
         if scheduledBufferCount == 0, isPlaying {
@@ -538,7 +558,7 @@ class AudioService: NSObject, ObservableObject {
         stop()
         let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
         if engineConfigured, !engine.isRunning {
-            try timedEngineCall("engine.start") { try engine.start() }
+            try timedEngineCall("engine.start") { try startEngine(engine) }
         }
         currentAudioFile = file
         audiobookSampleRate = file.processingFormat.sampleRate
@@ -747,22 +767,26 @@ class AudioService: NSObject, ObservableObject {
     }
 
     private func dataToBuffer(_ data: Data) -> AVAudioPCMBuffer? {
-        let frameCount = UInt32(data.count) / 2
-        guard frameCount > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCount) else { return nil }
-        buffer.frameLength = frameCount
-        guard let channel = buffer.floatChannelData?[0] else { return nil }
-        data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
-            for i in 0 ..< Int(frameCount) {
-                let lo = UInt16(raw[i * 2])
-                let hi = UInt16(raw[i * 2 + 1])
-                channel[i] = Float(Int16(bitPattern: lo | (hi << 8))) / 32768.0
-            }
-        }
+        let frameCount = data.count / 2
+        guard frameCount > 0,
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frameCount)),
+              let channel = buffer.floatChannelData?[0]
+        else { return nil }
+        buffer.frameLength = AVAudioFrameCount(frameCount)
+        var samples = [Int16](repeating: 0, count: frameCount)
+        _ = samples.withUnsafeMutableBytes { data.copyBytes(to: $0, count: frameCount * 2) }
+        var scale: Float = 1 / 32768
+        vDSP_vflt16(samples, 1, channel, 1, vDSP_Length(frameCount))
+        vDSP_vsmul(channel, 1, &scale, channel, 1, vDSP_Length(frameCount))
         return buffer
     }
 
-    func streamPauses() -> [AudioPause] {
-        AudioPause.detect(inPCM16: lastAudioData, sampleRate: format.sampleRate)
+    func streamPauses() async -> [AudioPause] {
+        let pcm = lastAudioData
+        let sampleRate = format.sampleRate
+        return await Task.detached(priority: .userInitiated) {
+            AudioPause.detect(inPCM16: pcm, sampleRate: sampleRate)
+        }.value
     }
 
     var renderedAudioSeconds: Double {

@@ -90,14 +90,20 @@ final class MingVoiceStudioModel: NSObject, ObservableObject, AVAudioPlayerDeleg
     @Published private(set) var errorMessage: String?
     @Published private(set) var lastCreated: SpeechEngineVoice?
     @Published private(set) var recordingDuration: TimeInterval?
+    @Published private(set) var isRecordingUnreadable = false
 
     static let recordingPreviewID = "recording-preview"
+    nonisolated static let recordingRange: ClosedRange<TimeInterval> = 3 ... 30
+
+    var hasUsableRecording: Bool {
+        !isRecordingUnreadable && recordingDuration.map(Self.recordingRange.contains) ?? true
+    }
 
     private let service: any MingVoiceServing
     private let engines: SpeechEngineStore
     private var player: AVAudioPlayer?
     private var sampleTask: Task<Void, Never>?
-    private var cloneTask: Task<SpeechEngineVoice, Error>?
+    private var creationTask: Task<SpeechEngineVoice, Error>?
 
     init(service: (any MingVoiceServing)? = nil, engines: SpeechEngineStore? = nil) {
         self.service = service ?? MingVoiceService()
@@ -119,21 +125,29 @@ final class MingVoiceStudioModel: NSObject, ObservableObject, AVAudioPlayerDeleg
 
     func clearResult() {
         stopSample()
-        cloneTask?.cancel()
-        cloneTask = nil
+        creationTask?.cancel()
+        creationTask = nil
+        work = nil
         lastCreated = nil
         errorMessage = nil
     }
 
     func chooseRecording(_ url: URL) {
         stopSample()
+        errorMessage = nil
         cloneDraft.fileURL = url
         recordingDuration = nil
+        isRecordingUnreadable = false
         Task { [weak self] in
             let duration = await Self.duration(of: url)
             guard let self, cloneDraft.fileURL == url else { return }
             recordingDuration = duration
+            isRecordingUnreadable = duration == nil
         }
+    }
+
+    func recordingImportFailed(_ error: Error) {
+        report(error, label: "Ming recording import failed")
     }
 
     func toggleRecordingPreview() {
@@ -162,28 +176,49 @@ final class MingVoiceStudioModel: NSObject, ObservableObject, AVAudioPlayerDeleg
 
     func submitDesign() async {
         guard !isWorking, designDraft.isValid else { return }
+        let request = designDraft.request
+        await create(.designing, failureLabel: "Ming voice design failed") { [service] in
+            try await service.design(request)
+        } onCreated: {
+            designDraft = MingDesignDraft(language: designDraft.language)
+        }
+    }
+
+    private func create(
+        _ kind: Work,
+        failureLabel: String,
+        request: @escaping () async throws -> SpeechEngineVoice,
+        onCreated: () -> Void
+    ) async {
         errorMessage = nil
         lastCreated = nil
-        work = .designing
-        defer { work = nil }
+        work = kind
+        let task = Task { try await request() }
+        creationTask = task
+        defer {
+            if creationTask == task {
+                work = nil
+                creationTask = nil
+            }
+        }
         do {
-            let voice = try await service.design(designDraft.request)
-            designDraft = MingDesignDraft(language: designDraft.language)
+            let voice = try await task.value
+            if !task.isCancelled {
+                onCreated()
+            }
             await engines.refresh()
+            guard !task.isCancelled else { return }
             lastCreated = voice
         } catch {
-            report(error, label: "Ming voice design failed")
+            guard !task.isCancelled else { return }
+            report(error, label: failureLabel)
         }
     }
 
     func submitClone() async {
         guard !isWorking, cloneDraft.isValid, let fileURL = cloneDraft.fileURL else { return }
-        errorMessage = nil
-        lastCreated = nil
-        work = .cloning
         let draft = cloneDraft
-        let service = service
-        let task = Task { () async throws -> SpeechEngineVoice in
+        await create(.cloning, failureLabel: "Ming voice clone failed") { [service] in
             let audio = try await Self.readAudio(at: fileURL)
             return try await service.clone(
                 MingVoiceCloneRequest(
@@ -195,22 +230,9 @@ final class MingVoiceStudioModel: NSObject, ObservableObject, AVAudioPlayerDeleg
                     audio: audio
                 )
             )
-        }
-        cloneTask = task
-        defer {
-            work = nil
-            cloneTask = nil
-        }
-        do {
-            let voice = try await task.value
-            guard !task.isCancelled else { return }
+        } onCreated: {
             cloneDraft = MingCloneDraft(language: cloneDraft.language)
             recordingDuration = nil
-            await engines.refresh()
-            lastCreated = voice
-        } catch {
-            guard !task.isCancelled else { return }
-            report(error, label: "Ming voice clone failed")
         }
     }
 

@@ -124,6 +124,15 @@ final class DictationPreferencesTests: XCTestCase {
         XCTAssertFalse(preferences.playsSounds)
     }
 
+    func test_aDownloadedEngineIsSelectedOnlyOnceInstalledAndStillWanted() {
+        DictationPreferences.selectDownloadedEngine(.parakeet, replacing: .apple, isInstalled: false, in: defaults)
+        XCTAssertEqual(DictationPreferences(defaults: defaults).engine, .apple)
+        DictationPreferences.selectDownloadedEngine(.parakeet, replacing: .apple, isInstalled: true, in: defaults)
+        XCTAssertEqual(DictationPreferences(defaults: defaults).engine, .parakeet)
+        DictationPreferences.selectDownloadedEngine(.bark, replacing: .apple, isInstalled: true, in: defaults)
+        XCTAssertEqual(DictationPreferences(defaults: defaults).engine, .parakeet)
+    }
+
     func test_unknownEngineFallsBackToApple() {
         defaults.set("whisper", forKey: DictationPreferences.engineKey)
 

@@ -21,7 +21,7 @@ nonisolated enum DictationEngineCopy {
 
     static let recommended: DictationEngineChoice = .barkClean
 
-    static let footer = "Parakeet, Bark and Bark Clean download once from Hugging Face, then run fully on this Mac. Dictation starts working with the one you pick once its download finishes."
+    static let footer = "Parakeet, Bark and Bark Clean download once from Hugging Face, then run fully on this Mac. Dictation keeps using your current engine until a download finishes, then switches."
 
     static func footer(engine: DictationEngineChoice, localeIdentifier: String) -> String {
         guard engine == .bark || engine == .barkClean, !isEnglish(localeIdentifier) else { return footer }
@@ -166,28 +166,25 @@ private struct DictationLocalEngineRow: View {
     }
 
     private func selectIfInstalled() {
-        if case .downloading = models.state {} else if !models.isInstalled {
-            return
-        }
+        guard models.isInstalled else { return }
         choose()
     }
 
     private func choose() {
         selection = choice
-        switch models.state {
-        case .notInstalled, .failed:
-            download()
-        case .downloading:
-            break
-        case .installed, .loadFailed:
-            LocalSpeechModelStore.warmUp(choice)
-        }
+        LocalSpeechModelStore.warmUp(choice)
     }
 
     private func download() {
         removalFailure = nil
-        selection = choice
-        Task { await models.download() }
+        let previous = selection
+        Task {
+            await models.download()
+            DictationPreferences.selectDownloadedEngine(choice, replacing: previous, isInstalled: models.state == .installed, in: .standard)
+            if DictationPreferences(defaults: .standard).engine == choice {
+                LocalSpeechModelStore.warmUp(choice)
+            }
+        }
     }
 
     private func remove() {

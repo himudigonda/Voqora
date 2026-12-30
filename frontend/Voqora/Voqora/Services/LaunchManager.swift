@@ -668,15 +668,13 @@ class LaunchManager: ObservableObject {
                     manifest: manifest,
                     fileManager: fm
                 )
+                try expectedMarker.write(
+                    to: versionMarkerURL,
+                    atomically: true,
+                    encoding: .utf8
+                )
+                Self.recordValidatedRuntime(at: installedServerURL, manifest: manifest, fileManager: fm)
             }.value
-
-            try expectedMarker.write(
-                to: versionMarkerURL,
-                atomically: true,
-                encoding: .utf8
-            )
-
-            Self.recordValidatedRuntime(at: serverURL, manifest: manifest, fileManager: fm)
 
             VoqoraLog.info("LaunchManager", "Backend extracted successfully", ["version": currentVersion])
             isReady = true

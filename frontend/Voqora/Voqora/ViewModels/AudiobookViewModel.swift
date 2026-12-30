@@ -33,6 +33,7 @@ final class AudiobookViewModel: ObservableObject {
         let engine: String
         var pauseScale: Double
         var delivery: SpeechDelivery?
+        var title: String?
     }
 
     var observedProcessing: Set<String> = []
@@ -83,6 +84,7 @@ final class AudiobookViewModel: ObservableObject {
     var uploadQueue: [QueuedUpload] = []
     var pendingUpload: QueuedUpload?
     var uploadGeneration = 0
+    var estimateTask: Task<Void, Never>?
 
     @Published var toast: Toast? = nil
     var toastDismissTask: Task<Void, Never>?

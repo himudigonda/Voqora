@@ -83,6 +83,7 @@ struct OnboardingEngineStep: View {
                 await store.refresh()
             }
         }
+        .onDisappear { store.dismissActionError() }
         .onChange(of: store.revision) { _, _ in
             guard let pending = pendingEngine else { return }
             switch OnboardingEngineChoice.pendingInstall(pending, in: store.engines) {

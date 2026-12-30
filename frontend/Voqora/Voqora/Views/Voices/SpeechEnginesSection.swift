@@ -45,6 +45,7 @@ struct SpeechEnginesSection: View {
                 await store.refresh()
             }
         }
+        .onDisappear { store.dismissActionError() }
         .confirmationDialog(
             "Remove \(pendingRemoval?.name ?? "engine")?",
             isPresented: Binding(get: { pendingRemoval != nil }, set: {

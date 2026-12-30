@@ -18,6 +18,7 @@ final class BackendService: NSObject, @unchecked Sendable {
     }
 
     private var process: Process?
+    private var retiringProcess: Process?
     private var processPipe: Pipe?
     private var logFileHandle: FileHandle?
     private let stateQueue = DispatchQueue(label: "com.voqora.backend.state", qos: .userInitiated)
@@ -173,6 +174,7 @@ final class BackendService: NSObject, @unchecked Sendable {
         pipe.fileHandleForReading.readabilityHandler = { [weak self] readHandle in
             let data = readHandle.availableData
             if data.isEmpty {
+                readHandle.readabilityHandler = nil
                 return
             }
             self?.stateQueue.async {
@@ -243,7 +245,6 @@ final class BackendService: NSObject, @unchecked Sendable {
             }
             guard stillWanted else {
                 VoqoraLog.info("BackendService", "Launch abandoned: stopped during verification")
-                stateQueue.sync { _isLaunching = false }
                 return
             }
             stateQueue.sync {
@@ -263,19 +264,36 @@ final class BackendService: NSObject, @unchecked Sendable {
                     self.processPipe = nil
                     try? self.logFileHandle?.close()
                     self.logFileHandle = nil
+                    _isLaunching = false
+                    recordLaunchFailureLocked("The local speech engine could not start.")
                 }
-                _isLaunching = false
-                recordLaunchFailureLocked("The local speech engine could not start.")
             }
         }
     }
 
-    func forceRestart() {
-        stop()
+    func forceRestart() async {
+        if let running = releaseProcess() {
+            let grace = terminationGrace
+            await Task.detached { Self.terminate(running, grace: grace) }.value
+            stateQueue.sync {
+                if retiringProcess === running {
+                    retiringProcess = nil
+                }
+            }
+        }
         start()
     }
 
     func stop() {
+        let retiring = stateQueue.sync { retiringProcess }
+        let running = releaseProcess()
+        for process in [retiring, running].compactMap(\.self) {
+            Self.terminate(process, grace: terminationGrace)
+        }
+        stateQueue.sync { retiringProcess = nil }
+    }
+
+    private func releaseProcess() -> Process? {
         let running: Process? = stateQueue.sync {
             processPipe?.fileHandleForReading.readabilityHandler = nil
             try? logFileHandle?.close()
@@ -284,17 +302,20 @@ final class BackendService: NSObject, @unchecked Sendable {
             process = nil
             processPipe = nil
             processStartedAtUptime = nil
+            _isLaunching = false
+            if let running {
+                retiringProcess = running
+            }
             return running
         }
         connection.invalidate()
-        if let running {
-            terminate(running)
-        }
+        return running
     }
 
-    private func terminate(_ running: Process) {
+    private nonisolated static func terminate(_ running: Process, grace: TimeInterval) {
+        guard running.isRunning else { return }
         running.terminate()
-        let deadline = Date().addingTimeInterval(terminationGrace)
+        let deadline = Date().addingTimeInterval(grace)
         while running.isRunning, Date() < deadline {
             Thread.sleep(forTimeInterval: 0.05)
         }

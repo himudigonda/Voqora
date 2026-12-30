@@ -43,11 +43,11 @@ struct AudiobookPlayerView: View {
         .backButton("Library", action: onBack)
         .focusable()
         .focusEffectDisabled()
-        .onKeyPress(.space) { bookVM.togglePlayback(); return .handled }
-        .onKeyPress(.leftArrow) { bookVM.skip(by: -15); return .handled }
-        .onKeyPress(.rightArrow) { bookVM.skip(by: 30); return .handled }
-        .onKeyPress("j") { bookVM.skip(by: -15); return .handled }
-        .onKeyPress("l") { bookVM.skip(by: 30); return .handled }
+        .onKeyPress(.space) { bookVM.togglePlayback(of: book); return .handled }
+        .onKeyPress(.leftArrow) { bookVM.skip(by: -15, in: book); return .handled }
+        .onKeyPress(.rightArrow) { bookVM.skip(by: 30, in: book); return .handled }
+        .onKeyPress("j") { bookVM.skip(by: -15, in: book); return .handled }
+        .onKeyPress("l") { bookVM.skip(by: 30, in: book); return .handled }
         .onKeyPress("n") { bookVM.jumpToNextSection(in: book); return .handled }
         .onKeyPress("p") { bookVM.jumpToPreviousSection(in: book); return .handled }
         .onKeyPress("[") { bookVM.setSpeed(Double(bookVM.audio.playbackRate) - 0.25); return .handled }
@@ -272,26 +272,26 @@ private struct PlayerTransport: View {
             TransportGlyph(systemName: "backward.end.fill", label: "Previous Section", size: 15) {
                 bookVM.jumpToPreviousSection(in: book)
             }
+            .disabled(!isCurrentBook)
             TransportGlyph(systemName: "gobackward.15", label: "Back 15 Seconds", size: 20) {
-                bookVM.skip(by: -15)
+                bookVM.skip(by: -15, in: book)
             }
+            .disabled(!isCurrentBook)
             PlayerPlayButton(
                 isPlaying: isCurrentBook && audio.isPlaying,
                 isLoading: bookVM.isLoadingAudio,
                 size: 68
             ) {
-                if isCurrentBook {
-                    bookVM.togglePlayback()
-                } else {
-                    bookVM.play(book)
-                }
+                bookVM.togglePlayback(of: book)
             }
             TransportGlyph(systemName: "goforward.30", label: "Forward 30 Seconds", size: 20) {
-                bookVM.skip(by: 30)
+                bookVM.skip(by: 30, in: book)
             }
+            .disabled(!isCurrentBook)
             TransportGlyph(systemName: "forward.end.fill", label: "Next Section", size: 15) {
                 bookVM.jumpToNextSection(in: book)
             }
+            .disabled(!isCurrentBook)
         }
         .disabled(!isCurrentBook && bookVM.isLoadingAudio)
     }

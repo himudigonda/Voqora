@@ -97,16 +97,28 @@ extension AudiobookViewModel {
               !startingProcessing, !uploadInProgress
         else { return }
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, trimmed != AudiobookImportStaging.displayName(from: staged.lastPathComponent) else { return }
+        let currentTitle = upload.title
+            ?? AudiobookImportStaging.displayName(from: pendingEstimate?.title ?? staged.lastPathComponent)
+        guard !trimmed.isEmpty, trimmed != currentTitle else { return }
         do {
             let renamed = try AudiobookCreateStaging.stageCopy(of: staged, titled: trimmed)
             AudiobookImportStaging.discard(staged)
             upload.source = .document(renamed)
+            upload.title = trimmed
             pendingSource = upload.source
             requestEstimate(upload, replacing: pendingEstimate)
         } catch {
             showToast("Could not rename this audiobook: \(error.localizedDescription)", kind: .error)
         }
+    }
+
+    func estimate(retitled title: String) async -> AudiobookEstimateResponse? {
+        retitlePending(title)
+        let source = pendingSource
+        while uploadInProgress, let estimateTask {
+            await estimateTask.value
+        }
+        return pendingSource == source ? pendingEstimate : nil
     }
 
     func presentEstimate(
@@ -155,7 +167,7 @@ extension AudiobookViewModel {
         let generation = uploadGeneration
         uploadInProgress = true
         let credential = cleanupCredential
-        Task {
+        estimateTask = Task {
             defer {
                 if generation == uploadGeneration {
                     uploadInProgress = false
@@ -199,6 +211,7 @@ extension AudiobookViewModel {
                 engine: upload.engine,
                 pauseScale: upload.pauseScale,
                 delivery: upload.delivery,
+                title: upload.title,
                 cleanup: cleanup
             )
         case let .webPage(url):

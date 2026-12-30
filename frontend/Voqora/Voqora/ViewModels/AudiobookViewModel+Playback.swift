@@ -106,6 +106,23 @@ extension AudiobookViewModel {
         }
     }
 
+    func isCurrent(_ book: Audiobook) -> Bool {
+        nowPlaying?.bookID == book.bookID
+    }
+
+    func togglePlayback(of book: Audiobook) {
+        if isCurrent(book) {
+            togglePlayback()
+        } else if !isLoadingAudio {
+            play(book)
+        }
+    }
+
+    func skip(by seconds: Double, in book: Audiobook) {
+        guard isCurrent(book) else { return }
+        skip(by: seconds)
+    }
+
     func loadTranscript(for bookID: String) {
         transcriptTask?.cancel()
         transcriptState = .loading
@@ -231,6 +248,7 @@ extension AudiobookViewModel {
     }
 
     func jumpToNextSection(in book: Audiobook) {
+        guard isCurrent(book) else { return }
         let starts = chapters(for: book).map(\.startTime)
         if let next = PlaybackTrackNavigation.nextStart(in: starts, after: audio.currentTime) {
             seek(toSeconds: next)
@@ -238,6 +256,7 @@ extension AudiobookViewModel {
     }
 
     func jumpToPreviousSection(in book: Audiobook) {
+        guard isCurrent(book) else { return }
         let starts = chapters(for: book).map(\.startTime)
         seek(toSeconds: PlaybackTrackNavigation.previousStart(in: starts, before: audio.currentTime))
     }

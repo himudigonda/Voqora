@@ -58,6 +58,51 @@ final class AudioServiceRenderTests: XCTestCase {
         XCTAssertGreaterThan(peak(output), 0.5)
     }
 
+    func test_audioArrivingWhileTheScrubberIsDraggedStillPlays() async throws {
+        let audio = makeAudio()
+        startStream(audio, pcm(seconds: 0.25, amplitude: 0.8))
+        audio.isDragging = true
+        audio.playChunk(pcm(seconds: 0.5, amplitude: 0.8), volume: audio.volume)
+        audio.isDragging = false
+        audio.finishStream()
+
+        let output = try await audio.renderForTesting(seconds: 1)
+
+        XCTAssertGreaterThan(audibleFrames(output), Int(0.6 * sampleRate))
+    }
+
+    func test_aDeviceChangeBeforePlaybackBeginsDoesNotSilenceTheStream() async throws {
+        let audio = makeAudio()
+        startStream(audio, Data(count: 200))
+        XCTAssertFalse(audio.isPlaying)
+        audio.simulateConfigurationChangeForTesting(dropsScheduledBuffers: true)
+
+        audio.playChunk(pcm(seconds: 1, amplitude: 0.8), volume: audio.volume)
+        audio.finishStream()
+        let output = try await audio.renderForTesting(seconds: 0.5)
+
+        XCTAssertGreaterThan(peak(output), 0.5)
+    }
+
+    func test_anEngineThatCannotStartReportsTheFailureAndRecovers() {
+        var failing = true
+        let audio = AudioService(startingEngine: false, offlineRendering: true, startEngine: { engine in
+            if failing {
+                throw CocoaError(.featureUnsupported)
+            }
+            try engine.start()
+        })
+        startStream(audio, pcm(seconds: 1, amplitude: 0.8))
+        XCTAssertTrue(audio.outputFailed)
+        XCTAssertFalse(audio.isPlaying)
+
+        failing = false
+        startStream(audio, pcm(seconds: 1, amplitude: 0.8))
+
+        XCTAssertFalse(audio.outputFailed)
+        XCTAssertTrue(audio.isPlaying)
+    }
+
     func test_offlineSeam_completionHandlersReachMainActor() async throws {
         let audio = makeAudio()
         startStream(audio, pcm(seconds: 0.5, amplitude: 0.8))

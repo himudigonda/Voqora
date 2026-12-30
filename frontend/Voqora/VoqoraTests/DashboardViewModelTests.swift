@@ -421,6 +421,24 @@ final class DashboardViewModelTests: XCTestCase {
         )
     }
 
+    func test_anAudioOutputFailureIsShownToTheUser() {
+        let audio = AudioService(startingEngine: false, offlineRendering: true, startEngine: { _ in throw CocoaError(.featureUnsupported) })
+        let vm = DashboardViewModel(
+            backend: BackendService(),
+            system: SystemService(),
+            audio: audio,
+            history: HistoryManager(),
+            startsBackgroundWork: false,
+            defaults: testDefaults
+        )
+
+        audio.prepareForStream()
+        audio.playChunk(Data(count: 48044), volume: 1)
+        audio.finishStream()
+
+        XCTAssertEqual(vm.status, .error(DashboardViewModel.outputFailureMessage))
+    }
+
     func test_isPlayingDoesNotFlipToSpeakingUntilFirstChunkArrives() {
         let audio = AudioService()
         let vm = DashboardViewModel(

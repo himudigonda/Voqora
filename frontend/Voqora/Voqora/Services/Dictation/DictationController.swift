@@ -348,8 +348,16 @@ final class DictationController: ObservableObject {
         }
     }
 
-    private func enqueue(_ event: SpeechRecognitionEvent) {
+    private func enqueue(_ event: SpeechRecognitionEvent, session: Int) {
+        guard session == sessionID else { return }
+        if machine.phase == .preparing, case .level = event {
+            return
+        }
         pendingEvents.append(event)
+        startDraining()
+    }
+
+    private func startDraining() {
         guard drainTask == nil else { return }
         drainTask = Task { [weak self] in
             await self?.drainEvents()
@@ -357,7 +365,7 @@ final class DictationController: ObservableObject {
     }
 
     private func drainEvents() async {
-        while !pendingEvents.isEmpty {
+        while !pendingEvents.isEmpty, machine.phase != .preparing {
             await receive(pendingEvents.removeFirst())
         }
         drainTask = nil
@@ -587,7 +595,7 @@ final class DictationController: ObservableObject {
                 localeIdentifier: preferences.localeIdentifier,
                 allowsServer: preferences.allowsServerRecognition
             ) { [weak self] event in
-                self?.enqueue(event)
+                self?.enqueue(event, session: session)
             }
         } catch {
             guard session == sessionID else { return }
@@ -616,6 +624,7 @@ final class DictationController: ObservableObject {
             "live": "\(live != nil)",
         ])
         await send(.ready)
+        startDraining()
         if finishesWhenReady, session == sessionID, machine.phase == .listening {
             finishesWhenReady = false
             await send(.toggle)

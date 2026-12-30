@@ -212,6 +212,7 @@ final class AudiobookService: NSObject, @unchecked Sendable {
         engine: String?,
         pauseScale: Double? = nil,
         delivery: SpeechDelivery? = nil,
+        title: String? = nil,
         cleanup: LLMCredential? = nil
     ) async throws -> AudiobookEstimateResponse {
         var req = try connection.request(path: "audiobook", method: "POST", timeout: 60)
@@ -233,6 +234,9 @@ final class AudiobookService: NSObject, @unchecked Sendable {
         }
         if let deliveryJSON = SpeechDelivery.deliverable(delivery, forVoice: voice)?.formValue {
             fields.append(("delivery", deliveryJSON))
+        }
+        if let title {
+            fields.append(("title", title))
         }
         if let cleanup {
             fields.append(("llm_provider", cleanup.provider.rawValue))

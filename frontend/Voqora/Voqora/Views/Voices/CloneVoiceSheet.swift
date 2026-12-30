@@ -25,7 +25,7 @@ struct CloneVoiceSheet: View {
     }
 
     private var canSubmit: Bool {
-        model.lastCreated != nil || (model.cloneDraft.isValid && !model.isWorking && vm.isBackendOnline)
+        model.lastCreated != nil || (model.cloneDraft.isValid && model.hasUsableRecording && !model.isWorking && vm.isBackendOnline)
     }
 
     var body: some View {
@@ -54,8 +54,9 @@ struct CloneVoiceSheet: View {
         }
         .onAppear { model.clearResult() }
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: MingVoiceAudio.importTypes) { result in
-            if case let .success(url) = result {
-                model.chooseRecording(url)
+            switch result {
+            case let .success(url): model.chooseRecording(url)
+            case let .failure(error): model.recordingImportFailed(error)
             }
         }
     }
@@ -105,7 +106,7 @@ struct CloneVoiceSheet: View {
                         .truncationMode(.middle)
                     Text(durationNote)
                         .font(vm.font(.bodySmall))
-                        .foregroundStyle(isDurationOutOfRange ? theme.warning : theme.onSurfaceVariant)
+                        .foregroundStyle(model.hasUsableRecording ? theme.onSurfaceVariant : theme.warning)
                 }
             } else {
                 Text("WAV, FLAC, AIFF or MP3")
@@ -122,15 +123,11 @@ struct CloneVoiceSheet: View {
         }
     }
 
-    private var isDurationOutOfRange: Bool {
-        guard let seconds = model.recordingDuration else { return false }
-        return seconds < 5 || seconds > 30
-    }
-
     private var durationNote: String {
+        guard !model.isRecordingUnreadable else { return "Voqora can't read this recording. Choose another file." }
         guard let seconds = model.recordingDuration else { return "Reading recording…" }
         let label = Duration.seconds(seconds).formatted(.time(pattern: .minuteSecond))
-        return isDurationOutOfRange ? "\(label) · works best between 5 and 30 seconds" : label
+        return model.hasUsableRecording ? label : "\(label) · use a clip between 3 and 30 seconds long"
     }
 
     private func primaryAction() {

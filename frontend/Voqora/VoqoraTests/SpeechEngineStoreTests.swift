@@ -180,6 +180,18 @@ final class SpeechEngineStoreTests: XCTestCase {
         XCTAssertNil(store.actionError)
     }
 
+    func test_anErrorSurvivesARefreshUntilItIsDismissed() async {
+        let (store, fake) = makeStore()
+        fake.installError = BackendAPIError.unreachable
+        await store.install("supertonic")
+
+        await store.refresh()
+        XCTAssertNotNil(store.actionError)
+
+        store.dismissActionError()
+        XCTAssertNil(store.actionError)
+    }
+
     func test_uninstallRemovesTheEngineVoices() async {
         let (store, fake) = makeStore(installed: true)
         await store.refresh()

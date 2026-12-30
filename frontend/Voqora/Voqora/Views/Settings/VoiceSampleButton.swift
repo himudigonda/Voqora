@@ -18,6 +18,7 @@ struct VoiceSampleButton: View {
             } else if isPlayingThisVoice {
                 player.stop()
             } else {
+                vm.silenceSpeech(for: "voice sample")
                 player.play(voice: voice, speed: speed)
             }
         } label: {

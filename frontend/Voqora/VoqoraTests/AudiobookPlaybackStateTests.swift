@@ -96,6 +96,32 @@ final class AudiobookPlaybackStateTests: XCTestCase {
         XCTAssertTrue(viewModel.isNowPlayingBarVisible)
     }
 
+    func test_transportForAnotherBookLeavesThePlayingBookAlone() async {
+        let audio = AudioService(startingEngine: false)
+        let loader = DelayedAudioLoader()
+        let viewModel = AudiobookViewModel(
+            audio: audio,
+            providers: StudioFixtures.providers(connected: false),
+            localAudioURL: { _ in try await loader.load() }
+        )
+        viewModel.nowPlaying = makeBook(bookID: "playing")
+        audio.duration = 100
+        audio.currentTime = 50
+        let viewed = makeBook(bookID: "viewed")
+
+        viewModel.skip(by: 30, in: viewed)
+        viewModel.jumpToPreviousSection(in: viewed)
+        viewModel.jumpToNextSection(in: viewed)
+        XCTAssertEqual(audio.currentTime, 50)
+
+        viewModel.togglePlayback(of: viewed)
+        await loader.waitUntilRequested()
+        XCTAssertTrue(viewModel.isLoadingAudio)
+
+        viewModel.stopPlayback()
+        await loader.release()
+    }
+
     func test_stopInvalidatesAnyInFlightBookLoad() async {
         let audio = AudioService(startingEngine: false)
         let loader = DelayedAudioLoader()

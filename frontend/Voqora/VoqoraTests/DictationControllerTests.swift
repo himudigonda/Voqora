@@ -922,6 +922,46 @@ final class DictationControllerTests: XCTestCase {
         XCTAssertEqual(gatedController.phase, .listening)
     }
 
+    func test_aFailureReportedBeforeTheRecognizerIsReadyEndsTheSession() async {
+        let gated = GatedRecognizer()
+        let gatedController = gatedController(gated)
+        let session = Task { await gatedController.toggle() }
+        await yieldUntil { gated.waiting == 1 }
+        gated.handlers.last?(.failed)
+        for _ in 0 ..< 20 {
+            await Task.yield()
+        }
+
+        gated.release()
+        await session.value
+        await yieldUntil { gatedController.phase != .listening }
+
+        XCTAssertNotEqual(gatedController.phase, .listening)
+        XCTAssertNotNil(gatedController.issue)
+    }
+
+    func test_eventsFromACancelledSessionDoNotReachTheNextOne() async {
+        let gated = GatedRecognizer()
+        let gatedController = gatedController(gated)
+        let first = Task { await gatedController.toggle() }
+        await yieldUntil { gated.waiting == 1 }
+        await gatedController.cancel()
+        let second = Task { await gatedController.toggle() }
+        await yieldUntil { gated.waiting == 2 }
+        gated.release()
+        gated.release()
+        await first.value
+        await second.value
+
+        gated.handlers[0](.finalized("Words from the old session."))
+        gated.handlers[0](.ended)
+        gated.handlers[1](.finalized("Fresh words."))
+        gated.handlers[1](.ended)
+        await yieldUntil { gatedController.phase == .idle }
+
+        XCTAssertEqual(inserter.inserted, ["Fresh words."])
+    }
+
     func test_recognizerEventsAreAppliedInArrivalOrder() async {
         let gated = GatedRecognizer()
         let gatedController = gatedController(gated)

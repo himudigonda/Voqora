@@ -353,6 +353,7 @@ struct VoqoraApp: App {
         .windowStyle(.hiddenTitleBar)
         .handlesExternalEvents(matching: ["dashboard"])
         .commands {
+            CommandGroup(replacing: .newItem) {}
             CommandGroup(replacing: .appInfo) {
                 Button("About Voqora") { AppWindows.openAbout() }
             }

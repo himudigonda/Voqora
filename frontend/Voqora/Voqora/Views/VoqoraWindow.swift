@@ -185,9 +185,7 @@ struct VoqoraWindow: View {
 private extension VoqoraWindow {
     var bottomNotices: some View {
         VStack(spacing: 0) {
-            if vm.selectedTab == TabKey.home {
-                HomeStatusMessage()
-            }
+            HomeStatusMessage()
             AudiobookToastView()
                 .environmentObject(vm)
                 .environmentObject(bookVM)

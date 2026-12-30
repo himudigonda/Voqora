@@ -87,6 +87,16 @@ nonisolated struct DictationPreferences: Equatable, Sendable {
         playsSounds = Self.playsSounds(in: defaults)
     }
 
+    static func selectDownloadedEngine(
+        _ choice: DictationEngineChoice,
+        replacing previous: DictationEngineChoice,
+        isInstalled: Bool,
+        in defaults: UserDefaults
+    ) {
+        guard isInstalled, DictationPreferences(defaults: defaults).engine == previous else { return }
+        defaults.set(choice.rawValue, forKey: engineKey)
+    }
+
     static func playsSounds(in defaults: UserDefaults) -> Bool {
         defaults.object(forKey: playsSoundsKey) == nil ? true : defaults.bool(forKey: playsSoundsKey)
     }

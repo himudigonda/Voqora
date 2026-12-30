@@ -183,6 +183,7 @@ struct MingInstallGate<Content: View>: View {
                 }
             }
             .padding(.bottom, Theme.Space.unit)
+            .onDisappear { store.dismissActionError() }
         } else if case let .failed(message) = store.state {
             EmptyStateView(
                 symbol: "exclamationmark.triangle",

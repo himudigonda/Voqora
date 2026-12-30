@@ -263,6 +263,83 @@ final class AudiobookCreateFlowTests: XCTestCase {
         XCTAssertFalse(form.isCreating)
     }
 
+    func test_creatingRightAfterTypingATitleUsesThatTitle() async throws {
+        install()
+        let vm = makeVM()
+        let form = AudiobookCreateForm()
+        form.pasteText = "A short passage that is long enough to narrate."
+        form.pasteTitle = "Passage"
+        form.submitText(library: vm)
+        await waitUntil { vm.pendingEstimate != nil }
+        form.titleDraft = "My Cut"
+
+        let created = await form.create(library: vm)
+
+        XCTAssertTrue(created)
+        let uploads = LibraryStubURLProtocol.requests.filter { $0.method == "POST" && $0.path == "/audiobook" }
+        let last = try XCTUnwrap(uploads.last)
+        XCTAssertNotNil(last.body.range(of: Data("My Cut.txt".utf8)))
+        XCTAssertNotNil(last.body.range(of: Data("name=\"title\"\r\n\r\nMy Cut\r\n".utf8)))
+    }
+
+    func test_creatingWithTheSuggestedTitleDoesNotUploadTheBookAgain() async throws {
+        install()
+        let vm = makeVM()
+        let form = AudiobookCreateForm()
+        form.pasteText = "A short passage that is long enough to narrate."
+        form.pasteTitle = "Unlike The Declared Title"
+        form.submitText(library: vm)
+        await waitUntil { vm.pendingEstimate != nil }
+        try form.adoptTitle(from: XCTUnwrap(vm.pendingEstimate))
+        XCTAssertEqual(form.titleDraft, "An Article")
+
+        let created = await form.create(library: vm)
+
+        XCTAssertTrue(created)
+        XCTAssertEqual(LibraryStubURLProtocol.requests.filter { $0.method == "POST" && $0.path == "/audiobook" }.count, 1)
+    }
+
+    func test_replacingTheSourceWhileCreatingDoesNotCreateTheReplacement() async {
+        install()
+        let vm = makeVM()
+        let form = AudiobookCreateForm()
+        form.pasteText = "A short passage that is long enough to narrate."
+        form.submitText(library: vm)
+        await waitUntil { vm.pendingEstimate != nil }
+        form.titleDraft = "My Cut"
+
+        let creation = Task { await form.create(library: vm) }
+        while !vm.uploadInProgress {
+            await Task.yield()
+        }
+        form.replaceSource(library: vm)
+        vm.presentEstimate(for: .webPage(page), voice: "af_bella", speed: 1, engine: "kokoro")
+        let created = await creation.value
+
+        XCTAssertFalse(created)
+        XCTAssertFalse(LibraryStubURLProtocol.requests.contains { $0.path.hasSuffix("/start") })
+        await waitUntil { vm.pendingEstimate != nil }
+        XCTAssertEqual(vm.pendingSource, .webPage(page))
+        vm.cancelUpload()
+    }
+
+    func test_aTypedTitleSurvivesANewEstimate() async throws {
+        install()
+        let vm = makeVM()
+        let form = AudiobookCreateForm()
+        vm.presentEstimate(for: .webPage(page), voice: "af_bella", speed: 1, engine: "kokoro")
+        await waitUntil { vm.pendingEstimate != nil }
+        let estimate = try XCTUnwrap(vm.pendingEstimate)
+
+        form.adoptTitle(from: estimate)
+        XCTAssertFalse(form.titleDraft.isEmpty)
+        form.titleDraft = "Typed"
+        form.adoptTitle(from: estimate)
+
+        XCTAssertEqual(form.titleDraft, "Typed")
+        vm.cancelUpload()
+    }
+
     func test_formRejectsShortTextAndBadLinks() {
         let vm = makeVM()
         let form = AudiobookCreateForm()

@@ -174,6 +174,40 @@ final class MingVoiceStudioTests: XCTestCase {
         XCTAssertNil(model.lastCreated)
     }
 
+    func test_closingTheDesignSheetDropsItsResultAndFreesTheStudio() async {
+        let service = GatedMingService()
+        let store = SpeechEngineStore(service: IdleEngineService(), directory: EngineVoiceDirectory(defaults: UserDefaults(suiteName: "MingStudioDrop-\(UUID().uuidString)") ?? .standard))
+        let model = MingVoiceStudioModel(service: service, engines: store)
+        model.designDraft = MingDesignDraft(name: "A", language: "en", description: "Warm", sampleText: "")
+
+        let pending = Task { await model.submitDesign() }
+        await service.waitUntilStarted()
+        model.clearResult()
+        XCTAssertNil(model.work)
+        service.release()
+        await pending.value
+
+        XCTAssertNil(model.lastCreated)
+        XCTAssertNil(model.errorMessage)
+        XCTAssertEqual(model.designDraft.name, "A")
+    }
+
+    func test_anUnreadableRecordingIsReportedInsteadOfLoadingForever() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("broken-\(UUID().uuidString).wav")
+        try Data("not audio".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let model = MingVoiceStudioModel(service: GatedMingService(), engines: SpeechEngineStore(service: IdleEngineService()))
+
+        model.chooseRecording(url)
+        for _ in 0 ..< 100 where !model.isRecordingUnreadable {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+
+        XCTAssertTrue(model.isRecordingUnreadable)
+        XCTAssertFalse(model.hasUsableRecording)
+        XCTAssertNil(model.recordingDuration)
+    }
+
     func test_closingTheCloneSheetCancelsAnInFlightClone() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("clone-\(UUID().uuidString).wav")
         try Data("RIFFdata".utf8).write(to: url)

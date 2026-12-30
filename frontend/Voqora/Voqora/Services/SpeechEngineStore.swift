@@ -95,6 +95,10 @@ final class SpeechEngineStore: ObservableObject {
         }
     }
 
+    func dismissActionError() {
+        actionError = nil
+    }
+
     func stopPolling() {
         pollTask?.cancel()
         pollTask = nil

@@ -206,7 +206,7 @@ struct NewAudiobookSourceSection: View {
 
     private func syncTitle() {
         guard let estimate = bookVM.pendingEstimate else { return }
-        form.titleDraft = AudiobookImportStaging.displayName(from: estimate.title)
+        form.adoptTitle(from: estimate)
     }
 
     private func pasteFromClipboard() {
