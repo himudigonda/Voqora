@@ -10,9 +10,7 @@ from dataclasses import dataclass
 from lxml import etree, html
 
 from app.core.config import settings
-from app.services.import_limits import ImportLimitError
-
-TOO_MUCH_TEXT = "This book has more text than Voqora can open safely."
+from app.services.import_limits import TOO_MUCH_TEXT, ImportLimitError
 
 _SKIPPED_TAGS = frozenset(
     {

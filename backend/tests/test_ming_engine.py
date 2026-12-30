@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import subprocess
 import sys
+import time
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -993,3 +996,61 @@ def test_the_worker_drops_silence_around_a_cloned_recording(lead, tail):
         check=True,
     )
     assert float(result.stdout) == pytest.approx(2.0, abs=0.15)
+
+
+@pytest.mark.asyncio
+async def test_uninstall_stops_the_worker_before_deleting_its_files(worker):
+    await MingEngine.ensure_loaded()
+    process = MingEngine._process
+    returncodes: list[int | None] = []
+    uninstall = MingInstaller.uninstall
+
+    def recording() -> None:
+        returncodes.append(process.returncode)
+        uninstall()
+
+    with patch.object(MingInstaller, "uninstall", recording):
+        await EngineManager.uninstall("ming")
+    assert returncodes and returncodes[0] is not None
+    assert not MingEngine.is_loaded()
+
+
+def test_a_worker_exits_when_its_backend_dies(tmp_path):
+    source = ming_engine.WORKER_PATH.read_text()
+    worker = tmp_path / "worker.py"
+    worker.write_text(source.replace('if __name__ == "__main__":\n    main()\n', ""))
+    child = tmp_path / "child.py"
+    child.write_text(
+        "import os, sys, threading, time\n"
+        f"sys.path.insert(0, {str(tmp_path)!r})\n"
+        "import worker\n"
+        "worker.PARENT_POLL_SECONDS = 0.05\n"
+        "threading.Thread(\n"
+        "    target=worker.exit_with_parent, args=(worker.PARENT,), daemon=True\n"
+        ").start()\n"
+        "worker.PROTOCOL.write(f'{os.getpid()}\\n')\n"
+        "worker.PROTOCOL.flush()\n"
+        "time.sleep(30)\n"
+    )
+    launcher = (
+        "import subprocess, sys\n"
+        "child = subprocess.Popen([sys.executable, sys.argv[1]], stdout=subprocess.PIPE)\n"
+        "print(child.stdout.readline().decode(), flush=True)\n"
+    )
+    finished = subprocess.run(
+        [sys.executable, "-c", launcher, str(child)],
+        stdout=subprocess.PIPE,
+        text=True,
+        timeout=20,
+        check=True,
+    )
+    pid = int(finished.stdout)
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return
+        time.sleep(0.05)
+    os.kill(pid, 9)
+    pytest.fail("the worker outlived its backend")

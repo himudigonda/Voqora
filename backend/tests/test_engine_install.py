@@ -363,8 +363,9 @@ def test_engine_manager_reports_per_engine_voices_and_defaults():
         EngineManager.voices("nope")
 
 
-def test_manager_reports_supertonic_missing_and_protects_kokoro():
+@pytest.mark.asyncio
+async def test_manager_reports_supertonic_missing_and_protects_kokoro():
     info = EngineManager.engine_info("supertonic")
     assert info["installed"] is False
     with pytest.raises(EngineInstallError):
-        EngineManager.uninstall("kokoro")
+        await EngineManager.uninstall("kokoro")

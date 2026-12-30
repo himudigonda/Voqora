@@ -614,6 +614,23 @@ def test_render_endpoint_enforces_storage_capacity(started, monkeypatch):
     assert "library is full" in response.json()["detail"]
 
 
+def test_storage_capacity_is_measured_off_the_event_loop(started, monkeypatch):
+    measured: list[bool] = []
+
+    def measure(*args, **kwargs):
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            measured.append(True)
+        else:
+            measured.append(False)
+
+    monkeypatch.setattr("app.api.podcast.ensure_storage_capacity", measure)
+    response = TestClient(app).post("/podcast/render", json=_render_body())
+    assert response.status_code < 300
+    assert measured == [True]
+
+
 def test_render_endpoint_hides_storage_errors(started, monkeypatch):
     def broken(*args, **kwargs):
         raise OSError("/Users/someone/Library/private")

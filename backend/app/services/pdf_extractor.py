@@ -19,7 +19,7 @@ from PIL import Image
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.services.audiobook_store import AudiobookStore
-from app.services.import_limits import ImportLimitError
+from app.services.import_limits import TOO_MUCH_TEXT, ImportLimitError
 
 log = get_logger(__name__)
 
@@ -127,12 +127,16 @@ class PDFExtractor:
                     else [i for i in indices if 0 <= i < len(doc)]
                 )
                 raw: list[str] = []
+                remaining = settings.MAX_EXTRACTED_TEXT_CHARS
                 for index in wanted:
                     textpage = doc[index].get_textpage()
                     try:
                         raw.append(textpage.get_text_range())
                     finally:
                         textpage.close()
+                    remaining -= len(raw[-1])
+                    if remaining < 0:
+                        raise ImportLimitError(TOO_MUCH_TEXT)
             finally:
                 doc.close()
         return resolve_line_hyphens(

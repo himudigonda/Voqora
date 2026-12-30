@@ -161,3 +161,20 @@ def test_fuzz_never_crashes_loses_words_or_breaks_idempotence():
         assert once == n(once), (text, once)
         for word in re.findall(r"[a-z]{4,}", text):
             assert word in once.lower(), (text, once)
+
+
+@pytest.mark.parametrize(
+    ("text", "spoken"),
+    [
+        ("A $50 fee applies.", "A fifty dollars fee applies."),
+        ("Vitamin C $5 off", "Vitamin C five dollars off"),
+        ("A$50", "fifty Australian dollars"),
+        ("US $50", "fifty dollars"),
+        ("50.25 CAD", "fifty Canadian dollars and twenty-five cents"),
+        ("50.25 AUD", "fifty Australian dollars and twenty-five cents"),
+        ("50.5 CHF", "fifty Swiss francs and fifty cents"),
+        ("1.00 CNY", "one yuan"),
+    ],
+)
+def test_currency_keeps_the_article_and_the_minor_unit(text, spoken):
+    assert n(text) == spoken

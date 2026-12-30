@@ -238,10 +238,16 @@ class TTSEngine(PooledEngine):
         if spoken is None:
             return None
         spoken = normalize_for_speech(spoken, request.lang)
-        return KokoroSegment(
-            cls._phonemize(request.model, spoken, request.lang),
-            cls._voice_input(request.model, request.voice),
-        )
+        if not spoken.strip():
+            return None
+        phonemes = [
+            part
+            for part in cls._phonemize(request.model, spoken, request.lang)
+            if part.strip()
+        ]
+        if not phonemes:
+            return None
+        return KokoroSegment(phonemes, cls._voice_input(request.model, request.voice))
 
     @classmethod
     async def prepare(

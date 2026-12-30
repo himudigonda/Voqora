@@ -27,6 +27,7 @@ from app.services.audiobook_service import (
     _wav_header,
 )
 from app.services.audiobook_store import AudiobookStore
+from app.services.import_limits import ImportLimitError
 from app.services.llm_cleaner import LLMCleaner, LLMUsage
 from app.services.llm_providers import LLMCredential
 from app.services.text_normalizer import has_residual_markup
@@ -3814,6 +3815,10 @@ def test_narration_limits_stop_before_the_wav_header_overflows(monkeypatch):
     with pytest.raises(AudiobookLimitError) as full:
         AudiobookService._enforce_narration_limits(0)
     assert _safe_failure(full.value)[0] == "storage_full"
+    assert _safe_failure(ImportLimitError("Too much text.")) == (
+        "import_limit",
+        "Too much text.",
+    )
 
 
 @pytest.mark.asyncio

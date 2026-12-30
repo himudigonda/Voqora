@@ -170,3 +170,52 @@ async def test_non_auth_error_does_not_cancel_siblings(monkeypatch):
 
     assert page_2_completed.is_set()
     assert AudiobookStore.read_meta(bid)["failed_pages"] == [1]
+
+
+@pytest.mark.asyncio
+async def test_a_rejected_key_returns_every_budget_reservation(monkeypatch):
+    bid = _make_book(3)
+    calls = [0]
+
+    async def dispatch(credential, text):
+        calls[0] += 1
+        if calls[0] == 3:
+            raise LLMAuthError("bad key")
+        await asyncio.sleep(60.0)
+
+    monkeypatch.setattr(_lc.LLMCleaner, "clean_page", AsyncMock(side_effect=dispatch))
+    AudiobookService.initialize()
+
+    with pytest.raises(LLMAuthError):
+        await asyncio.wait_for(AudiobookService._phase_clean(bid, CREDENTIAL), 5.0)
+
+    budget = AudiobookStore.read_meta(bid)["budget"]
+    assert [entry["state"] for entry in budget["ledger"]] == ["released"] * 3
+    assert budget["available_usd"] == budget["cap_usd"]
+
+
+@pytest.mark.asyncio
+async def test_a_rejected_key_during_chapter_detection_returns_its_reservation(
+    monkeypatch,
+):
+    bid = _make_book(2)
+    for n in (1, 2):
+        path = AudiobookStore.page_clean_path(bid, n)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("Some narrated text.")
+    monkeypatch.setattr(
+        "app.services.audiobook_service.PDFExtractor.read_outline", lambda path: None
+    )
+    monkeypatch.setattr(
+        _lc.LLMCleaner, "detect_sections", AsyncMock(side_effect=LLMAuthError("bad"))
+    )
+    AudiobookService.initialize()
+
+    with pytest.raises(LLMAuthError):
+        await AudiobookService._phase_section(
+            bid, CREDENTIAL, AudiobookStore.read_meta(bid)
+        )
+
+    budget = AudiobookStore.read_meta(bid)["budget"]
+    assert [entry["state"] for entry in budget["ledger"]] == ["released"]

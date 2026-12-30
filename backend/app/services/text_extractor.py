@@ -21,7 +21,7 @@ from app.core.config import settings
 from app.core.logging import get_logger
 from app.services.audiobook_store import AudiobookStore
 from app.services.epub_reader import read_epub_document, read_epub_member
-from app.services.import_limits import ImportLimitError
+from app.services.import_limits import ImportLimitError, require_openable_text
 from app.services.markup_text import MarkupDocument, read_html_document, table_block
 from app.services.text_normalizer import strip_markdown_for_narration
 
@@ -35,6 +35,7 @@ COVER_FONTS = (
 )
 
 _WORDS_PER_PAGE = 400
+_CHARS_PER_PAGE = 6000
 _BINARY_SNIFF_BYTES = 2048
 _UTF16_BOMS = (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
 
@@ -58,7 +59,7 @@ class TextExtractor:
         """Return the full plain-text content of a TXT, MD, DOCX, EPUB, or HTML file."""
         ext = os.path.splitext(source_path)[1].lower()
         if ext == ".docx":
-            return cls._read_docx_text(source_path)
+            return require_openable_text(cls._read_docx_text(source_path))
         if ext in MARKUP_EXTENSIONS:
             return "\n\n".join(cls._markup_document(source_path).blocks)
         with open(source_path, "rb") as f:
@@ -69,7 +70,7 @@ class TextExtractor:
                 "This file doesn't look like readable text — it may be a "
                 "binary or corrupted file with a .txt/.md extension."
             )
-        return text
+        return require_openable_text(text)
 
     @staticmethod
     def _decode_text(raw: bytes) -> str:
@@ -182,32 +183,53 @@ class TextExtractor:
             blocks.append("\n".join(current))
         return blocks
 
-    _SENTENCE_END_RE = re.compile(r"(?<=[.!?])\s+")
+    _SENTENCE_END_RE = re.compile(r"(?<=[.!?])\s+|(?<=[。！？])")
+
+    @staticmethod
+    def _fits_page(words: int, chars: int) -> bool:
+        return words <= _WORDS_PER_PAGE and chars <= _CHARS_PER_PAGE
+
+    @classmethod
+    def _split_line(cls, line: str) -> list[str]:
+        if cls._fits_page(len(line.split()), len(line)):
+            return [line]
+        units: list[str] = []
+        for sentence in cls._SENTENCE_END_RE.split(line):
+            words = sentence.split()
+            for start in range(0, len(words), _WORDS_PER_PAGE):
+                piece = " ".join(words[start : start + _WORDS_PER_PAGE])
+                units.extend(
+                    piece[offset : offset + _CHARS_PER_PAGE]
+                    for offset in range(0, len(piece), _CHARS_PER_PAGE)
+                )
+        return units
 
     @classmethod
     def _chunk_oversized(cls, para: str) -> list[str]:
         """Break a paragraph longer than a page at line, then sentence, then
-        word boundaries so no single page outgrows _WORDS_PER_PAGE."""
-        units: list[str] = []
-        for line in para.split("\n"):
-            if len(line.split()) <= _WORDS_PER_PAGE:
-                units.append(line)
-                continue
-            for sentence in cls._SENTENCE_END_RE.split(line):
-                words = sentence.split()
-                for start in range(0, len(words), _WORDS_PER_PAGE):
-                    units.append(" ".join(words[start : start + _WORDS_PER_PAGE]))
-
+        word boundaries. A code fence that spans chunks is closed and reopened,
+        so its contents never read as prose."""
         chunks: list[str] = []
         current: list[str] = []
-        current_words = 0
-        for unit in units:
-            wc = len(unit.split())
-            if current_words + wc > _WORDS_PER_PAGE and current:
-                chunks.append("\n".join(current))
-                current, current_words = [], 0
-            current.append(unit)
-            current_words += wc
+        words = chars = 0
+        fence: str | None = None
+        for line in para.split("\n"):
+            is_marker = cls._FENCE_RE.match(line) is not None
+            closes_fence = is_marker and fence is not None
+            for unit in cls._split_line(line):
+                unit_words = len(unit.split())
+                fits = cls._fits_page(words + unit_words, chars + len(unit))
+                if current and not fits and not closes_fence:
+                    if fence is not None:
+                        current.append(fence.strip()[:3])
+                    chunks.append("\n".join(current))
+                    current = [] if fence is None else [fence]
+                    words = chars = 0
+                current.append(unit)
+                words += unit_words
+                chars += len(unit)
+            if is_marker:
+                fence = None if closes_fence else line
         if current:
             chunks.append("\n".join(current))
         return chunks
@@ -220,28 +242,29 @@ class TextExtractor:
         for para in (p.strip() for p in raw_paras):
             if not para:
                 continue
-            if len(para.split()) > _WORDS_PER_PAGE and not cls._FENCE_RE.match(para):
-                paragraphs.extend(c for c in cls._chunk_oversized(para) if c.strip())
-            else:
+            if cls._fits_page(len(para.split()), len(para)):
                 paragraphs.append(para)
+            else:
+                paragraphs.extend(c for c in cls._chunk_oversized(para) if c.strip())
         return paragraphs
 
-    @staticmethod
-    def _paginate(paragraphs: list[str]) -> tuple[list[str], list[int]]:
+    @classmethod
+    def _paginate(cls, paragraphs: list[str]) -> tuple[list[str], list[int]]:
         pages: list[str] = []
         start_pages: list[int] = []
         current: list[str] = []
-        current_words = 0
+        words = chars = 0
 
         for para in paragraphs:
-            wc = len(para.split())
-            if current_words + wc > _WORDS_PER_PAGE and current:
+            para_words = len(para.split())
+            if current and not cls._fits_page(words + para_words, chars + len(para)):
                 pages.append("\n\n".join(current))
                 current = []
-                current_words = 0
+                words = chars = 0
             start_pages.append(len(pages) + 1)
             current.append(para)
-            current_words += wc
+            words += para_words
+            chars += len(para)
 
         if current:
             pages.append("\n\n".join(current))

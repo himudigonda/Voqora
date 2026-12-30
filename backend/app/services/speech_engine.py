@@ -125,6 +125,10 @@ class SpeechEngine:
             return
         cls._is_initializing = True
         cls._load_event.clear()
+        await cls._run_load()
+
+    @classmethod
+    async def _run_load(cls) -> None:
         try:
             log.info(f"{cls.LOG_NAME}.cold_start")
             await cls.load()
@@ -262,10 +266,20 @@ class PooledEngine(SpeechEngine):
     _IDLE_TIMEOUT: float = 900.0
     _executor: concurrent.futures.ThreadPoolExecutor | None = None
     _text_executor: concurrent.futures.ThreadPoolExecutor | None = None
+    _loading: asyncio.Task | None = None
 
     @classmethod
     def initialize(cls) -> None:
         raise NotImplementedError
+
+    @classmethod
+    async def _run_load(cls) -> None:
+        """Outlive a cancelled caller: the loading thread cannot be stopped."""
+        cls._loading = asyncio.create_task(super()._run_load())
+        cls._loading.add_done_callback(
+            lambda task: task.cancelled() or task.exception()
+        )
+        await asyncio.shield(cls._loading)
 
     @classmethod
     async def load(cls) -> None:

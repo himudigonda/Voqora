@@ -299,6 +299,9 @@ async def _render_cover_task(book_id: str, is_pdf: bool) -> None:
         await AudiobookStore.update_meta(book_id, cover_status="failed")
 
 
+_MAX_TITLE_CHARS = 300
+
+
 class _StagedSource(NamedTuple):
     path: str
     file_ext: str
@@ -306,6 +309,7 @@ class _StagedSource(NamedTuple):
     total: int
     content_hash: str
     author: str | None = None
+    chosen_title: str | None = None
 
 
 class _Synthesis(NamedTuple):
@@ -410,7 +414,8 @@ async def _import_staged(
         synthesis.speed,
         synthesis.engine,
     )
-    staged_path, file_ext, title = source.path, source.file_ext, source.title
+    staged_path, file_ext = source.path, source.file_ext
+    title = source.chosen_title or source.title
     total, content_hash = source.total, source.content_hash
     book_id: str | None = None
     try:
@@ -492,7 +497,7 @@ async def _import_staged(
             )
         )
         author = author or source.author
-        if declared_title and file_ext == "epub":
+        if declared_title and file_ext == "epub" and not source.chosen_title:
             title = declared_title
         if page_count > settings.MAX_AUDIOBOOK_PAGES:
             raise HTTPException(
@@ -624,6 +629,7 @@ async def upload_audiobook(
     engine: str | None = Form(default=None),
     pause_scale: float | None = Form(default=None),
     delivery: str | None = Form(default=None),
+    title: str | None = Form(default=None),
     llm_provider: str | None = Form(default=None),
     llm_model: str | None = Form(default=None),
     llm_base_url: str | None = Form(default=None),
@@ -632,7 +638,7 @@ async def upload_audiobook(
 
     Accepts PDF, EPUB, TXT, DOCX, MD, and HTML files. Optional `voice` (a built-in
     voice or blend id), `speed`, `engine` and `pause_scale` form fields snapshot the
-    user's current selection for this book.
+    user's current selection for this book. A `title` replaces the one the file declares.
     """
     filename = file.filename or "Untitled"
     file_ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
@@ -651,7 +657,14 @@ async def upload_audiobook(
     try:
         staged_path, total, content_hash = await _stage_upload(file, file_ext)
         return await _import_staged(
-            _StagedSource(staged_path, file_ext, filename, total, content_hash),
+            _StagedSource(
+                staged_path,
+                file_ext,
+                filename,
+                total,
+                content_hash,
+                chosen_title=" ".join((title or "").split())[:_MAX_TITLE_CHARS] or None,
+            ),
             synthesis,
             pricing_credential,
         )

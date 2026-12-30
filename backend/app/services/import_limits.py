@@ -23,6 +23,9 @@ _SYMLINK_MODE = 0o120000
 _FILE_TYPE_MASK = 0o170000
 
 
+TOO_MUCH_TEXT = "This book has more text than Voqora can open safely."
+
+
 class ImportLimitError(ValueError):
     """A safe, user-actionable import rejection."""
 
@@ -153,6 +156,12 @@ def validate_docx_archive(path: str) -> None:
 def validate_epub_archive(path: str) -> None:
     """Bound EPUB expansion and reject archive traversal/symlink entries."""
     _validate_archive(path, _epub_rules())
+
+
+def require_openable_text(text: str) -> str:
+    if len(text) > settings.MAX_EXTRACTED_TEXT_CHARS:
+        raise ImportLimitError(TOO_MUCH_TEXT)
+    return text
 
 
 def estimated_pcm_bytes(audio_seconds: float) -> int:

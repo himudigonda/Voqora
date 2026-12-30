@@ -13,6 +13,8 @@ import tempfile
 import pytest
 from docx import Document
 
+from app.core.config import settings
+from app.services.import_limits import ImportLimitError
 from app.services.text_extractor import _WORDS_PER_PAGE, TextExtractor
 
 
@@ -487,3 +489,28 @@ def test_damaged_docx_raises_import_error(tmp_path, payload):
 
     with pytest.raises(ImportLimitError):
         TextExtractor.read_text(str(path))
+
+
+def test_text_without_spaces_still_splits_into_pages():
+    text = "这是一个句子。" * 5000
+    pages = TextExtractor.split_pages(text)
+    assert max(len(page) for page in pages) <= 6000 + 1000
+    assert "".join(pages).replace("\n", "") == text
+
+
+def test_an_oversized_fence_closes_and_reopens_on_every_page():
+    lines = [f"value {number}" for number in range(1000)]
+    pages = TextExtractor.split_pages("\n".join(["```python", *lines, "```"]))
+    assert len(pages) > 1
+    for page in pages:
+        assert page.startswith("```python\n")
+        assert page.endswith("\n```")
+    assert sum(page.count("value ") for page in pages) == 1000
+
+
+def test_text_past_the_extraction_limit_is_rejected(monkeypatch, tmp_path):
+    monkeypatch.setattr(settings, "MAX_EXTRACTED_TEXT_CHARS", 10)
+    source = tmp_path / "long.txt"
+    source.write_text("This is far too long.")
+    with pytest.raises(ImportLimitError):
+        TextExtractor.read_text(str(source))

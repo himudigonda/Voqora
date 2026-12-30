@@ -1,3 +1,5 @@
+import asyncio
+import threading
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -600,3 +602,51 @@ def test_short_text_with_dense_digits_is_still_measured():
     parts = _phonemize(" ".join(["1234567"] * 15), phonemes_per_character=10)
     assert len(parts) > 1
     assert all(len(part) <= MAX_PHONEMES for part in parts)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("segment", ["[1]", "👍", "---"])
+async def test_a_segment_with_nothing_to_say_is_skipped_instead_of_failing(segment):
+    model = kokoro_mock()
+    model.tokenizer = SimpleNamespace(
+        phonemize=lambda text, lang: "".join(
+            c for c in text if c.isalnum() or c.isspace()
+        )
+    )
+    failed: list[str] = []
+    with patch.object(TTSEngine, "_model", model):
+        spoken = [
+            index
+            async for index, _ in TTSEngine.render(
+                ["Before.", segment, "After."], _request(model=model), failed
+            )
+        ]
+    assert failed == []
+    assert spoken == [0, 2]
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_cold_start_keeps_one_load_for_the_next_caller(monkeypatch):
+    release = threading.Event()
+    started: list[int] = []
+
+    def initialize():
+        started.append(1)
+        release.wait(5)
+        TTSEngine._model = MockKokoro()
+
+    monkeypatch.setattr(TTSEngine, "_load_event", asyncio.Event())
+    monkeypatch.setattr(TTSEngine, "initialize", initialize)
+    first = asyncio.create_task(TTSEngine.ensure_loaded())
+    while not started:
+        await asyncio.sleep(0.001)
+    first.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    assert TTSEngine.is_busy()
+    second = asyncio.create_task(TTSEngine.ensure_loaded())
+    await asyncio.sleep(0)
+    release.set()
+    await second
+    assert started == [1]
+    assert not TTSEngine.is_busy()

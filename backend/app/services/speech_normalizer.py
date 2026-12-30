@@ -279,7 +279,8 @@ def _money_range_sub(m: re.Match) -> str:
 
 
 _DOLLAR_PREFIX_RE = re.compile(
-    rf"(?<![\w.$])(USD|CAD|AUD|NZD|HKD|SGD|US|NZ|HK|[CAS])\s?\$\s?({_NUM})(?:\.(\d+))?"
+    rf"(?<![\w.$])(USD|CAD|AUD|NZD|HKD|SGD|US|NZ|HK|[CAS](?=\$))\s?\$\s?({_NUM})"
+    r"(?:\.(\d+))?"
     rf"(?:\s?({_MAG_ALT})(?![A-Za-z0-9]))?(?![\d]|[.,]\d)"
 )
 
@@ -300,9 +301,7 @@ def _code_sub(m: re.Match) -> str:
     intpart, frac, code = m.groups()
     sym = {"USD": "$", "EUR": "€", "GBP": "£", "JPY": "¥", "INR": "₹"}.get(code)
     if sym is None:
-        one, many = _PREFIX_CURRENCY_WORDS[code]
-        value = int(intpart.replace(",", ""))
-        return f"{_digits_to_words(intpart.replace(',', ''))} {one if value == 1 else many}"
+        return _code_amount(code, intpart, frac)
     return _money_amount(sym, intpart, frac, None)
 
 
@@ -849,18 +848,19 @@ _MINOR_UNIT_WORDS = {
 }
 
 
-def _prefix_currency_sub(m: re.Match) -> str:
-    code = m.group(1).rstrip(".").upper()
+def _code_amount(code: str, intpart: str, frac: str | None) -> str:
     one, many = _PREFIX_CURRENCY_WORDS[code]
-    value = int(m.group(2).replace(",", ""))
-    out = (
-        f"{_digits_to_words(m.group(2).replace(',', ''))} {one if value == 1 else many}"
-    )
-    if m.group(3) and int(m.group(3).ljust(2, "0")) > 0 and code not in _NO_MINOR_UNIT:
-        cents = int(m.group(3).ljust(2, "0"))
+    digits = intpart.replace(",", "")
+    out = f"{_digits_to_words(digits)} {one if int(digits) == 1 else many}"
+    cents = int(frac.ljust(2, "0")) if frac else 0
+    if cents and code not in _NO_MINOR_UNIT:
         cent1, centn = _MINOR_UNIT_WORDS.get(code, ("cent", "cents"))
         out += f" and {int_to_words(cents)} {cent1 if cents == 1 else centn}"
     return out
+
+
+def _prefix_currency_sub(m: re.Match) -> str:
+    return _code_amount(m.group(1).rstrip(".").upper(), m.group(2), m.group(3))
 
 
 # Anchor to a token start: unanchored, a run like "a.a.a..." makes the scan quadratic.

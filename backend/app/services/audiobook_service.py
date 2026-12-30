@@ -39,6 +39,7 @@ from app.services import podcast_library
 from app.services.audiobook_store import AudiobookStore, _now_iso
 from app.services.delivery import Delivery, delivery_from_record
 from app.services.engine_manager import EngineManager
+from app.services.import_limits import ImportLimitError
 from app.services.llm_cleaner import FLEX_HTTP_OPTIONS, LLMCleaner
 from app.services.llm_providers import (
     LLMAuthError,
@@ -105,6 +106,8 @@ def _safe_failure(error: Exception) -> tuple[str, str]:
     """Map internal failures to stable, non-content-bearing UI state."""
     if isinstance(error, AudiobookLimitError):
         return error.code, error.message
+    if isinstance(error, ImportLimitError):
+        return "import_limit", str(error)
     if isinstance(error, LLMConfigError):
         return error.code, error.user_message
     if isinstance(error, (LLMCapacityError, LLMRateLimitError)):
@@ -1074,6 +1077,7 @@ class AudiobookService:
                 )
                 sections = []
             except LLMConfigError:
+                await cls._release_llm_reservation(book_id, receipt_id)
                 raise
             except LLMCapacityError:
                 await cls._release_llm_reservation(book_id, receipt_id)
@@ -1169,6 +1173,7 @@ class AudiobookService:
         sem = asyncio.Semaphore(cls._CLEAN_PARALLELISM)
         state_lock = asyncio.Lock()
         progress = {"done": done_count}
+        receipts: list[str] = []
         provider_name = credential.name if credential else "The AI provider"
         if uses_llm_cleanup and pending and not credential:
             raise LLMAuthError(
@@ -1244,6 +1249,8 @@ class AudiobookService:
                         ),
                         tier=gemini_tier,
                     )
+                    if receipt_id is not None:
+                        receipts.append(receipt_id)
                 cost_capped = (
                     uses_llm_cleanup
                     and not cannot_read_scan
@@ -1466,6 +1473,8 @@ class AudiobookService:
                 other_exc = other_exc or exc
 
         if config_exc is not None:
+            for receipt_id in receipts:
+                await cls._release_llm_reservation(book_id, receipt_id)
             raise config_exc
         if cost_approval_exc is not None:
             raise cost_approval_exc
@@ -1716,6 +1725,50 @@ class AudiobookService:
             raise
 
     @classmethod
+    def _write_transcript(
+        cls,
+        book_id: str,
+        page_count: int,
+        page_to_time: dict[str, float],
+        total_seconds: float,
+        sections: list[dict[str, Any]],
+        meta: dict[str, Any],
+    ) -> int:
+        page_texts: dict[str, str] = {}
+        for n in range(1, page_count + 1):
+            path = AudiobookStore.page_clean_path(book_id, n)
+            if os.path.exists(path):
+                with open(path, encoding="utf-8") as f:
+                    page_texts[str(n)] = f.read()
+        page_status = dict(meta.get("page_status") or {})
+        transcript = {
+            "book_id": book_id,
+            "sections": sections,
+            "page_to_time": page_to_time,
+            "total_audio_seconds": total_seconds,
+            "pages": page_texts,
+            "page_status": page_status,
+            "lines": cls._timed_lines(
+                book_id,
+                page_count,
+                page_to_time,
+                page_status,
+                float(meta.get("speed") or 1.0),
+                _book_pause_scale(meta),
+                cls._speaker_labels(book_id, meta),
+            ),
+        }
+        if podcast_library.is_podcast(meta):
+            transcript["kind"] = meta["kind"]
+            transcript["speakers"] = list(meta.get("speakers") or [])
+        tpath = AudiobookStore.transcript_path(book_id)
+        tmp = tpath + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(transcript, f, ensure_ascii=False)
+        os.replace(tmp, tpath)
+        return sum(len(text.split()) for text in page_texts.values())
+
+    @classmethod
     async def _phase_concat(cls, book_id: str, meta: dict[str, Any]) -> dict[str, Any]:
         await AudiobookStore.update_meta(book_id, status="concatenating")
         cls._emit(book_id, "phase_started", phase="concatenating")
@@ -1783,40 +1836,17 @@ class AudiobookService:
             sections=timed_sections,
         )
 
+        current_meta = AudiobookStore.read_meta(book_id) or meta
         try:
-            page_texts: dict[str, str] = {}
-            for n in range(1, page_count + 1):
-                cp = AudiobookStore.page_clean_path(book_id, n)
-                if os.path.exists(cp):
-                    with open(cp, encoding="utf-8") as f:
-                        page_texts[str(n)] = f.read()
-            current_meta = AudiobookStore.read_meta(book_id) or meta
-            page_status = dict(current_meta.get("page_status") or {})
-            transcript = {
-                "book_id": book_id,
-                "sections": timed_sections,
-                "page_to_time": page_to_time,
-                "total_audio_seconds": total_seconds,
-                "pages": page_texts,
-                "page_status": page_status,
-                "lines": cls._timed_lines(
-                    book_id,
-                    page_count,
-                    page_to_time,
-                    page_status,
-                    float(current_meta.get("speed") or 1.0),
-                    _book_pause_scale(current_meta),
-                    cls._speaker_labels(book_id, current_meta),
-                ),
-            }
-            if podcast_library.is_podcast(current_meta):
-                transcript["kind"] = current_meta["kind"]
-                transcript["speakers"] = list(current_meta.get("speakers") or [])
-            tpath = AudiobookStore.transcript_path(book_id)
-            tmp = tpath + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(transcript, f, ensure_ascii=False)
-            os.replace(tmp, tpath)
+            words_actual = await asyncio.to_thread(
+                cls._write_transcript,
+                book_id,
+                page_count,
+                page_to_time,
+                total_seconds,
+                timed_sections,
+                current_meta,
+            )
         except Exception as exc:
             log.warning(
                 "audiobook.transcript_write_failed",
@@ -1824,13 +1854,6 @@ class AudiobookService:
                 exc_info=True,
             )
             raise RuntimeError("Failed to write transcript") from exc
-
-        words_actual = 0
-        for n in range(1, page_count + 1):
-            cp = AudiobookStore.page_clean_path(book_id, n)
-            if os.path.exists(cp):
-                with open(cp, encoding="utf-8") as f:
-                    words_actual += len(f.read().split())
 
         created_at = meta.get("created_at", _now_iso())
         try:

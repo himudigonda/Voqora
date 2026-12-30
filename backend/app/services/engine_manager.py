@@ -4,6 +4,7 @@ Single point of dispatch for inference. Routes each request to its engine
 through one table, so endpoints never import an engine directly.
 """
 
+import asyncio
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import aclosing
 
@@ -170,7 +171,7 @@ class EngineManager:
         return cls.engine_info(engine)
 
     @classmethod
-    def uninstall(cls, engine: str) -> dict:
+    async def uninstall(cls, engine: str) -> dict:
         cls.require_known(engine)
         if engine not in INSTALLERS:
             raise EngineInstallError("Kokoro is built in and cannot be removed.")
@@ -179,8 +180,9 @@ class EngineManager:
                 f"{engine.capitalize()} is loading or speaking. "
                 "Try again when it finishes."
             )
-        INSTALLERS[engine].uninstall()
-        ENGINES[engine].unload()
+        if not INSTALLERS[engine].is_downloading():
+            await ENGINES[engine].shutdown()
+        await asyncio.to_thread(INSTALLERS[engine].uninstall)
         return cls.engine_info(engine)
 
     @classmethod

@@ -1017,11 +1017,18 @@ async def test_local_section_phase_uses_the_epub_table_of_contents(tmp_path):
     ]
 
 
-def _upload(filename: str, content: bytes, content_type: str = "application/epub+zip"):
+def _upload(
+    filename: str,
+    content: bytes,
+    content_type: str = "application/epub+zip",
+    title: str | None = None,
+):
     from app.main import app
 
     return TestClient(app).post(
-        "/audiobook", files={"file": (filename, content, content_type)}
+        "/audiobook",
+        files={"file": (filename, content, content_type)},
+        data={"title": title} if title is not None else None,
     )
 
 
@@ -1032,6 +1039,25 @@ def no_cover_render(monkeypatch):
         TextExtractor, "render_cover", classmethod(lambda cls, b: rendered.append(b))
     )
     return rendered
+
+
+@pytest.mark.parametrize(
+    ("chosen", "expected"),
+    [
+        ("Mine: a/b", "Mine: a/b"),
+        ("  ", "Declared"),
+        ("x" * 400, "x" * 300),
+    ],
+)
+def test_upload_epub_prefers_the_title_the_user_chose(
+    tmp_path, no_cover_render, chosen, expected
+):
+    path = write_epub(tmp_path / "file-name.epub", three_chapters(), title="Declared")
+
+    response = _upload("file-name.epub", Path(path).read_bytes(), title=chosen)
+
+    assert response.status_code == 200
+    assert response.json()["title"] == expected
 
 
 def test_upload_epub_uses_package_title_and_author(tmp_path, no_cover_render):

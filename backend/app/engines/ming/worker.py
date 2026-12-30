@@ -5,7 +5,9 @@ import os
 import queue
 import sys
 import threading
+import time
 
+PARENT = os.getppid()
 PROTOCOL = os.fdopen(os.dup(1), "w", buffering=1, encoding="utf-8")
 os.dup2(2, 1)
 sys.stdout = sys.stderr
@@ -31,10 +33,18 @@ SILENCE_TAIL_SECONDS = 0.3
 REFERENCE_FRAME_SECONDS = 0.02
 REFERENCE_MARGIN_SECONDS = 0.05
 REFERENCE_SILENCE_RATIO = 0.1
+PARENT_POLL_SECONDS = 2.0
 
 
 class Cancelled(Exception):
     pass
+
+
+def exit_with_parent(parent):
+    """The backend can be killed while a load or a decode ignores stdin."""
+    while os.getppid() == parent:
+        time.sleep(PARENT_POLL_SECONDS)
+    os._exit(0)
 
 
 def parse_arguments():
@@ -438,6 +448,7 @@ def serve(speaker, inbox):
 
 def main():
     arguments = parse_arguments()
+    threading.Thread(target=exit_with_parent, args=(PARENT,), daemon=True).start()
     speaker = load_speaker(arguments.code, arguments.model)
     synthesize(
         speaker,

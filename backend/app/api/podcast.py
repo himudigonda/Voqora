@@ -312,7 +312,7 @@ def _generation_http_error(error: Exception) -> HTTPException:
     )
 
 
-def _require_render_capacity(script: PodcastScript) -> float:
+async def _require_render_capacity(script: PodcastScript) -> float:
     seconds = podcast_library.estimated_audio_seconds(script)
     if seconds > settings.MAX_AUDIOBOOK_DURATION_SECONDS:
         raise HTTPException(
@@ -320,7 +320,8 @@ def _require_render_capacity(script: PodcastScript) -> float:
             detail="This podcast would exceed Voqora's 24-hour narration limit.",
         )
     try:
-        ensure_storage_capacity(
+        await asyncio.to_thread(
+            ensure_storage_capacity,
             len(podcast_library.transcript_text(script).encode("utf-8")),
             seconds,
             library_root=AudiobookStore.root_dir(),
@@ -355,7 +356,7 @@ async def render_podcast(req: RenderRequest):
     """Create a podcast Library item and narrate it turn by turn."""
     title = req.title or req.script.title
     script = req.script.model_copy(update={"title": title})
-    seconds = _require_render_capacity(script)
+    seconds = await _require_render_capacity(script)
     book_id = await _create_item(script, title)
     try:
         accepted = await AudiobookService.start(book_id, None, uses_llm_cleanup=False)
