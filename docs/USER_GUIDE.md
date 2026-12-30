@@ -195,8 +195,8 @@ The top of **Settings -> Dictation** lists four engines. The default is Apple.
 | Bark | English, keeps every word including "um" and repeats | about 440 MB |
 | Bark Clean | English, leaves out "um", "uh", false starts and repeats | about 450 MB |
 
-A local engine is used once its download has finished. Until then, dictation uses
-the Apple engine.
+A local engine is used once its download has finished. Until then, dictation keeps
+using the engine you had.
 
 ## Choose a voice and speed
 

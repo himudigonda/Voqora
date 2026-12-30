@@ -148,14 +148,6 @@ of the way once it is set up. The [architecture guide](docs/architecture.md)
 maps those boundaries; the [technical deep dive](https://himudigonda.me/blog/voqora)
 explains the decisions behind them.
 
-## Measured on the launch machine
-
-On an Apple M2 Pro with 16 GB memory, a local benchmark run on 2026-07-30
-measured **458 ms** to first audio for a mixed passage and **2.7x real-time**
-generation. Medium-passage scenarios measured **2.8–2.9x real time**. These
-are engine measurements after normal warm-up, not a universal
-keyboard-to-speaker latency promise. The exact scenario matrix is regenerated
-with `make benchmark` before a release or public performance claim.
 
 ## Install notes
 

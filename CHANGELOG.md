@@ -1,17 +1,6 @@
 # Changelog
 
-## [2.2.1] - 2026-12-15
-
-- Speech starts about twice as fast with Kokoro and Supertonic, with even
-  pauses between sentences
-- Ming starts speaking in under a second, renders faster than real time after
-  its one-time **Update**, and never stops mid-read
-- Cloned Ming voices no longer come out silent when the recording has quiet
-  edges
-- Voqora shows **Buffering** with a percentage when your Mac cannot keep up,
-  and frees an idle speech engine's memory
-
-## [2.2.0] - 2026-12-09
+## [2.2.1] - 2027-01-10
 
 Voqora 2 is a full redesign and the first public release since 1.2.6. It is
 free, and speech still runs entirely on your Mac.
@@ -40,6 +29,11 @@ free, and speech still runs entirely on your Mac.
 - Browse Voices, blends, designed and cloned voices, and a pronunciation
   dictionary
 - Supertonic and Ming as optional engines beside the built-in Kokoro
+- Speech starts about twice as fast with Kokoro and Supertonic, with even
+  pauses between sentences
+- Ming starts speaking in under a second and renders faster than real time
+- **Buffering** shows a percentage when your Mac cannot keep up, and an idle
+  speech engine frees its memory
 
 ### Create and understand
 
@@ -64,6 +58,18 @@ free, and speech still runs entirely on your Mac.
 - Outlined buttons, chips and segmented controls no longer show stray marks at
   their ends
 - The speech engine banner clears promptly when Voqora starts in the background
+- Voqora says so when it cannot start audio output, instead of staying silent
+- Dragging the playback slider no longer drops audio that is still arriving
+- Restarting the speech service no longer freezes the window
+- A new dictation engine is used only once its download has finished
+- The player's keys and buttons act only on the book you are looking at
+- A title you type for a new audiobook is kept, including for EPUBs that declare
+  their own
+- Voice cloning explains a recording it cannot read or that is too short or long
+- Long documents in Chinese and Japanese split into normal pages, and amounts
+  such as "CHF 5.50" keep their cents
+- The browser extension reads selections inside frames, and stopping a long
+  page stops the rest of it
 
 ## [2.1.15] - Internal build (unreleased) - 2026-12-09
 
