@@ -1,22 +1,50 @@
-import { MAX_PAGE_CHARS, SPEAK_MODE } from "./config.js";
+import { BUSY_RETRY_DELAYS_MS, MAX_PAGE_CHARS, SPEAK_MODE } from "./config.js";
 import { splitIntoChunks } from "./chunking.js";
-import { noPageTextError, noSelectionError } from "./errors.js";
+import { ErrorCode, noPageTextError, noSelectionError } from "./errors.js";
 import { requireSettings } from "./settings.js";
 
 function cleaned(text) {
   return typeof text === "string" ? text.trim().slice(0, MAX_PAGE_CHARS).trim() : "";
 }
 
-export function createReader({ settingsArea, createClient, pageAccess }) {
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export function createReader({ settingsArea, createClient, pageAccess, wait = sleep }) {
+  let currentReading = 0;
+
   async function client() {
     return createClient(await requireSettings(settingsArea));
   }
 
+  async function speakWhenAccepted(voqora, part, mode, isCurrent) {
+    for (const delay of BUSY_RETRY_DELAYS_MS) {
+      try {
+        await voqora.speak(part, mode);
+        return;
+      } catch (error) {
+        if (error?.code !== ErrorCode.rateLimited) {
+          throw error;
+        }
+      }
+      await wait(delay);
+      if (!isCurrent()) {
+        return;
+      }
+    }
+    await voqora.speak(part, mode);
+  }
+
   async function readText(text) {
+    currentReading += 1;
+    const reading = currentReading;
+    const isCurrent = () => reading === currentReading;
     const parts = splitIntoChunks(text);
     const voqora = await client();
     for (const [index, part] of parts.entries()) {
-      await voqora.speak(part, index === 0 ? SPEAK_MODE.replace : SPEAK_MODE.queue);
+      if (!isCurrent()) {
+        break;
+      }
+      await speakWhenAccepted(voqora, part, index === 0 ? SPEAK_MODE.replace : SPEAK_MODE.queue, isCurrent);
     }
     return { total: parts.length };
   }
@@ -33,7 +61,10 @@ export function createReader({ settingsArea, createClient, pageAccess }) {
       return readText(text);
     },
 
-    async readPage({ tabId }) {
+    async readPage({ tabId } = {}) {
+      if (!Number.isInteger(tabId)) {
+        throw noPageTextError();
+      }
       const text = cleaned(await pageAccess.pageText(tabId));
       if (text.length === 0) {
         throw noPageTextError();
@@ -42,6 +73,7 @@ export function createReader({ settingsArea, createClient, pageAccess }) {
     },
 
     async stop() {
+      currentReading += 1;
       const voqora = await client();
       await voqora.stop();
     },

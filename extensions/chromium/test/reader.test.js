@@ -6,20 +6,27 @@ import { ErrorCode, VoqoraError } from "../src/errors.js";
 import { createReader } from "../src/reader.js";
 import { MemoryArea, VALID_KEY } from "./helpers/fakes.js";
 
-function setup({ settings = { port: 51851, apiKey: VALID_KEY }, selection = "", page = "", speakError = null, failOnCall = null } = {}) {
+function setup({ settings = { port: 51851, apiKey: VALID_KEY }, selection = "", page = "", speakError = null, failOnCall = null, busyReplies = 0, onSpeak = null } = {}) {
   const spoken = [];
   const stops = [];
   const clients = [];
+  const waits = [];
+  let busyLeft = busyReplies;
   const reader = createReader({
     settingsArea: new MemoryArea(settings),
     createClient: (resolved) => {
       clients.push(resolved);
       return {
         speak: async (text, mode) => {
+          if (busyLeft > 0) {
+            busyLeft -= 1;
+            throw new VoqoraError(ErrorCode.rateLimited, "busy");
+          }
           if (speakError && (failOnCall === null || spoken.length === failOnCall)) {
             throw speakError;
           }
           spoken.push({ text, mode });
+          await onSpeak?.(reader);
           return `id-${spoken.length}`;
         },
         stop: async () => {
@@ -32,8 +39,11 @@ function setup({ settings = { port: 51851, apiKey: VALID_KEY }, selection = "", 
       selection: async () => selection,
       pageText: async () => page,
     },
+    wait: async (ms) => {
+      waits.push(ms);
+    },
   });
-  return { reader, spoken, stops, clients };
+  return { reader, spoken, stops, clients, waits };
 }
 
 test("reads the context menu selection without touching the page", async () => {
@@ -99,6 +109,29 @@ test("a failed first part sends nothing more", async () => {
     speakError: new VoqoraError(ErrorCode.appNotListening, "not listening"),
   });
   await assert.rejects(reader.readPage({ tabId: 1 }), { code: ErrorCode.appNotListening });
+  assert.deepEqual(spoken, []);
+});
+
+test("waits and retries a part while Voqora is busy", async () => {
+  const { reader, spoken, waits } = setup({ page: "Readable page text.", busyReplies: 2 });
+  assert.deepEqual(await reader.readPage({ tabId: 1 }), { total: 1 });
+  assert.deepEqual(spoken, [{ text: "Readable page text.", mode: "replace" }]);
+  assert.deepEqual(waits, [1000, 2000]);
+});
+
+test("stopping mid-page sends no more parts", async () => {
+  const { reader, spoken, stops } = setup({
+    page: `${"a ".repeat(30000)}\n\n${"b ".repeat(30000)}`,
+    onSpeak: (current) => current.stop(),
+  });
+  await reader.readPage({ tabId: 1 });
+  assert.equal(spoken.length, 1);
+  assert.equal(stops.length, 1);
+});
+
+test("a page request without a tab reports no readable text", async () => {
+  const { reader, spoken } = setup({ page: "text" });
+  await assert.rejects(reader.readPage({}), { code: ErrorCode.noPageText });
   assert.deepEqual(spoken, []);
 });
 

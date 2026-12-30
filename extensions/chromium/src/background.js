@@ -1,43 +1,17 @@
 import { createVoqoraClient } from "./api.js";
-import { MAX_PAGE_CHARS } from "./config.js";
-import { restrictedPageError } from "./errors.js";
+import { createPageAccess } from "./page-access.js";
 import { createReader } from "./reader.js";
 import { Action, badgeText, errorStatus, runAction } from "./status.js";
 
 const MENU_READ_SELECTION = "voqora-read-selection";
 const MENU_READ_PAGE = "voqora-read-page";
 const STATUS_KEY = "lastStatus";
-const PAGE_SCRIPT = "src/page-text.js";
 const DEFAULT_TITLE = "Voqora";
-
-async function runInTab(tabId, func, args = []) {
-  try {
-    await chrome.scripting.executeScript({ target: { tabId }, files: [PAGE_SCRIPT] });
-    const [injection] = await chrome.scripting.executeScript({ target: { tabId }, func, args });
-    return typeof injection?.result === "string" ? injection.result : "";
-  } catch {
-    throw restrictedPageError();
-  }
-}
-
-const pageAccess = Object.freeze({
-  selection: (tabId) => runInTab(tabId, () => globalThis.VoqoraPageText.selectedText(window)),
-  pageText: (tabId) =>
-    runInTab(
-      tabId,
-      (maxChars) =>
-        globalThis.VoqoraPageText.extractReadableText(document, {
-          isHidden: globalThis.VoqoraPageText.browserIsHidden(window),
-          maxChars,
-        }),
-      [MAX_PAGE_CHARS],
-    ),
-});
 
 const reader = createReader({
   settingsArea: chrome.storage.local,
   createClient: (settings) => createVoqoraClient(settings),
-  pageAccess,
+  pageAccess: createPageAccess(chrome.scripting),
 });
 
 async function showStatus(status) {

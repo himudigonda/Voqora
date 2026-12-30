@@ -14,6 +14,7 @@ export const ErrorCode = Object.freeze({
   noSelection: "no_selection",
   noPageText: "no_page_text",
   restrictedPage: "restricted_page",
+  pageChanged: "page_changed",
 });
 
 const INTEGRATIONS = "Preferences -> Integrations";
@@ -46,6 +47,10 @@ export function restrictedPageError() {
     ErrorCode.restrictedPage,
     "Your browser doesn't let extensions read this page. Try a regular web page.",
   );
+}
+
+export function pageChangedError() {
+  return new VoqoraError(ErrorCode.pageChanged, "The page changed before Voqora could read it. Try again.");
 }
 
 export function retryAfterSeconds(value) {
