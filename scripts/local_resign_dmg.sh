@@ -31,7 +31,7 @@ cp -R "$MOUNT/Voqora.app" "$WORK/stage/"
 hdiutil detach "$MOUNT" >/dev/null
 
 codesign --force --sign "$HASH" \
-    --preserve-metadata=identifier,entitlements,requirements,flags,runtime \
+    --preserve-metadata=identifier,entitlements,flags,runtime \
     "$WORK/stage/Voqora.app"
 codesign --verify --deep --strict "$WORK/stage/Voqora.app"
 

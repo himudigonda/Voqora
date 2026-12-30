@@ -25,7 +25,7 @@ DECLARED_LENGTH="$(printf '%s\n' "$ENCLOSURE" | sed -n 's/.* length="\([0-9][0-9
 ACTUAL_LENGTH="$(stat -f%z "$DMG_PATH")"
 [ "$DECLARED_LENGTH" = "$ACTUAL_LENGTH" ] || fail "Appcast length is ${DECLARED_LENGTH}; DMG is ${ACTUAL_LENGTH}. Re-sign this exact file."
 
-SIGN_UPDATE="${SIGN_UPDATE:-$(find "$HOME/Library/Developer/Xcode/DerivedData" -path '*/SourcePackages/artifacts/sparkle/Sparkle/bin/sign_update' -type f -print -quit 2>/dev/null)}"
+SIGN_UPDATE="${SIGN_UPDATE:-$(find build/DerivedData "$HOME/Library/Developer/Xcode/DerivedData" -path '*/SourcePackages/artifacts/sparkle/Sparkle/bin/sign_update' -type f -print -quit 2>/dev/null || true)}"
 [ -n "$SIGN_UPDATE" ] && [ -x "$SIGN_UPDATE" ] || fail "Sparkle signing tools are unavailable."
 "$SIGN_UPDATE" --verify "$DMG_PATH" "$SIGNATURE" >/dev/null || fail "Sparkle signature does not match this exact DMG."
 

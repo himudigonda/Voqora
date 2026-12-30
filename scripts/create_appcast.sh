@@ -6,7 +6,7 @@ APP_NAME="Voqora"
 DMG_PATH="build/${APP_NAME}-${VERSION}.dmg"
 OUTPUT_DIR="docs/updates"
 OUTPUT_PATH="${OUTPUT_DIR}/appcast.xml"
-SPARKLE_BIN="${SPARKLE_BIN:-$(find "$HOME/Library/Developer/Xcode/DerivedData" -path '*/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_appcast' -type f -print -quit 2>/dev/null)}"
+SPARKLE_BIN="${SPARKLE_BIN:-$(find build/DerivedData "$HOME/Library/Developer/Xcode/DerivedData" -path '*/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_appcast' -type f -print -quit 2>/dev/null || true)}"
 VERIFY_SCRIPT="scripts/validate_appcast.sh"
 # Sparkle appends the archive filename to this prefix. Keep the trailing slash
 # so GitHub receives /download/vX.Y.Z/<archive>, not /download/<archive>.

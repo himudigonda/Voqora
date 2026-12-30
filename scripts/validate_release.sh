@@ -49,8 +49,7 @@ BACKEND_RUNTIME_VERSION="$(awk -F '"' '/^[[:space:]]*VERSION:[[:space:]]*str[[:s
     cd backend
     uv lock --check
 ) || fail "backend/uv.lock is stale; regenerate and review it before releasing."
-if [ -f "$BACKEND_ARCHIVE" ] || [ -f "$BACKEND_MANIFEST" ]; then
-    [ -f "$BACKEND_ARCHIVE" ] || fail "Backend archive is missing. Run make backend."
+if [ -f "$BACKEND_ARCHIVE" ]; then
     [ -f "$BACKEND_MANIFEST" ] || fail "Backend manifest is missing. Run make backend."
     python3 scripts/generate_backend_manifest.py \
         --archive "$BACKEND_ARCHIVE" \

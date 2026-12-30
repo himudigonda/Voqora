@@ -103,6 +103,20 @@ report PASS "create_appcast.sh writes a signed appcast into the temp project"
 
 expect_accept "validator accepts the generated appcast" "$APPCAST"
 
+PACKAGE_BIN="$PROJECT/build/DerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin"
+mkdir -p "$PACKAGE_BIN" "$TEST_DIR/home"
+cp "$BIN_DIR/generate_appcast" "$BIN_DIR/sign_update" "$PACKAGE_BIN/"
+if (
+    cd "$PROJECT"
+    env -i PATH="$SAFE_PATH" TMPDIR="$TMP_ROOT" HOME="$TEST_DIR/home" \
+        bash "$ROOT_DIR/scripts/create_appcast.sh" "$VERSION"
+) > "$TEST_DIR/discover.log" 2>&1; then
+    report PASS "Sparkle tools are found in the project build directory"
+else
+    report FAIL "Sparkle tools are found in the project build directory" \
+        "$(tail -n 1 "$TEST_DIR/discover.log")"
+fi
+
 sed -E 's/ length="([0-9]+)"/ length="1\1"/' "$APPCAST" > "$TEST_DIR/mutated-length.xml"
 expect_reject "mutated enclosure length is rejected" "$TEST_DIR/mutated-length.xml" \
     "Appcast length is"

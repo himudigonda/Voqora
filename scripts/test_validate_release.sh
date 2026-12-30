@@ -127,6 +127,20 @@ write_fixture "$TEST_DIR/no-backend-archive" "$KEY_LITERAL" "" "$VERSION" "$VERS
 case_fail "missing backend archive fails without ALLOW_MISSING_BACKEND_ARTIFACT" \
     "$TEST_DIR/no-backend-archive" "Backend archive is missing"
 
+write_fixture "$TEST_DIR/manifest-only" "$KEY_LITERAL" "" "$VERSION" "$VERSION" "$VERSION"
+mkdir -p "$TEST_DIR/manifest-only/frontend/Voqora/Voqora/Resources"
+printf '{}\n' > "$TEST_DIR/manifest-only/frontend/Voqora/Voqora/Resources/VoqoraServer.manifest.json"
+case_pass "tracked manifest alone passes when the archive is optional" \
+    "$TEST_DIR/manifest-only" "Release preflight passed" ALLOW_MISSING_BACKEND_ARTIFACT=1
+case_fail "tracked manifest without an archive fails a release" \
+    "$TEST_DIR/manifest-only" "Backend archive is missing"
+
+write_fixture "$TEST_DIR/archive-only" "$KEY_LITERAL" "" "$VERSION" "$VERSION" "$VERSION"
+mkdir -p "$TEST_DIR/archive-only/frontend/Voqora/Voqora/Resources"
+printf 'zip\n' > "$TEST_DIR/archive-only/frontend/Voqora/Voqora/Resources/VoqoraServer.zip"
+case_fail "backend archive without its manifest fails" \
+    "$TEST_DIR/archive-only" "Backend manifest is missing" ALLOW_MISSING_BACKEND_ARTIFACT=1
+
 write_fixture "$TEST_DIR/distribution-no-identity" "$KEY_LITERAL" "" "$VERSION" "$VERSION" "$VERSION"
 case_fail "distribution signing without DEVELOPER_ID_APPLICATION fails" \
     "$TEST_DIR/distribution-no-identity" "Set DEVELOPER_ID_APPLICATION" \
